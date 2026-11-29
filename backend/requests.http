@@ -1,0 +1,257 @@
+### MATCHPOINT Backend MVP — Complete API Test Collection
+### Compatible with VS Code REST Client, Visual Studio .http, and JetBrains Rider
+
+@baseUrl = http://localhost:5086
+@email = mahmoud.test@matchpoint.dev
+@password = Password123!
+@accessToken = {{login.response.body.data.access_token}}
+@refreshToken = {{login.response.body.data.refresh_token}}
+@opportunityId = 00000000-0000-0000-0000-000000000000
+@skillKey = python
+
+# ==============================================================================
+# 1. HEALTH & DATA FRESHNESS
+# ==============================================================================
+
+### 1.1 Infrastructure Health Check (SQL Server + PostgreSQL)
+GET {{baseUrl}}/health
+Accept: application/json
+
+### 1.2 Warehouse Gold Layer Freshness
+GET {{baseUrl}}/health/data-freshness
+Accept: application/json
+
+# ==============================================================================
+# 2. AUTHENTICATION
+# ==============================================================================
+
+### 2.1 Register New User
+# @name register
+POST {{baseUrl}}/api/v1/auth/register
+Content-Type: application/json
+
+{
+  "email": "{{email}}",
+  "password": "{{password}}",
+  "full_name": "Mahmoud Hassan"
+}
+
+### 2.2 Login
+# @name login
+POST {{baseUrl}}/api/v1/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{email}}",
+  "password": "{{password}}"
+}
+
+### 2.3 Refresh Access Token
+POST {{baseUrl}}/api/v1/auth/refresh
+Content-Type: application/json
+
+{
+  "refresh_token": "{{refreshToken}}"
+}
+
+### 2.4 Logout (Revoke Refresh Token)
+POST {{baseUrl}}/api/v1/auth/logout
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "refresh_token": "{{refreshToken}}"
+}
+
+# ==============================================================================
+# 3. CURRENT USER, CAREER PROFILE & SKILLS
+# ==============================================================================
+
+### 3.1 Get Current User Summary
+GET {{baseUrl}}/api/v1/users/me
+Authorization: Bearer {{accessToken}}
+
+### 3.2 Get Career Profile
+GET {{baseUrl}}/api/v1/users/me/profile
+Authorization: Bearer {{accessToken}}
+
+### 3.3 Update Career Profile & Preferences
+PATCH {{baseUrl}}/api/v1/users/me/profile
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "full_name": "Mahmoud Hassan",
+  "experience_level": "mid_level",
+  "preferred_location": "Cairo",
+  "education_level": "Bachelor of Computer Science",
+  "about_me": "Backend & Data Engineer focused on .NET, Python, and PostgreSQL.",
+  "linkedin_url": "https://www.linkedin.com/in/example",
+  "portfolio_url": "https://github.com/example",
+  "preferred_work_modes": ["remote", "hybrid"],
+  "preferred_employment_types": ["full_time"],
+  "preferred_opportunity_types": ["job", "internship"],
+  "career_interests": ["Data Engineering", "Backend Development"],
+  "target_roles": ["Backend Engineer", "Data Engineer"],
+  "preferred_category_keys": []
+}
+
+### 3.4 Get User Skills
+GET {{baseUrl}}/api/v1/users/me/skills
+Authorization: Bearer {{accessToken}}
+
+### 3.5 Add Skill (maps to gold.dim_skills when available)
+POST {{baseUrl}}/api/v1/users/me/skills
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "skill_key_or_name": "Python",
+  "proficiency_level": "advanced"
+}
+
+### 3.6 Remove Skill
+DELETE {{baseUrl}}/api/v1/users/me/skills/{{skillKey}}
+Authorization: Bearer {{accessToken}}
+
+# ==============================================================================
+# 4. REFERENCE TAXONOMY (SKILLS & CATEGORIES)
+# ==============================================================================
+
+### 4.1 Search Standardized Skills
+GET {{baseUrl}}/api/v1/skills?q=python&limit=20
+Accept: application/json
+
+### 4.2 Search Standardized Categories
+GET {{baseUrl}}/api/v1/categories?q=data&limit=20
+Accept: application/json
+
+# ==============================================================================
+# 5. OPPORTUNITY DISCOVERY (GOLD LAYER)
+# ==============================================================================
+
+### 5.1 List Active Opportunities (Default)
+GET {{baseUrl}}/api/v1/opportunities?page=1&page_size=20&sort=newest
+Accept: application/json
+
+### 5.2 Search & Filter Opportunities
+GET {{baseUrl}}/api/v1/opportunities?q=backend&opportunity_type=job&work_mode=remote&work_mode=hybrid&experience_level=mid_level&status=active&sort=relevance&page=1&page_size=10
+Accept: application/json
+
+### 5.3 Filter Opportunities by Source & Salary
+GET {{baseUrl}}/api/v1/opportunities?source=wuzzuf&has_disclosed_salary=true&currency=EGP&salary_min=15000&sort=newest&page=1&page_size=10
+Accept: application/json
+
+### 5.4 Include All Statuses (Active + Expired + Closed + Unknown)
+GET {{baseUrl}}/api/v1/opportunities?status=all&sort=recently_collected&page=1&page_size=10
+Accept: application/json
+
+### 5.5 Get Available Filter Metadata
+GET {{baseUrl}}/api/v1/opportunities/filters
+Accept: application/json
+
+### 5.6 Get Opportunity Details
+GET {{baseUrl}}/api/v1/opportunities/{{opportunityId}}
+Accept: application/json
+
+### 5.7 Get Multi-Source Attributions & Original Application Links
+GET {{baseUrl}}/api/v1/opportunities/{{opportunityId}}/sources
+Accept: application/json
+
+# ==============================================================================
+# 6. PERSONALIZED RECOMMENDATIONS, MATCHING & SKILL GAP
+# ==============================================================================
+
+### 6.1 Get Personalized Recommendations
+GET {{baseUrl}}/api/v1/recommendations?page=1&page_size=20
+Authorization: Bearer {{accessToken}}
+
+### 6.2 Get Filtered Recommendations
+GET {{baseUrl}}/api/v1/recommendations?opportunity_type=job&work_mode=remote&include_unknown_status=false&page=1&page_size=10
+Authorization: Bearer {{accessToken}}
+
+### 6.3 Get Explainable Match Score for an Opportunity
+GET {{baseUrl}}/api/v1/opportunities/{{opportunityId}}/match
+Authorization: Bearer {{accessToken}}
+
+### 6.4 Get Skill Gap Analysis for an Opportunity
+GET {{baseUrl}}/api/v1/opportunities/{{opportunityId}}/skill-gap
+Authorization: Bearer {{accessToken}}
+
+# ==============================================================================
+# 7. SAVED OPPORTUNITIES
+# ==============================================================================
+
+### 7.1 Get Saved Opportunities
+GET {{baseUrl}}/api/v1/users/me/saved?page=1&page_size=20
+Authorization: Bearer {{accessToken}}
+
+### 7.2 Check If Opportunity Is Saved
+GET {{baseUrl}}/api/v1/users/me/saved/{{opportunityId}}
+Authorization: Bearer {{accessToken}}
+
+### 7.3 Save an Opportunity (Idempotent PUT)
+PUT {{baseUrl}}/api/v1/users/me/saved/{{opportunityId}}
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{
+  "notes": "Strong match for backend skills",
+  "application_status": "saved"
+}
+
+### 7.4 Remove Saved Opportunity
+DELETE {{baseUrl}}/api/v1/users/me/saved/{{opportunityId}}
+Authorization: Bearer {{accessToken}}
+
+# ==============================================================================
+# 8. MARKET INSIGHTS
+# ==============================================================================
+
+### 8.1 Market Overview
+GET {{baseUrl}}/api/v1/insights/overview
+Accept: application/json
+
+### 8.2 Top Demanded Skills
+GET {{baseUrl}}/api/v1/insights/skills?limit=25
+Accept: application/json
+
+### 8.3 Top Hiring Organizations
+GET {{baseUrl}}/api/v1/insights/organizations?limit=25
+Accept: application/json
+
+### 8.4 Opportunities by Category
+GET {{baseUrl}}/api/v1/insights/categories?limit=30
+Accept: application/json
+
+### 8.5 Geographic Distribution (Locations)
+GET {{baseUrl}}/api/v1/insights/locations?limit=30
+Accept: application/json
+
+### 8.6 Publication & Lifecycle Trends
+GET {{baseUrl}}/api/v1/insights/trends?days=90
+Accept: application/json
+
+### 8.7 Work Modes & Employment Types Distribution
+GET {{baseUrl}}/api/v1/insights/work-modes
+Accept: application/json
+
+### 8.8 Opportunities by Source
+GET {{baseUrl}}/api/v1/insights/sources
+Accept: application/json
+
+# ==============================================================================
+# 9. DATA PULSE (PIPELINE & WAREHOUSE FRESHNESS)
+# ==============================================================================
+
+### 9.1 Data Pulse Overview
+GET {{baseUrl}}/api/v1/data-pulse
+Accept: application/json
+
+### 9.2 Source-Level Collection & Freshness Pulse
+GET {{baseUrl}}/api/v1/data-pulse/sources
+Accept: application/json
+
+### 9.3 Detailed Warehouse Freshness & Recent Runs
+GET {{baseUrl}}/api/v1/data-pulse/freshness?recent_runs=20
+Accept: application/json

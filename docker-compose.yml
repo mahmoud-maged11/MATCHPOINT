@@ -28,6 +28,33 @@ services:
       timeout: 5s
       retries: 5
 
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: matchpoint_sqlserver
+    restart: unless-stopped
+
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: ${SQLSERVER_SA_PASSWORD}
+      MSSQL_PID: "Developer"
+      TZ: ${TZ}
+
+    ports:
+      - "127.0.0.1:${SQLSERVER_PORT:-1433}:1433"
+
+    volumes:
+      - sqlserver_data:/var/opt/mssql
+
+    networks:
+      - matchpoint_network
+
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P $$MSSQL_SA_PASSWORD -C -Q 'SELECT 1' || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
   clickhouse:
     image: clickhouse/clickhouse-server:25.8
     container_name: matchpoint_clickhouse
@@ -50,8 +77,40 @@ services:
     networks:
       - matchpoint_network
 
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: matchpoint_backend
+    restart: unless-stopped
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      ConnectionStrings__ApplicationDatabase: "Server=sqlserver,1433;Database=${SQLSERVER_DB:-MatchPointApp};User Id=sa;Password=${SQLSERVER_SA_PASSWORD};TrustServerCertificate=True;Encrypt=False;"
+      ConnectionStrings__WarehouseDatabase: "Host=${POSTGRES_HOST:-postgres};Port=${POSTGRES_PORT:-5432};Database=${POSTGRES_DB:-matchpoint};Username=${POSTGRES_USER:-matchpoint};Password=${POSTGRES_PASSWORD};"
+      Jwt__SecretKey: ${JWT_SECRET_KEY}
+      Jwt__Issuer: ${JWT_ISSUER:-MatchPoint.Api}
+      Jwt__Audience: ${JWT_AUDIENCE:-MatchPoint.Client}
+      Jwt__AccessTokenExpirationMinutes: ${ACCESS_TOKEN_EXPIRE_MINUTES:-30}
+      Jwt__RefreshTokenExpirationDays: ${REFRESH_TOKEN_EXPIRE_DAYS:-7}
+      Cors__AllowedOrigins__0: ${CORS_ORIGIN_1:-http://localhost:5173}
+      Cors__AllowedOrigins__1: ${CORS_ORIGIN_2:-http://localhost:3000}
+      TZ: ${TZ}
+
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8080}:8080"
+
+    networks:
+      - matchpoint_network
+
 volumes:
   postgres_data:
+  sqlserver_data:
   clickhouse_data:
 
 networks:
