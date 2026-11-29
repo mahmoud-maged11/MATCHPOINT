@@ -1,0 +1,69 @@
+using MatchPoint.Application.Interfaces;
+using MatchPoint.Domain.Entities;
+using MatchPoint.Infrastructure.Authentication;
+using MatchPoint.Infrastructure.Configuration;
+using MatchPoint.Infrastructure.Persistence.Application;
+using MatchPoint.Infrastructure.Persistence.Warehouse;
+using MatchPoint.Infrastructure.Repositories;
+using MatchPoint.Infrastructure.Services;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace MatchPoint.Infrastructure;
+
+public static class DependencyInjection
+{
+    public static IServiceCollection AddInfrastructure(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        var appConnStr = configuration.GetConnectionString("ApplicationDatabase")
+            ?? throw new InvalidOperationException("Connection string 'ApplicationDatabase' is not configured.");
+        var warehouseConnStr = configuration.GetConnectionString("WarehouseDatabase")
+            ?? throw new InvalidOperationException("Connection string 'WarehouseDatabase' is not configured.");
+
+        services.Configure<JwtOptions>(configuration.GetSection(JwtOptions.SectionName));
+        services.Configure<CorsOptions>(configuration.GetSection(CorsOptions.SectionName));
+
+        services.AddDbContext<ApplicationDbContext>(options =>
+            options.UseSqlServer(appConnStr, sqlOptions =>
+            {
+                sqlOptions.MigrationsAssembly(typeof(ApplicationDbContext).Assembly.FullName);
+                sqlOptions.EnableRetryOnFailure(maxRetryCount: 3);
+            }));
+
+        services.AddIdentityCore<ApplicationUser>(options =>
+            {
+                options.Password.RequireDigit = true;
+                options.Password.RequireLowercase = true;
+                options.Password.RequireUppercase = true;
+                options.Password.RequireNonAlphanumeric = false;
+                options.Password.RequiredLength = 8;
+                options.User.RequireUniqueEmail = true;
+                options.Lockout.MaxFailedAccessAttempts = 5;
+                options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
+            })
+            .AddRoles<IdentityRole<Guid>>()
+            .AddEntityFrameworkStores<ApplicationDbContext>();
+
+        services.AddScoped<IWarehouseConnectionFactory, NpgsqlWarehouseConnectionFactory>();
+        services.AddScoped<IWarehouseHealthService, WarehouseHealthService>();
+        services.AddScoped<IOpportunityRepository, WarehouseOpportunityRepository>();
+        services.AddScoped<ITaxonomyRepository, WarehouseTaxonomyRepository>();
+        services.AddScoped<IInsightsRepository, PostgresInsightsRepository>();
+        services.AddScoped<IDataPulseRepository, PostgresDataPulseRepository>();
+        services.AddScoped<IJwtTokenService, JwtTokenService>();
+        services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<IUserProfileService, UserProfileService>();
+        services.AddScoped<ISavedOpportunityService, SavedOpportunityService>();
+        services.AddScoped<IRecommendationService, RecommendationService>();
+
+        services.AddHealthChecks()
+            .AddSqlServer(appConnStr, name: "sqlserver-app", tags: ["db", "sqlserver"])
+            .AddNpgSql(warehouseConnStr, name: "postgres-warehouse", tags: ["db", "postgres", "warehouse"]);
+
+        return services;
+    }
+}
