@@ -71,6 +71,7 @@ Common error codes: `VALIDATION_ERROR` (`400`), `UNAUTHORIZED` / `INVALID_CREDEN
 - Access tokens expire in `30` minutes by default; configure `Jwt__AccessTokenExpirationMinutes` (or the equivalent environment-variable form) for the deployed API.
 - Rotate tokens via `POST /api/v1/auth/refresh` with `{ "refresh_token": "..." }`.
 - Reusing a rotated/revoked refresh token invalidates all active sessions for that user.
+- Refresh tokens are opaque bearer values; newly issued values are hashed before application-database persistence. This does not change the request or response contract.
 
 ---
 
@@ -80,6 +81,7 @@ Common error codes: `VALIDATION_ERROR` (`400`), `UNAUTHORIZED` / `INVALID_CREDEN
 - Factors (`skills` 45%, `career_interest` 20%, `experience` 15%, `location` 10%, `work_mode` 10%):
   - Factors with missing data (`is_evaluated: false`) are excluded from `applied_weight_total` and listed in `unknown_information` rather than penalized.
 - New users with empty profiles receive `is_personalized: false` with a `fallback_reason` and recent active opportunities.
+- Recommendations retrieve up to 1000 deterministically ordered candidates before scoring. `total` and pagination describe that scored candidate set, not the full warehouse population.
 
 ---
 

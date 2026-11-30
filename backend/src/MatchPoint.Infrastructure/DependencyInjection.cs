@@ -56,6 +56,7 @@ public static class DependencyInjection
         services.AddScoped<IDataPulseRepository, PostgresDataPulseRepository>();
         services.AddScoped<IJwtTokenService, JwtTokenService>();
         services.AddScoped<IAuthService, AuthService>();
+        services.AddHostedService<LegacyRefreshTokenMigrationService>();
         services.AddScoped<IUserProfileService, UserProfileService>();
         services.AddScoped<ISavedOpportunityService, SavedOpportunityService>();
         services.AddScoped<IRecommendationService, RecommendationService>();

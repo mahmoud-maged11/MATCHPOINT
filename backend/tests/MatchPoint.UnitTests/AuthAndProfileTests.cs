@@ -93,4 +93,17 @@ public class AuthAndProfileTests
         Assert.True(expiresAt > DateTimeOffset.UtcNow);
         Assert.NotEqual(refresh1, refresh2);
     }
+
+    [Fact]
+    public void RefreshTokenHasher_IsDeterministicAndDoesNotPersistTokenValue()
+    {
+        const string token = "cryptographically-random-refresh-token-value";
+
+        var hash = RefreshTokenHasher.Hash(token);
+
+        Assert.Equal(64, hash.Length);
+        Assert.NotEqual(token, hash);
+        Assert.Equal(hash, RefreshTokenHasher.Hash(token));
+        Assert.NotEqual(hash, RefreshTokenHasher.Hash(token + "-different"));
+    }
 }

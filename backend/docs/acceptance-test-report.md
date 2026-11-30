@@ -8,11 +8,11 @@ Executed on 30 November 2026 against the ASP.NET Core 10 container `matchpoint_b
 | Container command | `dotnet MatchPoint.Api.dll` |
 | `GET /health` | HTTP 200, `healthy` |
 | `GET /health/data-freshness` | HTTP 200 |
-| API acceptance runner | 42/42 passed |
+| API acceptance runner | 44/44 passed |
 | Gold opportunity rows observed through acceptance role | 22,164 |
 | Original `matchpoint` database | Not used as an API target; preserved |
 
-The runner creates a synthetic user and exercises authentication, protected-route denial, profile and skill operations, taxonomy, warehouse-backed opportunities, filters, sources, matching, skill gap, recommendations, saved-opportunity lifecycle, insights, data pulse, refresh, logout, and refresh-token revocation. Tokens, passwords, and email values are not written to the report.
+The runner creates a synthetic user and exercises authentication, protected-route denial, profile and skill operations, taxonomy, warehouse-backed opportunities, filters, sources, matching, skill gap, recommendations, saved-opportunity lifecycle, insights, data pulse, refresh, logout, refresh-token revocation, and concurrent refresh rotation (exactly one success and one unauthorized result). Tokens, passwords, and email values are not written to the report.
 
 Machine-readable evidence is written to the ignored local file `.runtime/api-acceptance-report.json`.
 

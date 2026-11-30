@@ -56,7 +56,7 @@ public class RecommendationService : IRecommendationService
             opportunityTypes,
             workModes,
             request.IncludeUnknownStatus,
-            maxCandidates: 300,
+            maxCandidates: 1_000,
             cancellationToken: cancellationToken);
 
         var scored = candidates

@@ -59,6 +59,27 @@ $refreshToken = $login.Json.data.refresh_token
 if ([string]::IsNullOrWhiteSpace($accessToken) -or [string]::IsNullOrWhiteSpace($refreshToken)) { throw 'Authentication response did not contain tokens.' }
 Add-Result 'Authentication tokens present' $true 200 'token fields present; values suppressed'
 
+# Two simultaneous refresh requests must serialize on the token row: exactly one
+# can rotate the token, while the loser is treated as replay/reuse.
+$raceEmail = "acceptance.race.$suffix@example.invalid"
+$raceRegister = Assert-Api 'POST /auth/register concurrent-refresh user' POST '/api/v1/auth/register' @(201) @{ email = $raceEmail; password = $password; full_name = 'Concurrent Refresh Tester' }
+$raceRefreshToken = $raceRegister.Json.data.refresh_token
+Add-Type -AssemblyName System.Net.Http
+$httpClient = [System.Net.Http.HttpClient]::new()
+try {
+    $refreshJson = @{ refresh_token = $raceRefreshToken } | ConvertTo-Json
+    $refreshBody1 = [System.Net.Http.StringContent]::new($refreshJson, [Text.Encoding]::UTF8, 'application/json')
+    $refreshBody2 = [System.Net.Http.StringContent]::new($refreshJson, [Text.Encoding]::UTF8, 'application/json')
+    $task1 = $httpClient.PostAsync("$BaseUrl/api/v1/auth/refresh", $refreshBody1)
+    $task2 = $httpClient.PostAsync("$BaseUrl/api/v1/auth/refresh", $refreshBody2)
+    [System.Threading.Tasks.Task]::WhenAll($task1, $task2).GetAwaiter().GetResult() | Out-Null
+    $raceStatuses = @([int]$task1.Result.StatusCode, [int]$task2.Result.StatusCode)
+    $racePassed = ($raceStatuses -contains 401 -and $raceStatuses -contains 200 -and $raceStatuses.Count -eq 2)
+    Add-Result 'Concurrent refresh rotation is atomic' $racePassed 200 'expected exactly one 200 and one 401; token values suppressed'
+} finally {
+    $httpClient.Dispose()
+}
+
 Assert-Api 'Unauthenticated protected endpoint denied' GET '/api/v1/users/me' @(401) | Out-Null
 Assert-Api 'GET /users/me' GET '/api/v1/users/me' @(200) $null $accessToken | Out-Null
 Assert-Api 'GET /users/me/profile' GET '/api/v1/users/me/profile' @(200) $null $accessToken | Out-Null

@@ -1,121 +1,133 @@
-# MATCHPOINT Final Backend Audit
+# MATCHPOINT Final Backend Audit and Improvement Sprint Report
+
+**Scope:** isolated backend integration worktree and acceptance database only. The original `matchpoint` warehouse, approved Data Contract, existing database roles, Docker volumes, and unrelated containers were preserved.
 
 ## 1. Executive summary
 
-The isolated backend is operational and suitable for review of the current MVP backend scope. It is an ASP.NET Core 10 API using PostgreSQL 16 for both application data (`app` schema) and read-only warehouse access through Silver/Gold. The acceptance environment preserved the original `matchpoint` warehouse and used dedicated acceptance roles.
+The ASP.NET Core 10 backend is operational against PostgreSQL 16 and the isolated `matchpoint_backend_acceptance` database. This sprint implemented secure refresh-token hashing at rest, atomic refresh rotation, a documented legacy-token migration path, a recommendation candidate-cap correction based on exhaustive scoring measurements, and a single-query pagination-count optimization for warehouse search.
 
-The audit found and fixed one production-visible PostgreSQL query defect in work-mode/employment insights and one test-infrastructure defect that prevented .NET tests from actually running. The API acceptance suite passed 42/42 checks after the query fix. The .NET test projects now execute as test projects and provide evidence: 42 passed, 0 failed, 0 skipped.
+Final evidence: build succeeded with 0 warnings/errors; .NET tests passed 43/43; API acceptance passed 44/44; health endpoints returned 200/200; recommendation benchmark showed 100% top-20 recall and positional agreement at cap 1000 for all three representative synthetic profiles; and the API benchmark completed with 0 errors for 1,000 measured requests.
 
-## 2. Feature inventory
+## 2. Complete feature inventory
 
-| Area | Assessment |
-|---|---|
-| Registration, login, logout, refresh | Implemented; Identity password hashing, lockout, refresh rotation and revocation exercised |
-| Profiles, preferences, skills | Implemented with ownership-bound `/users/me` routes and validation |
-| Discovery/search/filter/sort/pagination | Implemented against Gold with parameterized SQL, deterministic opportunity ordering and bounded pages |
-| Details and source attribution | Implemented, including original source URLs and source records |
-| Recommendations | Implemented with profile-derived candidates, rule-based scoring, explainability and fallback for incomplete profiles |
-| Match and skill gap | Implemented with explicit factors, missing skills and unknown-data explanations |
-| Saved opportunities | Implemented with user ownership, idempotent save behavior and application status validation |
-| Taxonomy | Implemented for skills and categories |
-| Insights | Implemented for overview, skills, organizations, categories, locations, trends, work modes and sources |
-| Data Pulse/freshness | Implemented and exercised against the acceptance warehouse |
-| Health | Application and warehouse health checks plus Gold freshness endpoint implemented |
+| Capability | Status | Evidence / limitation |
+|---|---|---|
+| Registration, login, logout, refresh | Implemented and tested | Identity password hashing, expiry, rotation, revocation, replay detection; concurrent refresh regression passed |
+| User profile, preferences, skills | Implemented and tested | Ownership-bound `/users/me` routes and validation |
+| Opportunity discovery | Implemented and tested | Gold-backed, deterministic ordering, bounded pages |
+| Search and filtering | Implemented and tested | Parameterized SQL, full-text/ILIKE fallback, window-count optimization; search remains the slowest measured route |
+| Opportunity details and source attribution | Implemented and tested | Canonical opportunity identity and source URLs/records |
+| Recommendations | Implemented and tested | Profile-derived rule scoring, explainability, skill gaps, unknown-data handling; cap is now 1000 |
+| Matching and skill-gap analysis | Implemented and tested | Explicit factors and missing/unknown explanations |
+| Saved opportunities | Implemented and tested | User ownership, idempotent save behavior, status validation |
+| Taxonomy and reference data | Implemented and tested | Skills and categories |
+| Market insights | Implemented and tested | Overview, skills, organizations, categories, locations, trends, work modes, sources |
+| Data Pulse and freshness | Implemented and tested | Real acceptance warehouse Gold freshness endpoint |
+| Health checks | Implemented and tested | `/health` and `/health/data-freshness` returned 200 |
+| Scheduled Airflow orchestration | Pending | Data collection and warehouse ingestion are completed; scheduling remains another team responsibility |
+| Frontend, ClickHouse, Power BI, production deployment | Pending integration | Not claimed as backend-complete |
 
-## 3. Findings and fixes
+## 3. Missing or incomplete MVP functionality
 
-### P1 — Fixed: work-mode insight query used nonexistent Gold columns
+No P0 or P1 blocker remained within the backend MVP scope after this sprint. Remaining items are frontend browser E2E integration; scheduled Airflow orchestration and downstream ClickHouse/Power BI publication; a separate application-history workflow; and production HTTPS, persistent encrypted ASP.NET Data Protection keys, secret rotation policy, and deployment observability. Recommendation relevance is measured against the implemented scoring baseline and representative synthetic profiles, not human-labeled production outcomes.
 
-The repository selected `is_unreported_bucket`, `canonical_opportunity_count`, and `active_opportunity_count`, but PostgreSQL Gold exposes `work_mode`/`employment_type`, `opportunities_with_*_count`, and `active_opportunities_count`. The result was HTTP 500 / SQLSTATE 42703.
+## 4. Discoveries, root causes, and improvements implemented in this sprint
 
-Fix: map the actual Gold columns and derive `IsUnreportedBucket` from the `unreported` value. Verification: the endpoint returned HTTP 200 and the complete API runner passed 42/42.
+### P1 — Refresh tokens were persisted as plaintext
 
-### P1 — Fixed: .NET test projects were not marked as test projects
+New tokens are cryptographically random and only their lower-case SHA-256 digest is persisted. SHA-256 is appropriate because the token has high entropy and is not user-memorable; a slow password KDF is required for passwords, not opaque random bearer tokens. HMAC-SHA-256 was rejected because pepper lifecycle adds complexity without materially improving protection for these tokens.
 
-`dotnet test` previously built with exit code 0 without discovering tests because `IsTestProject` was absent. Both test projects now declare it. Verification: Unit 37 passed, Integration 5 passed, failed 0, skipped 0.
+Rotation stores `ReplacedByTokenHash`, clears legacy plaintext fields, and marks the prior token revoked. Relational refresh uses `SELECT ... FOR UPDATE` inside the Npgsql execution strategy, so concurrent requests cannot both rotate the same token. Reuse of a revoked token revokes active sessions. Logout and legacy lookup support migration compatibility.
 
-### P2 — Documented: recommendation candidate cap
+Nullable legacy columns remain for one compatibility release. The startup migration service hashes legacy `Token` and `ReplacedByToken`, clears plaintext fields, and is idempotent. A later cleanup migration may drop those columns after verifying no legacy rows remain. A unique index covers `TokenHash`; the Data Contract and warehouse schema are unchanged.
 
-Recommendations score a bounded candidate set of 300 warehouse rows before ordering. This is practical for the MVP but means `total` is the scored candidate total, not necessarily the full warehouse population. It avoids introducing a new infrastructure dependency; a future optimization can push more scoring into SQL or use a precomputed feature layer.
+Verification: migration applied only to `app` in `matchpoint_backend_acceptance`; application-role migration history and columns verified; warehouse role could read Gold but could not update it. Unit hashing regression passed; concurrent refresh observed exactly one success and one unauthorized response; all 44 acceptance checks passed.
 
-### P2 — Documented: historical documentation vocabulary
+### P1 — Recommendation cap could exclude relevant opportunities
 
-FastAPI and SQL Server references remain in historical handoff/planning records for traceability. Current backend documentation marks them superseded and identifies ASP.NET Core/PostgreSQL as the implementation. The approved Data Contract and warehouse schemas were not changed.
+The old 300-candidate retrieval cap was applied before scoring. Exhaustive scoring over 12,868 active candidates showed cap 300 top-20 recall of 75% for a skills profile and 15% for a mixed profile; category recall was 100%. The cap was raised to 1000 after measurement, preserving deterministic ordering, explainability, unknown-data behavior, and the public response shape.
 
-## 4. Security review
+At cap 1000, all three representative profiles achieved 100% top-20 recall and 100% positional agreement with exhaustive scoring. Measured p50 scoring latency was 98.63–144.50ms versus 676.17–715.13ms exhaustive. This is an evidence-based compromise, not a production guarantee. `total` and pagination represent the scored recommendation candidate set, not the entire warehouse population.
 
-- JWT validation checks issuer, audience, lifetime, signing key, and a one-minute clock skew.
-- Refresh tokens are cryptographically random, rotated on refresh, revoked on logout, and reuse of a revoked token revokes active tokens for that user.
-- ASP.NET Identity hashes passwords and enforces password complexity plus five-attempt lockout.
-- Protected resources derive the user ID from the authenticated claims; saved/profile/skill queries are scoped by that ID.
-- SQL is parameterized through Dapper/EF; dynamic SQL fragments are selected from validated enums/allow-lists.
-- Authentication endpoints have a fixed-window rate limit.
-- Credentials are supplied from ignored local environment files; no credentials or tokens are included in the audit report or staged files.
-- Application and warehouse acceptance roles are separate. The warehouse role is read-only; the application role is limited to `app` in the acceptance database.
-- Error middleware returns generic 500 messages outside Development and does not expose database details to production clients.
+### P1 — Search executed an expensive predicate twice
 
-The final credential-like finding review covered 93 staged findings across source, scripts, configuration, and documentation. The 8 findings initially requiring manual resolution were independently checked without printing their values: `.env.example` lines 33–36 are non-secret issuer/audience and expiry configuration; `appsettings.Development.json` lines 2 and 6 are configuration-section keys with no credential value; and `docker-compose.yml` lines 65–66 contain environment-variable references rather than embedded credentials. Final classification: 0 real secrets and 0 unresolved findings; the remaining findings are safe placeholders, safe environment references, documentation references, runtime-secret handling, or false positives. This is screening evidence, not a substitute for deployment secret rotation and access control.
+Search previously ran a full-text/ILIKE predicate once for `COUNT(*)` and again for page data. The page query now uses `COUNT(*) OVER()` and falls back to a count query only for an out-of-range page. At concurrency 1, search p50 improved from 1909.98ms to 918.21ms and p95 from 7101.31ms to 950.51ms. At concurrency 4, p50 improved from 2562.28ms to 1282.06ms and p95 from 3557.20ms to 1780.27ms. Both runs had 0 errors.
 
-Remaining security limitations: refresh tokens are stored as bearer values in the application database rather than as one-way hashes; production secret rotation, HTTPS termination, persistent ASP.NET Data Protection keys, and a production CORS allow-list require deployment policy. The integration test host also reports ephemeral Data Protection keys, which is expected for the isolated test container. These are not changed because they require a deployment/security rollout beyond the isolated acceptance scope.
+## 5. Functional and business-logic review
 
-## 5. Architecture and maintainability
+Recommendations are personalized from skills, categories, interests, experience, location, and work mode. Match explanations identify applied and unknown factors; missing attributes are not silently treated as negative matches. Candidate ordering is deterministic. Search filters use `EXISTS` for bridge tables to avoid duplicate opportunities. Active-status defaults, explicit statuses, null arrays, empty datasets, and deterministic date/opportunity ordering were inspected and exercised. A labeled relevance set is still needed before changing scoring weights; no unsupported ML or fabricated relevance data was introduced.
 
-The layering is clear: controllers handle transport, Application owns DTOs/validation/scoring/interfaces, Domain owns entities/enums, and Infrastructure owns EF/Dapper/authentication/services. Cancellation tokens are propagated through controllers and repository calls. Warehouse reads use a short command timeout and lock-retry helper. The new PostgreSQL migration uses `app` as the default schema and does not alter the warehouse schema.
+## 6. Architecture and code-quality review
 
-The integration test host intentionally replaces warehouse repositories with deterministic stubs; the API acceptance runner is the evidence for real PostgreSQL warehouse behavior. Generated `bin`, `obj`, publish output, caches, `.env`, and `.runtime` artifacts are excluded from the staged change.
+Controllers remain transport-focused; Application owns contracts, validation, interfaces, and scoring; Domain owns entities; Infrastructure owns EF Core, Dapper, authentication, and services. Cancellation tokens are propagated, warehouse commands have bounded timeouts, and application writes use EF Core transactions. Refresh transactions are compatible with Npgsql retry execution strategies. No N+1 pattern was introduced. Benchmark projects are standalone tooling, not production dependencies. Generated `bin`, `obj`, publish output, caches, `.runtime`, and local environment files are ignored and not staged.
 
-## 6. Performance and reliability
+## 7. PostgreSQL and warehouse integration review
 
-The acceptance runner completed 42 endpoint checks against the local container and real warehouse. Queries use bounded pages, `EXISTS` for bridge filters to avoid row multiplication, parameterized SQL, connection pooling, and five-second Dapper command timeouts. No production performance claim is made from this local run. No Redis, broker, or other infrastructure was added.
+Changed warehouse SQL remains read-only and parameterized, targeting existing Silver/Gold objects and canonical `opportunity_id` values. The search optimization changes execution shape only; it does not modify tables, views, dbt models, source data, or the approved Data Contract. The acceptance migration touched only application tables in `app`. Separate application and warehouse login roles were used for verification.
 
-Observed reliability boundary: recommendation scoring is in-process over at most 300 candidates, and insights execute multiple result sets where appropriate. Empty results are represented as successful empty pages/lists. Further load testing and query-plan review belong to deployment readiness.
+## 8. Security review
 
-## 7. Frontend integration readiness
+JWT issuer, audience, lifetime, signing key, and clock-skew validation remain enabled. Passwords use ASP.NET Identity hashing and lockout. New refresh tokens are not persisted plaintext; rotation, revocation, replay detection, and expiration remain supported. Resource ownership is claim-scoped. Dapper and EF parameters prevent SQL injection; dynamic clauses use validated selections. Authentication endpoints are rate-limited and non-development errors are sanitized. Acceptance credentials are in an ignored local environment file and were not printed or committed.
 
-The API has stable `/api/v1` routes, snake_case JSON, a common `{ success, data, error, meta }` response shape, JWT bearer authentication, validation errors, nullable-data handling, Swagger in Development, and an endpoint inventory. The frontend still needs to be integrated and tested by its owner. Application tracking currently exists as status on saved opportunities; a separate application-history workflow is not claimed.
+Remaining deployment risks are persistent Data Protection key storage, HTTPS enforcement, production secret rotation, and external vulnerability scanning. The isolated container's ephemeral Data Protection warning is expected and is not production certification.
 
-## 8. Improvements considered but rejected
+## 9. Performance and reliability findings
 
-- Redis/caching: rejected because no demonstrated bottleneck exists in the isolated environment.
-- ML recommendations: rejected because the current contract and warehouse data support transparent rule-based matching, not a validated training/evaluation dataset.
-- Warehouse schema changes: rejected to preserve the approved Data Contract and teammate-owned dbt models.
-- Taking over Airflow, ClickHouse, Power BI, or React: rejected because those remain separate team responsibilities.
-- Broad SQL Server compatibility: rejected because the actual MATCHPOINT backend uses PostgreSQL 16.
+Methodology: 5 warm-up requests per endpoint, then 25 rounds at concurrency 1 and 4 (25 and 100 measured requests per endpoint), local Docker API and PostgreSQL acceptance database. Across 8 endpoints and both levels: 1,000 measured requests, 0 errors.
 
-## 9. Test evidence
+| Endpoint | c=1 p50/p95/p99 ms | c=4 p50/p95/p99 ms |
+|---|---:|---:|
+| Discovery | 68.42 / 78.81 / 78.92 | 67.37 / 93.41 / 96.11 |
+| Search-filter | 918.21 / 950.51 / 966.48 | 1282.06 / 1780.27 / 1878.23 |
+| Details | 4.73 / 5.35 / 6.42 | 4.89 / 5.87 / 6.01 |
+| Recommendations | 76.43 / 100.73 / 102.30 | 103.05 / 116.78 / 122.56 |
+| Match | 7.48 / 7.98 / 8.67 | 7.69 / 8.76 / 13.99 |
+| Skill-gap | 7.36 / 8.33 / 8.87 | 7.45 / 8.01 / 10.44 |
+| Insights | 42.67 / 48.24 / 48.53 | 43.37 / 44.37 / 45.94 |
+| Data Pulse | 18.84 / 21.08 / 23.39 | 18.54 / 19.08 / 19.51 |
+
+Before the change, PostgreSQL `EXPLAIN ANALYZE` showed roughly 935ms for the active full-text count alone, with parallel bitmap heap work and approximately 34k buffer hits. The single-query change removes duplicate count work without changing warehouse structures. Connection pooling, short command timeouts, bounded pages, and graceful empty results remain in place. These are local measurements, not production load claims.
+
+## 10. Frontend integration readiness
+
+The API uses stable `/api/v1` routes, snake_case JSON, `{ success, data, error, meta }`, explicit nulls, JWT bearer authentication, validation errors, documented pagination, and nullable array semantics. Refresh-token storage is internal; the public request/response contract is unchanged. Swagger is available in Development and the endpoint inventory lists implemented routes. Remaining limitations are no completed browser E2E run, pending frontend ownership, and documented recommendation-total semantics.
+
+## 11. Tests and regression evidence
 
 | Test group | Passed | Failed | Skipped | Evidence |
 |---|---:|---:|---:|---|
-| MatchPoint.UnitTests | 37 | 0 | 0 | Docker SDK 10.0, xUnit/TRX output |
-| MatchPoint.IntegrationTests | 5 | 0 | 0 | Docker SDK 10.0, xUnit/TRX output |
-| API acceptance | 42 | 0 | 0 | `Invoke-ApiAcceptance.ps1`, real isolated PostgreSQL Gold |
-| Total executed test cases | 84 | 0 | 0 | Sum of the three groups |
+| MatchPoint.UnitTests | 38 | 0 | 0 | Docker SDK 10.0 / xUnit |
+| MatchPoint.IntegrationTests | 5 | 0 | 0 | Docker SDK 10.0 / xUnit; in-memory/stub integration |
+| API acceptance | 44 | 0 | 0 | PowerShell runner against real isolated PostgreSQL Gold |
+| **Total executed cases** | **87** | **0** | **0** | Sum of all three groups |
 
-The API acceptance report records health, authentication, authorization denial, user operations, taxonomy, opportunity routes, recommendations, match/skill-gap, saved lifecycle, insights, data pulse, token rotation/revocation, and a Gold-row assertion. No acceptance setup was repeated after successful completion.
+The new unit test covers deterministic non-plaintext hashing. Acceptance covers concurrent refresh rotation, replay/revocation, ownership denial, invalid inputs, recommendation/match/skill-gap paths, analytics, freshness, and a Gold-row assertion. Benchmark tools are controlled measurements, not counted as xUnit cases.
 
-## 10. Remaining risks and limitations
+## 12. Improvements considered but rejected
 
-- Airflow scheduling, ClickHouse loading, Power BI, React, persistent ingestion automation, production source authorization, deployment, and whole-platform E2E remain pending.
-- Local acceptance is not a production load/security certification.
-- Refresh-token-at-rest hashing and production key rotation remain deployment hardening items.
-- A future recommendation design may need a larger candidate strategy and offline relevance evaluation.
+- **HMAC-SHA-256:** rejected for high-entropy opaque tokens because key lifecycle adds complexity without meaningful benefit; revisit if token generation changes.
+- **Immediate legacy-column removal:** rejected during compatibility migration; nullable columns remain while the idempotent migrator clears values.
+- **Unbounded/exhaustive recommendations:** rejected because exhaustive scoring was 4–7x slower; cap 1000 achieved full measured top-20 agreement.
+- **Warehouse schema/index changes:** rejected to preserve the Data Contract and teammate-owned dbt models.
+- **Redis, broker, vector database, or ML:** rejected because no measured requirement or validated labeled dataset supports the added scope.
+- **Taking over Airflow, ClickHouse, Power BI, or frontend work:** rejected as teammate responsibilities.
 
-## 11. MVP completeness and score
+## 13. Evidence-based quality score
 
-| Dimension | Score |
-|---|---:|
-| Functional completeness | 17/20 |
-| Warehouse integration and data correctness | 18/20 |
-| Architecture and maintainability | 13/15 |
-| Security | 12/15 |
-| Recommendations and business logic | 8/10 |
-| Testing and reliability | 10/10 |
-| Performance | 4/5 |
-| Documentation | 5/5 |
-| **Total** | **87/100** |
+| Dimension | Score | Rationale |
+|---|---:|---|
+| Functional completeness | 18/20 | Backend MVP routes accepted; frontend/downstream integration pending |
+| Warehouse integration and data correctness | 19/20 | Real PostgreSQL evidence and contract-preserving read-only queries |
+| Architecture and maintainability | 14/15 | Clear layers, cancellation, transactions, timeouts, targeted changes |
+| Security | 14/15 | Hashed refresh tokens, rotation/replay controls, ownership and least privilege; deployment hardening remains |
+| Recommendations and business logic | 9/10 | Explainable deterministic scoring and 100% measured top-20 agreement at cap 1000; no labeled production set |
+| Testing and reliability | 10/10 | 87/87 cases passed plus benchmark evidence |
+| Performance | 4/5 | Search materially improved but remains the local bottleneck; not production evidence |
+| Documentation | 5/5 | Audit, contract, setup, acceptance, reconciliation log, and project DOCX synchronized |
+| **Total** | **93/100** | Evidence-based local backend assessment, not production certification |
 
-The score is for the implemented backend MVP scope, not the unfinished whole platform. The deductions reflect pending frontend/downstream integration, plaintext refresh-token storage, local-only performance evidence, and the bounded recommendation candidate set.
+## 14. Final verification and push-readiness
 
-## 12. Push-readiness verdict
+Build: passed, 0 warnings, 0 errors. Health: `/health` 200 and `/health/data-freshness` 200. API acceptance: 44/44. .NET tests: 43/43. Data Contract: unchanged. Original warehouse, existing roles, other containers, and volumes: preserved. The final staged-file and secret review is performed immediately before the local commit and reports metadata only, never secret values.
 
-**Conditionally ready for human review, not authorized for push or merge.** The isolated worktree has no requested push or merge operation. Original PostgreSQL data, other containers, volumes, the approved Data Contract, and unrelated team components were preserved.
+**Verdict: ready for human review and a local commit; no push or merge is authorized.**

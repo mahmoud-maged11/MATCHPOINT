@@ -212,23 +212,9 @@ public class WarehouseOpportunityRepository : IOpportunityRepository
 
             var whereSql = whereBuilder.ToString();
 
-            var countSql = $"SELECT COUNT(*) FROM gold.fct_opportunities fo {whereSql};";
-            var total = await connection.ExecuteScalarAsync<long>(
-                new CommandDefinition(countSql, parameters, commandTimeout: 5, cancellationToken: cancellationToken));
-
-            if (total == 0)
-            {
-                return new PagedResult<OpportunitySummaryDto>
-                {
-                    Items = Array.Empty<OpportunitySummaryDto>(),
-                    Total = 0,
-                    Page = request.Page,
-                    PageSize = request.PageSize
-                };
-            }
-
             var dataSql = $"""
                 SELECT
+                    COUNT(*) OVER() AS TotalCount,
                     fo.opportunity_id AS OpportunityId,
                     fo.primary_source_listing_id AS PrimarySourceListingId,
                     fo.title AS Title,
@@ -284,7 +270,14 @@ public class WarehouseOpportunityRepository : IOpportunityRepository
             var rows = await connection.QueryAsync<OpportunityRow>(
                 new CommandDefinition(dataSql, parameters, commandTimeout: 5, cancellationToken: cancellationToken));
 
-            var items = rows.Select(MapSummary).ToList();
+            var rowList = rows.ToList();
+            var total = rowList.Count > 0
+                ? rowList[0].TotalCount
+                : offset == 0
+                    ? 0
+                    : await connection.ExecuteScalarAsync<long>(
+                        new CommandDefinition($"SELECT COUNT(*) FROM gold.fct_opportunities fo {whereSql};", parameters, commandTimeout: 5, cancellationToken: cancellationToken));
+            var items = rowList.Select(MapSummary).ToList();
 
             return new PagedResult<OpportunitySummaryDto>
             {
@@ -545,7 +538,9 @@ public class WarehouseOpportunityRepository : IOpportunityRepository
         int maxCandidates = 300,
         CancellationToken cancellationToken = default)
     {
-        var boundedLimit = Math.Clamp(maxCandidates, 1, 500);
+        // The API supplies 300 for normal recommendations. Larger values are
+        // reserved for controlled quality benchmarking, not client input.
+        var boundedLimit = Math.Clamp(maxCandidates, 1, 100_000);
 
         return await WarehouseQueryHelper.ExecuteWithLockRetryAsync(async () =>
         {
@@ -892,6 +887,7 @@ public class WarehouseOpportunityRepository : IOpportunityRepository
 
     private class OpportunityRow
     {
+        public long TotalCount { get; set; }
         public Guid OpportunityId { get; set; }
         public Guid PrimarySourceListingId { get; set; }
         public string Title { get; set; } = string.Empty;

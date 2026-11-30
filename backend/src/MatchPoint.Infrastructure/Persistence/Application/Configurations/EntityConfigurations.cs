@@ -103,10 +103,12 @@ public class RefreshTokenConfiguration : IEntityTypeConfiguration<RefreshToken>
         builder.ToTable("RefreshTokens");
         builder.HasKey(x => x.Id);
 
-        builder.Property(x => x.Token).HasMaxLength(512).IsRequired();
+        builder.Property(x => x.Token).HasMaxLength(512);
+        builder.Property(x => x.TokenHash).HasMaxLength(64);
         builder.Property(x => x.ReplacedByToken).HasMaxLength(512);
+        builder.Property(x => x.ReplacedByTokenHash).HasMaxLength(64);
 
-        builder.HasIndex(x => x.Token).IsUnique();
+        builder.HasIndex(x => x.TokenHash).IsUnique();
         builder.HasIndex(x => x.UserId);
 
         builder.HasOne(x => x.User)

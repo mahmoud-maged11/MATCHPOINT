@@ -44,4 +44,4 @@ dotnet test MatchPoint.slnx
 powershell -ExecutionPolicy Bypass -File tests/api_acceptance/Invoke-ApiAcceptance.ps1
 ```
 
-The API acceptance runner requires an isolated acceptance database and roles. It verifies real Gold data and does not authorize mutation of the warehouse. The verified isolated run produced 42/42 passes. See [the acceptance report](acceptance-test-report.md).
+The API acceptance runner requires an isolated acceptance database and roles. It verifies real Gold data and does not authorize mutation of the warehouse. The verified isolated run produced 44/44 passes. See [the acceptance report](acceptance-test-report.md).

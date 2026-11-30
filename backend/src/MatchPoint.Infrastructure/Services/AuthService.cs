@@ -7,6 +7,7 @@ using MatchPoint.Infrastructure.Configuration;
 using MatchPoint.Infrastructure.Persistence.Application;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Options;
 
 namespace MatchPoint.Infrastructure.Services;
@@ -76,13 +77,7 @@ public class AuthService : IAuthService
         };
 
         var refreshTokenValue = _jwtTokenService.GenerateRefreshToken();
-        var refreshToken = new RefreshToken
-        {
-            UserId = user.Id,
-            Token = refreshTokenValue,
-            CreatedAt = now,
-            ExpiresAt = now.AddDays(_jwtOptions.RefreshTokenExpirationDays)
-        };
+        var refreshToken = CreateRefreshToken(user.Id, refreshTokenValue, now);
 
         _dbContext.UserProfiles.Add(profile);
         _dbContext.UserPreferences.Add(preference);
@@ -130,13 +125,7 @@ public class AuthService : IAuthService
         user.LastLoginAt = now;
 
         var refreshTokenValue = _jwtTokenService.GenerateRefreshToken();
-        var refreshToken = new RefreshToken
-        {
-            UserId = user.Id,
-            Token = refreshTokenValue,
-            CreatedAt = now,
-            ExpiresAt = now.AddDays(_jwtOptions.RefreshTokenExpirationDays)
-        };
+        var refreshToken = CreateRefreshToken(user.Id, refreshTokenValue, now);
 
         _dbContext.RefreshTokens.Add(refreshToken);
         await _dbContext.SaveChangesAsync(cancellationToken);
@@ -155,10 +144,27 @@ public class AuthService : IAuthService
 
     public async Task<AuthResponseDto> RefreshTokenAsync(RefreshTokenRequest request, CancellationToken cancellationToken = default)
     {
-        var existingToken = await _dbContext.RefreshTokens
-            .Include(rt => rt.User)
-            .ThenInclude(u => u.Profile)
-            .FirstOrDefaultAsync(rt => rt.Token == request.RefreshToken, cancellationToken);
+        if (!_dbContext.Database.IsRelational())
+            return await RefreshTokenCoreAsync(request, cancellationToken);
+
+        var strategy = _dbContext.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(
+            async () => await RefreshTokenCoreAsync(request, cancellationToken));
+    }
+
+    private async Task<AuthResponseDto> RefreshTokenCoreAsync(RefreshTokenRequest request, CancellationToken cancellationToken)
+    {
+        var tokenHash = RefreshTokenHasher.Hash(request.RefreshToken);
+        await using var transaction = _dbContext.Database.IsRelational()
+            ? await _dbContext.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+
+        var existingToken = await FindRefreshTokenForUpdateAsync(request.RefreshToken, tokenHash, cancellationToken);
+        if (existingToken is not null)
+        {
+            await _dbContext.Entry(existingToken).Reference(rt => rt.User).LoadAsync(cancellationToken);
+            await _dbContext.Entry(existingToken.User).Reference(user => user.Profile).LoadAsync(cancellationToken);
+        }
 
         if (existingToken is null)
         {
@@ -179,6 +185,8 @@ public class AuthService : IAuthService
                 token.RevokedAt = nowRevoke;
             }
             await _dbContext.SaveChangesAsync(cancellationToken);
+            if (transaction is not null)
+                await transaction.CommitAsync(cancellationToken);
 
             throw new UnauthorizedException("Refresh token has been revoked.", "TOKEN_REVOKED");
         }
@@ -198,18 +206,15 @@ public class AuthService : IAuthService
 
         existingToken.IsRevoked = true;
         existingToken.RevokedAt = now;
-        existingToken.ReplacedByToken = newRefreshTokenValue;
+        existingToken.ReplacedByToken = null;
+        existingToken.ReplacedByTokenHash = RefreshTokenHasher.Hash(newRefreshTokenValue);
 
-        var newRefreshToken = new RefreshToken
-        {
-            UserId = existingToken.UserId,
-            Token = newRefreshTokenValue,
-            CreatedAt = now,
-            ExpiresAt = now.AddDays(_jwtOptions.RefreshTokenExpirationDays)
-        };
+        var newRefreshToken = CreateRefreshToken(existingToken.UserId, newRefreshTokenValue, now);
 
         _dbContext.RefreshTokens.Add(newRefreshToken);
         await _dbContext.SaveChangesAsync(cancellationToken);
+        if (transaction is not null)
+            await transaction.CommitAsync(cancellationToken);
 
         var fullName = existingToken.User.Profile?.FullName ?? string.Empty;
         var (accessToken, expiresAt) = _jwtTokenService.GenerateAccessToken(existingToken.User, fullName);
@@ -229,13 +234,20 @@ public class AuthService : IAuthService
 
         if (!string.IsNullOrWhiteSpace(request.RefreshToken))
         {
+            var tokenHash = RefreshTokenHasher.Hash(request.RefreshToken);
             var token = await _dbContext.RefreshTokens
-                .FirstOrDefaultAsync(rt => rt.Token == request.RefreshToken && rt.UserId == userId, cancellationToken);
+                .FirstOrDefaultAsync(rt =>
+                    rt.UserId == userId &&
+                    (rt.TokenHash == tokenHash || (rt.TokenHash == null && rt.Token == request.RefreshToken)),
+                    cancellationToken);
 
             if (token is not null && !token.IsRevoked)
             {
                 token.IsRevoked = true;
                 token.RevokedAt = now;
+                token.TokenHash ??= token.Token is null ? null : RefreshTokenHasher.Hash(token.Token);
+                token.Token = null;
+                token.ReplacedByToken = null;
                 await _dbContext.SaveChangesAsync(cancellationToken);
             }
             return;
@@ -273,4 +285,37 @@ public class AuthService : IAuthService
         CreatedAt = user.CreatedAt,
         LastLoginAt = user.LastLoginAt
     };
+
+    private RefreshToken CreateRefreshToken(Guid userId, string tokenValue, DateTimeOffset now) => new()
+    {
+        UserId = userId,
+        TokenHash = RefreshTokenHasher.Hash(tokenValue),
+        CreatedAt = now,
+        ExpiresAt = now.AddDays(_jwtOptions.RefreshTokenExpirationDays)
+    };
+
+    private async Task<RefreshToken?> FindRefreshTokenForUpdateAsync(
+        string tokenValue,
+        string tokenHash,
+        CancellationToken cancellationToken)
+    {
+        if (!_dbContext.Database.IsRelational())
+        {
+            return await _dbContext.RefreshTokens
+                .FirstOrDefaultAsync(rt =>
+                    rt.TokenHash == tokenHash || (rt.TokenHash == null && rt.Token == tokenValue),
+                    cancellationToken);
+        }
+
+        return await _dbContext.RefreshTokens
+            .FromSqlInterpolated($"""
+                SELECT *
+                FROM app."RefreshTokens"
+                WHERE "TokenHash" = {tokenHash}
+                   OR ("TokenHash" IS NULL AND "Token" = {tokenValue})
+                LIMIT 1
+                FOR UPDATE
+                """)
+            .SingleOrDefaultAsync(cancellationToken);
+    }
 }
