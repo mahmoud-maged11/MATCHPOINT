@@ -287,19 +287,19 @@ public class PostgresInsightsRepository : IInsightsRepository
             const string sql = """
                 SELECT
                     work_mode AS WorkMode,
-                    is_unreported_bucket AS IsUnreportedBucket,
-                    canonical_opportunity_count AS CanonicalOpportunityCount,
-                    active_opportunity_count AS ActiveOpportunityCount
+                    (work_mode = 'unreported') AS IsUnreportedBucket,
+                    opportunities_with_work_mode_count AS CanonicalOpportunityCount,
+                    active_opportunities_count AS ActiveOpportunityCount
                 FROM gold.mart_opportunities_by_work_mode
-                ORDER BY canonical_opportunity_count DESC;
+                ORDER BY opportunities_with_work_mode_count DESC;
 
                 SELECT
                     employment_type AS EmploymentType,
-                    is_unreported_bucket AS IsUnreportedBucket,
-                    canonical_opportunity_count AS CanonicalOpportunityCount,
-                    active_opportunity_count AS ActiveOpportunityCount
+                    (employment_type = 'unreported') AS IsUnreportedBucket,
+                    opportunities_with_employment_type_count AS CanonicalOpportunityCount,
+                    active_opportunities_count AS ActiveOpportunityCount
                 FROM gold.mart_opportunities_by_employment_type
-                ORDER BY canonical_opportunity_count DESC;
+                ORDER BY opportunities_with_employment_type_count DESC;
                 """;
 
             using var multi = await connection.QueryMultipleAsync(

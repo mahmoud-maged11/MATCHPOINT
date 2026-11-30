@@ -287,3 +287,4 @@ Thumbs.db
 
 # Local recovery artifacts
 /.runtime/
+/backend/publish/

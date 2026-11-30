@@ -21,6 +21,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser, IdentityR
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+        builder.HasDefaultSchema("app");
 
         builder.Entity<ApplicationUser>(b => b.ToTable("Users"));
         builder.Entity<IdentityRole<Guid>>(b => b.ToTable("Roles"));

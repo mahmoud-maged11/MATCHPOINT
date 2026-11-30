@@ -1,5 +1,7 @@
 # MATCHPOINT Architecture Decisions
 
+> Historical planning note: earlier documents refer to a proposed FastAPI backend and a separate SQL Server application store. Those references are superseded for the implemented backend by ASP.NET Core 10 with PostgreSQL 16. The historical decisions remain preserved in their original documents; current backend setup, endpoints, and evidence are documented under `backend/docs/`.
+
 **Related Data Contract:** v3.0.0 (proposed; pending team approval)
 
 **Purpose:** Document architectural decisions, their rationale, and implementation requirements.

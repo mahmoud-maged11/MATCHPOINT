@@ -64,11 +64,11 @@ All eight adapters have been implemented and tested with bounded live samples. T
 |---|---|---|
 | Data collection and validation | Python, Requests, Beautiful Soup, Pydantic | Implemented |
 | Automated testing | pytest, PostgreSQL SQL tests | Collection and physical Bronze tests implemented |
-| Data storage | PostgreSQL 16 | Physical Bronze schema implemented and locally tested; Python ingestion pending |
+| Data storage | PostgreSQL 16 | Data collection and warehouse ingestion completed; scheduled orchestration remains pending |
 | Data transformation | Python, SQL, dbt | Silver and Gold schemas created; transformation models pending |
 | Workflow orchestration | Apache Airflow | Planned |
 | Analytics database | ClickHouse 25.8 | Infrastructure configured and tested; analytical loading pending |
-| Backend | Python, FastAPI | Planned |
+| Backend | ASP.NET Core 10, PostgreSQL 16, EF Core, Dapper | Implemented and acceptance-tested in isolation |
 | Frontend | React, Vite | Planned |
 | Processing and matching | pandas, spaCy, scikit-learn | Proposed |
 | Visualization | Power BI | Planned |
@@ -83,11 +83,11 @@ Eight opportunity sources
     -> PostgreSQL Bronze (persistent ingestion and source history)
     -> Silver (cleaning, enrichment, deduplication, canonical identity)
     -> Gold (business-ready datasets)
-         -> FastAPI -> React
+         -> ASP.NET Core API -> React (frontend integration pending)
          -> ClickHouse -> Power BI
 ```
 
-Airflow is planned to orchestrate collection, ingestion, dbt transformations and analytical loading. Collection, mapping, validation, shared content hashing and the physical Bronze schema are implemented. Persistent Python ingestion and downstream integration remain pending. Bronze must preserve permitted source evidence and ingestion metadata. Silver must preserve source attribution while identifying canonical opportunities.
+Airflow is planned to orchestrate collection, ingestion, dbt transformations and analytical loading. Collection, mapping, validation, shared content hashing, the physical Bronze schema, and the isolated ASP.NET Core backend are implemented. Persistent Python ingestion and downstream integration remain pending. Bronze must preserve permitted source evidence and ingestion metadata. Silver must preserve source attribution while identifying canonical opportunities.
 
 ## Current Project Status
 
@@ -143,18 +143,11 @@ SQL checks are reported separately from the Python regression baseline.
 
 ### Remaining Implementation
 
-- PostgreSQL Python storage module and persistent ingestion.
-- Application-level transaction management and idempotency.
-- Persistent collection run and invalid-record integration.
-- Observation and rejection hashing.
-- Lifecycle reconciliation.
-- Incremental collection and checkpoint integration.
-- Silver and Gold transformation models.
-- Airflow orchestration and ClickHouse analytical loading.
-- Backend, matching, frontend and analytics.
+- Scheduled Airflow orchestration and ClickHouse analytical loading.
+- Frontend and analytics integration.
 - Production authorization, privacy review and operational readiness.
 
-The physical database schema is implemented, but end-to-end ingestion has not yet been demonstrated.
+Data collection and warehouse ingestion are completed for the current validated baseline. Scheduled Airflow execution and whole-platform integration remain pending.
 
 These statements describe the warehouse feature branch, not a completed application or a merged release on `main`.
 
@@ -313,12 +306,7 @@ Expected results:
 The scripts use synthetic records and transaction
 rollback to avoid retaining test data.
 
-These tests validate selected physical database
-constraints. They do not establish complete Python
-ingestion correctness or concurrent processing safety.
-
-Persistent ingestion is not yet available through
-the collection CLI.
+These tests validate selected physical database constraints. They do not establish scheduled Airflow execution or whole-platform integration.
 
 
 ### 6. Install collection dependencies
@@ -443,17 +431,10 @@ Use only permitted collection methods and respect applicable terms, access restr
 
 ## Next Development Milestones
 
-1. Implement PostgreSQL Python connectivity and transaction management.
-2. Implement persistent collection runs and source listing identity.
-3. Implement content history, observation hashing and idempotent ingestion.
-4. Integrate persistent invalid-record handling.
-5. Validate persistent ingestion using the 40-record handover sample.
-6. Integrate all eight source adapters with Bronze.
-7. Implement Silver and Gold transformation models.
-8. Implement lifecycle reconciliation and validated incremental strategies.
-9. Integrate Airflow orchestration and ClickHouse analytical loading.
-10. Implement backend, matching, frontend and dashboards.
-11. Complete integration tests, deployment documentation and end-to-end validation.
+1. Integrate scheduled Airflow orchestration and operational monitoring.
+2. Complete ClickHouse analytical loading and Power BI integration.
+3. Complete React frontend integration with the implemented API.
+4. Complete production authorization, deployment, and whole-platform end-to-end validation.
 
 Future hash migration and reconciliation infrastructure
 remain intentionally deferred.

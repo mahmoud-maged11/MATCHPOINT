@@ -516,23 +516,14 @@ See dbt/docs/warehouse_review_2026_11_27.md.
 
 **Priority:** P1
 
-- [ ] Initialize FastAPI backend.
-- [ ] Configure database connections.
-- [ ] Implement authentication.
-- [ ] Implement user profiles.
-- [ ] Implement user skills.
-- [ ] Implement opportunity APIs.
-- [ ] Support multiple employment types.
-- [ ] Support multiple work modes.
-- [ ] Support canonical opportunities.
-- [ ] Expose original source links.
-- [ ] Implement opportunity matching.
-- [ ] Implement explainable recommendations.
-- [ ] Implement skill gap analysis.
-- [ ] Implement saved opportunities.
-- [ ] Implement application tracking.
-- [ ] Implement API validation and testing.
-- [ ] Generate API documentation.
+> Reconciled 30 November 2026: the backend is implemented as ASP.NET Core 10 over PostgreSQL 16. The isolated backend acceptance suite passed 42/42 checks. The remaining items below are whole-platform integration or production-readiness work.
+
+- [x] Implement ASP.NET Core backend.
+- [x] Configure PostgreSQL application and warehouse connections.
+- [x] Implement authentication, profiles, skills, opportunity APIs, matching, recommendations, skill gaps, saved opportunities, and validation.
+- [x] Generate backend endpoint documentation and run isolated acceptance tests.
+- [ ] Integrate the API with the React frontend.
+- [ ] Complete production deployment and whole-platform end-to-end validation.
 
 ## 10. Analytics and Visualization
 

@@ -1,6 +1,8 @@
 # Downstream Handoff Contract — Mahmoud (FastAPI Backend & Bronze Ingestion Alignment)
 
-**Owner (Consumer / Upstream Ingestion):** Mahmoud (`scrapers/storage/postgres.py`, `backend/`)  
+> Historical handoff retained for traceability. The implemented backend is ASP.NET Core 10 over PostgreSQL 16; use `backend/docs/setup.md`, `backend/docs/endpoint-inventory.md`, and `backend/docs/acceptance-test-report.md` for the current backend. Bronze ingestion and other downstream components remain pending final integration.
+
+**Owner (Consumer / Upstream Ingestion):** Mahmoud (`scrapers/storage/postgres.py`, `backend/`)
 **Owner (Warehouse):** Momen (`dbt/`, PostgreSQL `silver` & `gold` schemas)  
 **Contract Version:** Data Contract `v3.0.0` (ADR-050)  
 **Current External Component Status:** Verified read-only — `scrapers/storage/postgres.py` is 0 bytes and `backend/` contains `.gitkeep` only (`origin/feature/backend` at `0912a49`).

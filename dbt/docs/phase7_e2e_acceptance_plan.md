@@ -1,5 +1,7 @@
 # Phase 7: Real Data Integration and End-to-End Acceptance Plan
 
+> Historical whole-platform acceptance plan. Its FastAPI wording describes the superseded proposal; the implemented backend is ASP.NET Core 10. Backend-only evidence is recorded in `backend/docs/acceptance-test-report.md`; other team-owned integration criteria remain pending unless separately evidenced.
+
 ## Current Warehouse Validation
 
 The latest warehouse technical review was completed on

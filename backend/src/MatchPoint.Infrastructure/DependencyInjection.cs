@@ -28,10 +28,10 @@ public static class DependencyInjection
         services.Configure<CorsOptions>(configuration.GetSection(CorsOptions.SectionName));
 
         services.AddDbContext<ApplicationDbContext>(options =>
-            options.UseSqlServer(appConnStr, sqlOptions =>
+            options.UseNpgsql(appConnStr, npgsqlOptions =>
             {
-                sqlOptions.MigrationsAssembly(typeof(ApplicationDbContext).Assembly.FullName);
-                sqlOptions.EnableRetryOnFailure(maxRetryCount: 3);
+                npgsqlOptions.MigrationsAssembly(typeof(ApplicationDbContext).Assembly.FullName);
+                npgsqlOptions.EnableRetryOnFailure(maxRetryCount: 3);
             }));
 
         services.AddIdentityCore<ApplicationUser>(options =>
@@ -61,7 +61,7 @@ public static class DependencyInjection
         services.AddScoped<IRecommendationService, RecommendationService>();
 
         services.AddHealthChecks()
-            .AddSqlServer(appConnStr, name: "sqlserver-app", tags: ["db", "sqlserver"])
+            .AddNpgSql(appConnStr, name: "postgres-application", tags: ["db", "postgres", "application"])
             .AddNpgSql(warehouseConnStr, name: "postgres-warehouse", tags: ["db", "postgres", "warehouse"]);
 
         return services;

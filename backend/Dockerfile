@@ -2,8 +2,7 @@
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
-# Copy solution and csproj files first for layer caching
-COPY MatchPoint.slnx ./
+# Copy project files first for layer caching
 COPY src/MatchPoint.Domain/MatchPoint.Domain.csproj src/MatchPoint.Domain/
 COPY src/MatchPoint.Application/MatchPoint.Application.csproj src/MatchPoint.Application/
 COPY src/MatchPoint.Infrastructure/MatchPoint.Infrastructure.csproj src/MatchPoint.Infrastructure/
@@ -11,7 +10,7 @@ COPY src/MatchPoint.Api/MatchPoint.Api.csproj src/MatchPoint.Api/
 COPY tests/MatchPoint.UnitTests/MatchPoint.UnitTests.csproj tests/MatchPoint.UnitTests/
 COPY tests/MatchPoint.IntegrationTests/MatchPoint.IntegrationTests.csproj tests/MatchPoint.IntegrationTests/
 
-RUN dotnet restore MatchPoint.slnx
+RUN dotnet restore src/MatchPoint.Api/MatchPoint.Api.csproj --disable-parallel
 
 # Copy full source and publish
 COPY . .

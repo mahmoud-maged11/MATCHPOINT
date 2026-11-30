@@ -68,7 +68,7 @@ Common error codes: `VALIDATION_ERROR` (`400`), `UNAUTHORIZED` / `INVALID_CREDEN
 ## 4. Authentication
 
 - Send `Authorization: Bearer <access_token>` on protected endpoints.
-- Access tokens expire in `30` minutes (`ACCESS_TOKEN_EXPIRE_MINUTES`).
+- Access tokens expire in `30` minutes by default; configure `Jwt__AccessTokenExpirationMinutes` (or the equivalent environment-variable form) for the deployed API.
 - Rotate tokens via `POST /api/v1/auth/refresh` with `{ "refresh_token": "..." }`.
 - Reusing a rotated/revoked refresh token invalidates all active sessions for that user.
 
