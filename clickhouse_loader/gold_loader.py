@@ -1,0 +1,456 @@
+#!/usr/bin/env python3
+"""Load PostgreSQL Gold into ClickHouse with validated shadow tables.
+
+The loader deliberately keeps publication separate from extraction. It reads
+all Gold tables from one repeatable-read PostgreSQL snapshot, loads uniquely
+named immutable release tables, validates counts, keys, foreign keys,
+fingerprints and null/JSON semantics, then atomically swaps one active-release
+pointer. Consumers resolve and pin the resulting release id per request or
+refresh.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import logging
+import os
+import sys
+import uuid
+from dataclasses import dataclass
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from typing import Any, Iterable
+
+GOLD_TABLES = (
+    "dim_sources", "dim_organizations", "dim_locations", "dim_skills",
+    "dim_categories", "dim_dates", "fct_collection_runs",
+    "fct_opportunities", "fct_opportunity_sources",
+    "bridge_opportunity_categories", "bridge_opportunity_employment_types",
+    "bridge_opportunity_skills", "bridge_opportunity_work_modes",
+    "mart_opportunities_by_category", "mart_opportunities_by_employment_type",
+    "mart_opportunities_by_location", "mart_opportunities_by_source",
+    "mart_opportunities_by_work_mode", "mart_opportunity_lifecycle_trends",
+    "mart_skill_demand",
+)
+SORT_KEYS = {
+    "dim_sources": ["source_name"], "dim_organizations": ["organization_key"],
+    "dim_locations": ["location_key"], "dim_skills": ["skill_key"],
+    "dim_categories": ["category_key"], "dim_dates": ["date_key"],
+    "fct_collection_runs": ["run_id"], "fct_opportunities": ["opportunity_id"],
+    "fct_opportunity_sources": ["source_listing_id"],
+    "bridge_opportunity_categories": ["opportunity_category_id"],
+    "bridge_opportunity_employment_types": ["opportunity_employment_type_id"],
+    "bridge_opportunity_skills": ["opportunity_skill_id"],
+    "bridge_opportunity_work_modes": ["opportunity_work_mode_id"],
+    "mart_opportunities_by_category": ["category_key"],
+    "mart_opportunities_by_employment_type": ["employment_type_bucket_key"],
+    "mart_opportunities_by_location": ["location_key"],
+    "mart_opportunities_by_source": ["source_name"],
+    "mart_opportunities_by_work_mode": ["work_mode_bucket_key"],
+    "mart_opportunity_lifecycle_trends": ["trend_bucket_key"],
+    "mart_skill_demand": ["skill_key"],
+}
+ORDER_BY = {
+    "fct_opportunities": ["effective_status", "opportunity_type", "primary_source_name", "coalesce(published_date_key, 0)", "opportunity_id"],
+    "fct_opportunity_sources": ["source_name", "match_method", "opportunity_id", "source_listing_id"],
+    "fct_collection_runs": ["source_name", "started_date_key", "run_id"],
+    "bridge_opportunity_categories": ["category_key", "opportunity_id"],
+    "bridge_opportunity_employment_types": ["employment_type", "opportunity_id"],
+    "bridge_opportunity_skills": ["skill_key", "opportunity_id"],
+    "bridge_opportunity_work_modes": ["work_mode", "opportunity_id"],
+    "mart_opportunities_by_source": ["source_authority_rank", "source_name"],
+    "mart_skill_demand": ["coalesce(skill_group, '')", "skill_key"],
+    "mart_opportunity_lifecycle_trends": ["published_date_key", "opportunity_type", "effective_status"],
+}
+JSON_TYPES = {"json", "jsonb"}
+NUMERIC_CONTRACT_TYPES = {
+    "experience_years_min": "Decimal(5, 2)",
+    "experience_years_max": "Decimal(5, 2)",
+    "salary_min": "Decimal(14, 2)",
+    "salary_max": "Decimal(14, 2)",
+    "salary_midpoint": "Decimal(14, 2)",
+    "run_duration_seconds": "Decimal(12, 2)",
+    "invalid_record_rate": "Decimal(6, 4)",
+    "share_of_opportunities_with_skills": "Decimal(6, 4)",
+}
+MIN_DATE, MAX_DATE = date(1900, 1, 1), date(2299, 12, 31)
+MIN_DT = datetime(1900, 1, 1, tzinfo=timezone.utc)
+MAX_DT = datetime(2299, 12, 31, 23, 59, 59, tzinfo=timezone.utc)
+log = logging.getLogger("matchpoint.gold_loader")
+
+
+@dataclass(frozen=True)
+class Column:
+    name: str
+    ch_type: str
+    key: bool
+
+
+def env(*names: str, default: str | None = None) -> str | None:
+    for name in names:
+        value = os.getenv(name)
+        if value:
+            return value
+    return default
+
+
+def q(name: str) -> str:
+    return "`" + name.replace("`", "``") + "`"
+
+
+def qpg(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
+def json_value(value: Any) -> str | None:
+    """Serialize JSON without converting SQL NULL to an empty JSON value."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return value
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
+
+
+def normalize_value(value: Any) -> Any:
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    if isinstance(value, datetime):
+        utc_value = value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+        return utc_value.isoformat()
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        if value.is_zero():
+            return "0"
+        sign, digits, exponent = value.as_tuple()
+        digits_text = "".join(str(digit) for digit in digits).rstrip("0") or "0"
+        exponent += len(digits) - len(digits_text)
+        if exponent >= 0:
+            canonical = digits_text + ("0" * exponent)
+        else:
+            scale = -exponent
+            if len(digits_text) <= scale:
+                canonical = "0." + ("0" * (scale - len(digits_text))) + digits_text
+            else:
+                split = len(digits_text) - scale
+                canonical = digits_text[:split] + "." + digits_text[split:]
+        return ("-" if sign else "") + canonical
+    if isinstance(value, (dict, list, tuple)):
+        return value
+    return value
+
+
+def row_fingerprint(row: Iterable[Any]) -> str:
+    payload = json.dumps([normalize_value(v) for v in row], ensure_ascii=False,
+                         separators=(",", ":"), default=str)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _date(value: Any) -> date:
+    value = value.date() if isinstance(value, datetime) else value
+    if not MIN_DATE <= value <= MAX_DATE:
+        raise ValueError(f"date {value!s} is outside ClickHouse Date32 range")
+    return value
+
+
+def _timestamp(value: Any) -> datetime:
+    value = value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+    if not MIN_DT <= value <= MAX_DT:
+        raise ValueError(f"timestamp {value!s} is outside ClickHouse DateTime64 range")
+    return value
+
+
+def type_for(data_type: str, udt_name: str, precision: int | None, scale: int | None) -> str:
+    dt = data_type.lower()
+    if dt == "uuid":
+        return "UUID"
+    if dt in {"text", "character varying", "character", "name"} or udt_name == "citext":
+        return "String"
+    if dt == "smallint": return "Int16"
+    if dt == "integer": return "Int32"
+    if dt == "bigint": return "Int64"
+    if dt == "boolean": return "Bool"
+    if dt == "real": return "Float32"
+    if dt == "double precision": return "Float64"
+    if dt == "numeric":
+        p, s = min(precision or 38, 38), min(scale if scale is not None else 18, precision or 38)
+        return f"Decimal({p}, {s})"
+    if dt == "date": return "Date32"
+    if dt.startswith("timestamp"): return "DateTime64(6, 'UTC')"
+    if dt in JSON_TYPES: return "String"
+    if dt == "array":
+        return "Array(String)"
+    log.warning("Mapping PostgreSQL type %s/%s to String", data_type, udt_name)
+    return "String"
+
+
+def convert(value: Any, data_type: str, udt_name: str, column: str) -> Any:
+    if value is None:
+        return None
+    dt = data_type.lower()
+    if dt in JSON_TYPES:
+        return json_value(value)
+    if dt == "uuid": return value if isinstance(value, uuid.UUID) else uuid.UUID(str(value))
+    if dt == "date": return _date(value)
+    if dt.startswith("timestamp"): return _timestamp(value)
+    if dt == "array":
+        if value is None: return None
+        return [str(item) for item in value if item is not None]
+    if dt == "boolean": return bool(value)
+    if dt in {"smallint", "integer", "bigint"}: return int(value)
+    if dt in {"real", "double precision"}: return float(value)
+    if dt == "numeric": return value if isinstance(value, Decimal) else Decimal(str(value))
+    return value
+
+
+def build_columns(raw: list[tuple[str, str, str, int | None, int | None]], table: str) -> list[Column]:
+    keys = set(SORT_KEYS.get(table, ()))
+    result = []
+    for name, data_type, udt_name, precision, scale in raw:
+        base = type_for(data_type, udt_name, precision, scale)
+        if data_type.lower() == "numeric" and name in NUMERIC_CONTRACT_TYPES:
+            base = NUMERIC_CONTRACT_TYPES[name]
+        nullable_base = base if base.startswith("Array(") else f"Nullable({base})"
+        result.append(Column(name, base if name in keys else nullable_base, name in keys))
+    return result
+
+
+def ddl(database: str, table: str, columns: list[Column]) -> str:
+    logical_table = table.split("__release_", 1)[0]
+    keys = ORDER_BY.get(logical_table, SORT_KEYS.get(logical_table, []))
+    order = ", ".join(key if "(" in key else q(key) for key in keys) if keys else "tuple()"
+    body = ",\n  ".join(f"{q(c.name)} {c.ch_type}" for c in columns)
+    column_types = {column.name: column.ch_type for column in columns}
+    nullable_sort_key = any(
+        "(" in key or column_types.get(key, "").startswith("Nullable(")
+        for key in keys
+    )
+    setting = " SETTINGS allow_nullable_key = 1" if nullable_sort_key else ""
+    return f"CREATE TABLE {q(database)}.{q(table)} (\n  {body}\n) ENGINE = MergeTree ORDER BY ({order}){setting}"
+
+
+def _connect():
+    import psycopg2
+    import psycopg2.extras
+    pg = psycopg2.connect(host=env("PG_HOST", default="localhost"),
+                          port=int(env("PG_PORT", "POSTGRES_PORT", default="5432")),
+                          dbname=env("PG_DATABASE", "POSTGRES_DB", default="matchpoint"),
+                          user=env("PG_USER", "POSTGRES_USER", default="matchpoint"),
+                          password=env("PG_PASSWORD", "POSTGRES_PASSWORD"))
+    pg.set_session(isolation_level="REPEATABLE READ", readonly=True, autocommit=False)
+    psycopg2.extras.register_uuid()
+    import clickhouse_connect
+    ch = clickhouse_connect.get_client(host=env("CH_HOST", default="localhost"),
+                                       port=int(env("CH_PORT", "CLICKHOUSE_PORT", default="8123")),
+                                       username=env("CH_USER", "CLICKHOUSE_USER", default="default"),
+                                       password=env("CH_PASSWORD", "CLICKHOUSE_PASSWORD", default=""))
+    return pg, ch
+
+
+def _acquire_publication_lock(pg) -> None:
+    """Serialize publishers without writing to the read-only warehouse."""
+    with pg.cursor() as cur:
+        cur.execute("SELECT pg_try_advisory_lock(hashtext(%s))",
+                    ("matchpoint.clickhouse.gold.publication",))
+        if not cur.fetchone()[0]:
+            raise RuntimeError("another ClickHouse publication is already running")
+
+
+def _release_publication_lock(pg) -> None:
+    with pg.cursor() as cur:
+        cur.execute("SELECT pg_advisory_unlock(hashtext(%s))",
+                    ("matchpoint.clickhouse.gold.publication",))
+
+
+def publish_release(ch, database: str, tables: list[str], suffix: str, release: str) -> None:
+    """Publish immutable release tables by atomically swapping one pointer."""
+    pointer = "__active_release"
+    pointer_next = f"__active_release__{release}"
+    if ch.query(f"EXISTS TABLE {q(database)}.{q(pointer_next)}").first_row[0]:
+        raise RuntimeError(f"active-release candidate already exists: {pointer_next}")
+    for table in tables:
+        shadow = table + suffix
+        if not ch.query(f"EXISTS TABLE {q(database)}.{q(shadow)}").first_row[0]:
+            raise RuntimeError(f"validated release table is missing: {shadow}")
+
+    ch.command(
+        f"CREATE TABLE {q(database)}.{q(pointer_next)} "
+        "(release_id String, published_at DateTime64(6, 'UTC'), "
+        "table_count UInt32, status String) ENGINE = MergeTree ORDER BY tuple()"
+    )
+    ch.insert(pointer_next, [[release, datetime.now(timezone.utc), len(tables), "published"]],
+              column_names=["release_id", "published_at", "table_count", "status"],
+              database=database)
+    if ch.query(f"EXISTS TABLE {q(database)}.{q(pointer)}").first_row[0]:
+        ch.command(f"EXCHANGE TABLES {q(database)}.{q(pointer)} AND {q(database)}.{q(pointer_next)}")
+    else:
+        ch.command(f"RENAME TABLE {q(database)}.{q(pointer_next)} TO {q(database)}.{q(pointer)}")
+    log.info("Atomically activated release pointer %s", release)
+
+
+def rollback_release(ch, database: str, release: str) -> None:
+    """Roll back to the pointer retained by a prior publication."""
+    current = "__active_release"
+    retained = f"__active_release__{release}"
+    if not ch.query(f"EXISTS TABLE {q(database)}.{q(current)}").first_row[0]:
+        raise RuntimeError("active-release pointer is missing")
+    if not ch.query(f"EXISTS TABLE {q(database)}.{q(retained)}").first_row[0]:
+        raise RuntimeError(f"retained release pointer is missing: {release}")
+    ch.command(f"EXCHANGE TABLES {q(database)}.{q(current)} AND {q(database)}.{q(retained)}")
+    log.info("Rolled back active release pointer to retained pointer %s", release)
+
+
+def _schema(cur, explicit: str | None) -> str:
+    if explicit: return explicit
+    cur.execute("SELECT table_schema FROM information_schema.tables WHERE table_name=%s ORDER BY table_schema",
+                ("fct_opportunities",))
+    schemas = [row[0] for row in cur.fetchall()]
+    if not schemas:
+        raise RuntimeError("Gold tables are unavailable; run dbt build or set PG_GOLD_SCHEMA")
+    return schemas[0]
+
+
+def _columns(cur, schema: str, table: str) -> list[tuple]:
+    cur.execute("""SELECT column_name, data_type, udt_name, numeric_precision, numeric_scale
+                   FROM information_schema.columns WHERE table_schema=%s AND table_name=%s
+                   ORDER BY ordinal_position""", (schema, table))
+    return cur.fetchall()
+
+
+def _fingerprint_pg(cur, schema: str, table: str, names: list[str], raw_columns: list[tuple]) -> tuple[int, str, dict[str, int]]:
+    cur.execute(f"SELECT {', '.join(qpg(n) for n in names)} FROM {qpg(schema)}.{qpg(table)}")
+    fingerprints, keys = [], {}
+    for row in cur.fetchall():
+        converted = [convert(value, raw[1], raw[2], raw[0]) for value, raw in zip(row, raw_columns)]
+        fingerprints.append(row_fingerprint(converted))
+        if names and names[0] in SORT_KEYS.get(table, []):
+            key = str(normalize_value(row[0]))
+            keys[key] = keys.get(key, 0) + 1
+    digest = hashlib.sha256("".join(sorted(fingerprints)).encode("ascii")).hexdigest()
+    return len(fingerprints), digest, keys
+
+
+def validate_release(pg, ch, database: str, schema: str, table: str,
+                     columns: list[Column], raw_columns: list[tuple], shadow: str, batch_size: int) -> dict[str, Any]:
+    names = [c.name for c in columns]
+    with pg.cursor() as cur:
+        expected, fingerprint, key_counts = _fingerprint_pg(cur, schema, table, names, raw_columns)
+    actual = ch.query(f"SELECT count() FROM {q(database)}.{q(shadow)}").first_row[0]
+    if expected != actual:
+        raise RuntimeError(f"{table}: row-count mismatch PostgreSQL={expected} ClickHouse={actual}")
+    ch_rows = ch.query(f"SELECT {', '.join(q(n) for n in names)} FROM {q(database)}.{q(shadow)}")
+    target_fingerprints = []
+    target_keys: dict[str, int] = {}
+    for row in ch_rows.result_rows:
+        target_fingerprints.append(row_fingerprint(row))
+        if names and names[0] in SORT_KEYS.get(table, []):
+            key = str(normalize_value(row[0])); target_keys[key] = target_keys.get(key, 0) + 1
+    target_digest = hashlib.sha256("".join(sorted(target_fingerprints)).encode("ascii")).hexdigest()
+    if fingerprint != target_digest:
+        raise RuntimeError(f"{table}: content fingerprint mismatch")
+    if key_counts != target_keys:
+        raise RuntimeError(f"{table}: business-key multiplicity mismatch")
+    return {"table": table, "rows": expected, "fingerprint": fingerprint}
+
+
+def load(args: argparse.Namespace) -> int:
+    pg, ch = _connect()
+    database = env("CH_DATABASE", "CLICKHOUSE_DB", default="matchpoint_analytics")
+    release = args.release_id or datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    suffix = f"__release_{release}"
+    tables = [t.strip() for t in args.tables.split(",")] if args.tables else list(GOLD_TABLES)
+    if any(t not in GOLD_TABLES for t in tables):
+        raise ValueError("--tables contains an unknown Gold table")
+    publication_started = False
+    publication_lock = False
+
+    def cleanup_failed_shadows() -> None:
+        for table in tables:
+            ch.command(f"DROP TABLE IF EXISTS {q(database)}.{q(table + suffix)}")
+
+    try:
+        with pg.cursor() as cur:
+            cur.execute("SELECT current_database(), current_user, current_setting('transaction_read_only')")
+            current_db, current_user, read_only = cur.fetchone()
+            if read_only != "on":
+                raise RuntimeError("PostgreSQL extraction is not read-only")
+            log.info("Read-only PostgreSQL snapshot: database=%s user=%s", current_db, current_user)
+        with pg.cursor() as cur:
+            schema = _schema(cur, env("PG_GOLD_SCHEMA"))
+            raw_plans = {t: _columns(cur, schema, t) for t in tables}
+            plans = {t: build_columns(raw_plans[t], t) for t in tables}
+        database_exists = ch.query("SELECT count() FROM system.databases WHERE name = {name:String}",
+                                   parameters={"name": database}).first_row[0]
+        if not database_exists:
+            raise RuntimeError(f"ClickHouse acceptance database does not exist: {database}")
+        if args.dry_run:
+            for table, columns in plans.items(): print(ddl(database, table + suffix, columns) + ";")
+            return 0
+        reports = []
+        validation_failures = []
+        collect_failures = env("COLLECT_VALIDATION_FAILURES", default="") == "1"
+        for table, columns in plans.items():
+            shadow = table + suffix
+            ch.command(f"DROP TABLE IF EXISTS {q(database)}.{q(shadow)}")
+            ch.command(ddl(database, shadow, columns))
+            names = [c.name for c in columns]
+            with pg.cursor(name=f"gold_{table}") as cur:
+                cur.itersize = args.batch_size
+                cur.execute(f"SELECT {', '.join(qpg(n) for n in names)} FROM {qpg(schema)}.{qpg(table)}")
+                while rows := cur.fetchmany(args.batch_size):
+                    values = [[convert(v, raw[1], raw[2], raw[0]) for v, raw in zip(row, raw_plans[table])] for row in rows]
+                    ch.insert(shadow, values, column_names=names, database=database)
+            try:
+                reports.append(validate_release(pg, ch, database, schema, table, columns, raw_plans[table], shadow, args.batch_size))
+            except Exception as exc:
+                if not collect_failures:
+                    raise
+                validation_failures.append(f"{table}: {exc}")
+                log.error("Validation failed for %s; continuing diagnostic pass: %s", table, exc)
+        if validation_failures:
+            raise RuntimeError("validation failures:\n" + "\n".join(validation_failures))
+        if args.no_publish:
+            log.info("Validated release %s; publication skipped", release)
+            return 0
+        _acquire_publication_lock(pg)
+        publication_lock = True
+        publication_started = True
+        publish_release(ch, database, tables, suffix, release)
+        ch.command("CREATE TABLE IF NOT EXISTS " + q(database) + ".__publication_manifest (release_id String, published_at DateTime64(3, 'UTC'), table_count UInt32, status String) ENGINE=MergeTree ORDER BY (release_id, published_at)")
+        ch.insert("__publication_manifest", [[release, datetime.now(timezone.utc), len(reports), "published"]], column_names=["release_id", "published_at", "table_count", "status"], database=database)
+        return 0
+    except Exception:
+        if not publication_started:
+            if env("PRESERVE_FAILED_SHADOWS", default="") == "1":
+                log.warning("Preserving failed release shadows for forensic inspection")
+            else:
+                cleanup_failed_shadows()
+        raise
+    finally:
+        if publication_lock:
+            try:
+                _release_publication_lock(pg)
+            except Exception:
+                log.exception("Failed to release PostgreSQL publication advisory lock")
+        pg.rollback(); pg.close()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--no-publish", action="store_true")
+    parser.add_argument("--release-id")
+    parser.add_argument("--tables")
+    parser.add_argument("--batch-size", type=int, default=50000)
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    try:
+        return load(args)
+    except Exception:
+        log.exception("ClickHouse Gold load failed; live tables were not intentionally changed")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

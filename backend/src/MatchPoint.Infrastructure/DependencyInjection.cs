@@ -4,6 +4,7 @@ using MatchPoint.Infrastructure.Authentication;
 using MatchPoint.Infrastructure.Configuration;
 using MatchPoint.Infrastructure.Persistence.Application;
 using MatchPoint.Infrastructure.Persistence.Warehouse;
+using MatchPoint.Infrastructure.Persistence.ClickHouse;
 using MatchPoint.Infrastructure.Repositories;
 using MatchPoint.Infrastructure.Services;
 using Microsoft.AspNetCore.Identity;
@@ -52,8 +53,20 @@ public static class DependencyInjection
         services.AddScoped<IWarehouseHealthService, WarehouseHealthService>();
         services.AddScoped<IOpportunityRepository, WarehouseOpportunityRepository>();
         services.AddScoped<ITaxonomyRepository, WarehouseTaxonomyRepository>();
-        services.AddScoped<IInsightsRepository, PostgresInsightsRepository>();
-        services.AddScoped<IDataPulseRepository, PostgresDataPulseRepository>();
+        var clickHouseEnabled = configuration.GetValue("ClickHouse:Enabled", false)
+            || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CLICKHOUSE_HOST"));
+        services.AddHttpClient("clickhouse");
+        services.AddScoped<ClickHouseAnalyticsClient>();
+        if (clickHouseEnabled)
+        {
+            services.AddScoped<IInsightsRepository, ClickHouseInsightsRepository>();
+            services.AddScoped<IDataPulseRepository, ClickHouseDataPulseRepository>();
+        }
+        else
+        {
+            services.AddScoped<IInsightsRepository, PostgresInsightsRepository>();
+            services.AddScoped<IDataPulseRepository, PostgresDataPulseRepository>();
+        }
         services.AddScoped<IJwtTokenService, JwtTokenService>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddHostedService<LegacyRefreshTokenMigrationService>();
