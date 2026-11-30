@@ -40,7 +40,9 @@ public class ExceptionHandlingMiddleware
                 vex.StatusCode,
                 vex.ErrorCode,
                 vex.Message,
-                (object?)vex.Errors),
+                (object?)vex.Errors.ToDictionary(
+                    pair => JsonNamingPolicy.SnakeCaseLower.ConvertName(pair.Key),
+                    pair => pair.Value)),
 
             FluentValidation.ValidationException fvex => (
                 StatusCodes.Status400BadRequest,
@@ -48,7 +50,9 @@ public class ExceptionHandlingMiddleware
                 "One or more validation errors occurred.",
                 (object?)fvex.Errors
                     .GroupBy(e => e.PropertyName)
-                    .ToDictionary(g => g.Key, g => g.Select(e => e.ErrorMessage).ToArray())),
+                    .ToDictionary(
+                        g => JsonNamingPolicy.SnakeCaseLower.ConvertName(g.Key),
+                        g => g.Select(e => e.ErrorMessage).ToArray())),
 
             AppException appEx => (
                 appEx.StatusCode,

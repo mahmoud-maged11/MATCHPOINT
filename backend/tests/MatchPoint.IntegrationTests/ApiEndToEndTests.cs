@@ -18,10 +18,31 @@ public class ApiEndToEndTests : IClassFixture<MatchPointWebApplicationFactory>
     [Fact]
     public async Task ProtectedEndpoints_WithoutToken_Return401()
     {
-        Assert.Equal(HttpStatusCode.Unauthorized, (await _client.GetAsync("/api/v1/users/me")).StatusCode);
+        var response = await _client.GetAsync("/api/v1/users/me");
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+        Assert.False(body.GetProperty("success").GetBoolean());
+        Assert.Equal("UNAUTHORIZED", body.GetProperty("error").GetProperty("code").GetString());
         Assert.Equal(HttpStatusCode.Unauthorized, (await _client.GetAsync("/api/v1/users/me/profile")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await _client.GetAsync("/api/v1/users/me/saved")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await _client.GetAsync("/api/v1/recommendations")).StatusCode);
+    }
+
+    [Fact]
+    public async Task ValidationErrors_UseSnakeCaseDetailKeys()
+    {
+        var response = await _client.PostAsJsonAsync("/api/v1/auth/register", new
+        {
+            email = string.Empty,
+            password = string.Empty,
+            full_name = string.Empty
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+        var details = body.GetProperty("error").GetProperty("details");
+        Assert.True(details.TryGetProperty("full_name", out _));
+        Assert.False(details.TryGetProperty("FullName", out _));
     }
 
     [Fact]
