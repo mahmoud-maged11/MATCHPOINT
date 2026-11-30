@@ -2041,6 +2041,16 @@ unchanged.
 Future breaking contract changes must follow the
 established contract versioning policy.
 
+## ADR-054: Separate OLTP Application Database from OLAP Warehouse
+
+**Status:** Accepted and implemented in the backend integration worktree.
+
+The backend uses PostgreSQL for two independent databases: `matchpoint_app` stores transactional application state, while `matchpoint` remains the Bronze/Silver/Gold analytical warehouse. Acceptance uses `matchpoint_app_acceptance` and the existing `matchpoint_backend_acceptance` warehouse database. `ConnectionStrings__ApplicationDatabase` and `ConnectionStrings__WarehouseDatabase` are mandatory and intentionally separate.
+
+The API runtime role has read/write access only to the application `app` schema. A separate migration identity owns application schema changes. The warehouse identity is read-only for required Silver/Gold objects. No cross-database foreign keys, distributed transactions, warehouse writes, or Data Contract changes are introduced. Backups, restores, and migrations are performed independently for OLTP and OLAP.
+
+This supersedes the earlier acceptance arrangement that placed application tables in the warehouse acceptance database. Historical decisions remain preserved above; the backend acceptance report and setup guide record the verified separation evidence.
+
 ## Warehouse Transformation Review Addendum
 
 **Date:** 2026-11-27

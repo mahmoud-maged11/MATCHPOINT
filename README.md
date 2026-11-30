@@ -41,7 +41,7 @@ MATCHPOINT is a youth opportunity discovery and recommendation platform designed
 - Support saved opportunities, deadline notifications and application tracking.
 - Analyze market trends and in-demand skills.
 
-Target users include university students, fresh graduates, job seekers, professionals seeking career development and career changers. User-facing features remain planned.
+Target users include university students, fresh graduates, job seekers, professionals seeking career development and career changers. Backend MVP routes are implemented; frontend integration remains pending.
 
 ## Final Data Collection Scope
 
@@ -64,7 +64,7 @@ All eight adapters have been implemented and tested with bounded live samples. T
 |---|---|---|
 | Data collection and validation | Python, Requests, Beautiful Soup, Pydantic | Implemented |
 | Automated testing | pytest, PostgreSQL SQL tests | Collection and physical Bronze tests implemented |
-| Data storage | PostgreSQL 16 | Data collection and warehouse ingestion completed; scheduled orchestration remains pending |
+| Data storage | PostgreSQL 16 | Independent `matchpoint_app` OLTP and `matchpoint` Bronze/Silver/Gold OLAP databases; collection and warehouse ingestion completed, scheduled orchestration pending |
 | Data transformation | Python, SQL, dbt | Silver and Gold schemas created; transformation models pending |
 | Workflow orchestration | Apache Airflow | Planned |
 | Analytics database | ClickHouse 25.8 | Infrastructure configured and tested; analytical loading pending |
@@ -83,9 +83,14 @@ Eight opportunity sources
     -> PostgreSQL Bronze (persistent ingestion and source history)
     -> Silver (cleaning, enrichment, deduplication, canonical identity)
     -> Gold (business-ready datasets)
-         -> ASP.NET Core API -> React (frontend integration pending)
+         -> PostgreSQL matchpoint (OLAP: Bronze/Silver/Gold)
+              -> ASP.NET Core API (read-only warehouse access)
+         PostgreSQL matchpoint_app (OLTP: users/auth/profiles/saved opportunities)
+              -> ASP.NET Core API -> React (frontend integration pending)
          -> ClickHouse -> Power BI
 ```
+
+The API uses separate `ConnectionStrings__ApplicationDatabase` and `ConnectionStrings__WarehouseDatabase` values. Application migrations and runtime writes target only the OLTP database; discovery, recommendations, taxonomy, insights and Data Pulse read from the warehouse. The databases have no cross-database foreign keys or distributed transactions.
 
 Airflow is planned to orchestrate collection, ingestion, dbt transformations and analytical loading. Collection, mapping, validation, shared content hashing, the physical Bronze schema, and the isolated ASP.NET Core backend are implemented. Persistent Python ingestion and downstream integration remain pending. Bronze must preserve permitted source evidence and ingestion metadata. Silver must preserve source attribution while identifying canonical opportunities.
 
@@ -118,6 +123,13 @@ As of 2026-11-26, on the `feature/data-warehouse` branch:
 - Seven SQL migrations created and successfully applied.
 - Primary keys, foreign keys, unique constraints, check constraints and indexes implemented.
 - Fresh database reconstruction successfully verified.
+
+### Backend Application Database
+
+- `matchpoint_app` is the independent PostgreSQL OLTP database for users, authentication, profiles, preferences, skills and saved opportunities.
+- The isolated acceptance pair is `matchpoint_app_acceptance` plus the existing `matchpoint_backend_acceptance` warehouse database.
+- Runtime and migration roles are separate; warehouse access is read-only and cross-database data access is denied.
+- Backend acceptance: **44/44 API checks passed**; .NET tests: **43 passed, 0 failed, 0 skipped**.
 
 | Bronze table | Columns |
 |---|---:|

@@ -62,7 +62,7 @@ services:
 
     environment:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
-      ConnectionStrings__ApplicationDatabase: "Host=${POSTGRES_HOST:-postgres};Port=5432;Database=${BACKEND_APPLICATION_DB:-matchpoint_backend_acceptance};Username=${BACKEND_APPLICATION_USER:-matchpoint_backend_app};Password=${BACKEND_APPLICATION_PASSWORD};Search Path=app;"
+      ConnectionStrings__ApplicationDatabase: "Host=${POSTGRES_HOST:-postgres};Port=5432;Database=${BACKEND_APPLICATION_DB:-matchpoint_app};Username=${BACKEND_APPLICATION_USER:-matchpoint_app};Password=${BACKEND_APPLICATION_PASSWORD};Search Path=app;"
       ConnectionStrings__WarehouseDatabase: "Host=${POSTGRES_HOST:-postgres};Port=5432;Database=${POSTGRES_DB:-matchpoint};Username=${BACKEND_WAREHOUSE_USER:-matchpoint_backend_warehouse};Password=${BACKEND_WAREHOUSE_PASSWORD};"
       Jwt__SecretKey: ${JWT_SECRET_KEY}
       Jwt__Issuer: ${JWT_ISSUER:-MatchPoint.Api}

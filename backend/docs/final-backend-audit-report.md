@@ -4,7 +4,7 @@
 
 ## 1. Executive summary
 
-The ASP.NET Core 10 backend is operational against PostgreSQL 16 and the isolated `matchpoint_backend_acceptance` database. This sprint implemented secure refresh-token hashing at rest, atomic refresh rotation, a documented legacy-token migration path, a recommendation candidate-cap correction based on exhaustive scoring measurements, and a single-query pagination-count optimization for warehouse search.
+The ASP.NET Core 10 backend is operational against PostgreSQL 16 with independent OLTP and OLAP databases. The isolated acceptance pair is `matchpoint_app_acceptance` for application state and the existing `matchpoint_backend_acceptance` for warehouse reads. The prior sprint implemented secure refresh-token hashing; this separation sprint preserved it and verified runtime/migration role isolation.
 
 Final evidence: build succeeded with 0 warnings/errors; .NET tests passed 43/43; API acceptance passed 44/44; health endpoints returned 200/200; recommendation benchmark showed 100% top-20 recall and positional agreement at cap 1000 for all three representative synthetic profiles; and the API benchmark completed with 0 errors for 1,000 measured requests.
 
@@ -12,7 +12,7 @@ Final evidence: build succeeded with 0 warnings/errors; .NET tests passed 43/43;
 
 | Capability | Status | Evidence / limitation |
 |---|---|---|
-| Registration, login, logout, refresh | Implemented and tested | Identity password hashing, expiry, rotation, revocation, replay detection; concurrent refresh regression passed |
+| Registration, login, logout, refresh | Implemented and tested | Identity password hashing, expiry, rotation, revocation, replay detection; concurrent refresh regression passed in the separate OLTP database |
 | User profile, preferences, skills | Implemented and tested | Ownership-bound `/users/me` routes and validation |
 | Opportunity discovery | Implemented and tested | Gold-backed, deterministic ordering, bounded pages |
 | Search and filtering | Implemented and tested | Parameterized SQL, full-text/ILIKE fallback, window-count optimization; search remains the slowest measured route |
@@ -41,7 +41,7 @@ Rotation stores `ReplacedByTokenHash`, clears legacy plaintext fields, and marks
 
 Nullable legacy columns remain for one compatibility release. The startup migration service hashes legacy `Token` and `ReplacedByToken`, clears plaintext fields, and is idempotent. A later cleanup migration may drop those columns after verifying no legacy rows remain. A unique index covers `TokenHash`; the Data Contract and warehouse schema are unchanged.
 
-Verification: migration applied only to `app` in `matchpoint_backend_acceptance`; application-role migration history and columns verified; warehouse role could read Gold but could not update it. Unit hashing regression passed; concurrent refresh observed exactly one success and one unauthorized response; all 44 acceptance checks passed.
+Verification: migrations applied only to `app` in `matchpoint_app_acceptance`; application-role migration history and columns verified; warehouse role could read Gold but could not update it. Unit hashing regression passed; concurrent refresh observed exactly one success and one unauthorized response; all 44 acceptance checks passed.
 
 ### P1 — Recommendation cap could exclude relevant opportunities
 
@@ -63,7 +63,7 @@ Controllers remain transport-focused; Application owns contracts, validation, in
 
 ## 7. PostgreSQL and warehouse integration review
 
-Changed warehouse SQL remains read-only and parameterized, targeting existing Silver/Gold objects and canonical `opportunity_id` values. The search optimization changes execution shape only; it does not modify tables, views, dbt models, source data, or the approved Data Contract. The acceptance migration touched only application tables in `app`. Separate application and warehouse login roles were used for verification.
+Changed warehouse SQL remains read-only and parameterized, targeting existing Silver/Gold objects and canonical `opportunity_id` values. The search optimization changes execution shape only; it does not modify tables, views, dbt models, source data, or the approved Data Contract. The acceptance migration touched only application tables in `app` inside `matchpoint_app_acceptance`; no application table exists in the warehouse acceptance database. Separate runtime, migration, and warehouse login roles were used for verification.
 
 ## 8. Security review
 
@@ -90,7 +90,7 @@ Before the change, PostgreSQL `EXPLAIN ANALYZE` showed roughly 935ms for the act
 
 ## 10. Frontend integration readiness
 
-The API uses stable `/api/v1` routes, snake_case JSON, `{ success, data, error, meta }`, explicit nulls, JWT bearer authentication, validation errors, documented pagination, and nullable array semantics. Refresh-token storage is internal; the public request/response contract is unchanged. Swagger is available in Development and the endpoint inventory lists implemented routes. Remaining limitations are no completed browser E2E run, pending frontend ownership, and documented recommendation-total semantics.
+The API uses stable `/api/v1` routes, snake_case JSON, `{ success, data, error, meta }`, explicit nulls, JWT bearer authentication, validation errors, documented pagination, and nullable array semantics. Refresh-token storage and database separation are internal; the public request/response contract is unchanged. Swagger is available in Development and the endpoint inventory lists implemented routes. Remaining limitations are no completed browser E2E run, pending frontend ownership, and documented recommendation-total semantics.
 
 ## 11. Tests and regression evidence
 
@@ -128,6 +128,6 @@ The new unit test covers deterministic non-plaintext hashing. Acceptance covers 
 
 ## 14. Final verification and push-readiness
 
-Build: passed, 0 warnings, 0 errors. Health: `/health` 200 and `/health/data-freshness` 200. API acceptance: 44/44. .NET tests: 43/43. Data Contract: unchanged. Original warehouse, existing roles, other containers, and volumes: preserved. The final staged-file and secret review is performed immediately before the local commit and reports metadata only, never secret values.
+Build: passed, 0 warnings, 0 errors. Health: `/health` 200 and `/health/data-freshness` 200. API acceptance: 44/44. .NET tests: 43/43. Database isolation regression: passed; application runtime and migration roles were denied warehouse access, warehouse role was denied application access, and both were denied data access to original `matchpoint`. Data Contract: unchanged. Original warehouse, existing roles, other containers, and volumes: preserved. The final staged-file and secret review is performed immediately before the local commit and reports metadata only, never secret values.
 
 **Verdict: ready for human review and a local commit; no push or merge is authorized.**
