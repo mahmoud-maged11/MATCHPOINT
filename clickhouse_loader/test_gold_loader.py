@@ -29,9 +29,10 @@ from gold_loader import (
 
 
 class FakeClickHouse:
-    def __init__(self, tables, pointer_rows=None):
+    def __init__(self, tables, pointer_rows=None, pointer_values=None):
         self.tables = set(tables)
         self.pointer_rows = list(pointer_rows or [])
+        self.pointer_values = dict(pointer_values or {})
         self.manifest_owner_tokens = {}
         self.commands = []
         self.queries = []
@@ -42,6 +43,14 @@ class FakeClickHouse:
         class Result:
             def __init__(self, value):
                 self.first_row = (value,)
+                self.result_rows = []
+        if "FROM system.tables" in sql:
+            result = Result(0)
+            result.result_rows = [
+                (name,) for name in sorted(self.tables)
+                if name.startswith("__active_release__")
+            ]
+            return result
         if "SELECT owner_token" in sql:
             name = sql.split("`.`")[-1].split("`")[0]
             result = Result(0)
@@ -52,7 +61,14 @@ class FakeClickHouse:
             return result
         if "SELECT release_id" in sql:
             result = Result(0)
-            result.result_rows = list(self.pointer_rows)
+            relation = sql.split("FROM ", 1)[1].split(" LIMIT", 1)[0]
+            name = relation.rsplit(".", 1)[1].strip("`")
+            result.result_rows = list(
+                self.pointer_values.get(
+                    name,
+                    self.pointer_rows if name == "__active_release" else [],
+                )
+            )
             return result
         if "EXISTS TABLE" in sql:
             name = sql.split("`.`")[-1].split("`")[0]
@@ -69,6 +85,10 @@ class FakeClickHouse:
             right = parts[1].split("`.`")[-1].split("`")[0]
             self.tables.remove(left); self.tables.remove(right)
             self.tables.update((left, right))
+            self.pointer_values[left], self.pointer_values[right] = (
+                self.pointer_values.get(right, []),
+                self.pointer_values.get(left, []),
+            )
         elif sql.startswith("RENAME TABLE"):
             text = sql.removeprefix("RENAME TABLE ")
             old, new = text.split(" TO ")
@@ -78,11 +98,14 @@ class FakeClickHouse:
         elif sql.startswith("DROP TABLE IF EXISTS"):
             name = sql.split("`.`")[-1].split("`")[0]
             self.tables.discard(name)
+            self.pointer_values.pop(name, None)
 
     def insert(self, table, rows, column_names, database):
         self.inserts.append((table, rows, column_names, database))
         if table.startswith("__candidate_manifest__"):
             self.manifest_owner_tokens[table] = str(rows[0][1])
+        elif table.startswith("__active_release"):
+            self.pointer_values[table] = [(rows[0][0],)]
 
 
 class FakePostgres:
@@ -154,7 +177,10 @@ class LoaderContractTests(unittest.TestCase):
         self.assertEqual(ch.commands, [])
 
     def test_retained_release_id_collision_fails_without_mutation(self):
-        ch = FakeClickHouse({"__active_release__r1"})
+        ch = FakeClickHouse(
+            {"__active_release__r1"},
+            pointer_values={"__active_release__r1": [("r1",)]},
+        )
 
         with self.assertRaisesRegex(RuntimeError, "already retained"):
             assert_release_artifacts_available(
@@ -216,7 +242,10 @@ class LoaderContractTests(unittest.TestCase):
         self.assertIn("__active_release__previous", ch.tables)
 
     def test_rollback_uses_the_shared_publication_lock(self):
-        ch = FakeClickHouse({"__active_release", "__active_release__r0"})
+        ch = FakeClickHouse(
+            {"__active_release", "__active_release__r0"},
+            pointer_values={"__active_release__r0": [("r0",)]},
+        )
         pg = FakePostgres()
         rollback_release(ch, "acceptance", "r0", pg=pg)
         self.assertEqual(len([c for c in ch.commands if c.startswith("EXCHANGE TABLES")]), 1)
@@ -336,7 +365,10 @@ class LoaderContractTests(unittest.TestCase):
         manifest = _candidate_manifest_name(release)
         candidate = "fct_opportunities__release_r1"
         retained = "__active_release__r1"
-        ch = FakeClickHouse({candidate, manifest, retained})
+        ch = FakeClickHouse(
+            {candidate, manifest, retained},
+            pointer_values={retained: [(release,)]},
+        )
         ch.manifest_owner_tokens[manifest] = "owner-a"
         pg = FakePostgres()
 
@@ -352,6 +384,37 @@ class LoaderContractTests(unittest.TestCase):
         self.assertIn(manifest, ch.tables)
         self.assertEqual(pg.calls[-1][0], "ROLLBACK")
         self.assertEqual(pg.closed, 1)
+
+    def test_retained_release_collision_uses_stored_id_not_pointer_name(self):
+        retained = "__active_release__previous_name"
+        ch = FakeClickHouse(
+            {retained},
+            pointer_values={retained: [("r1",)]},
+        )
+
+        with self.assertRaisesRegex(RuntimeError, "already retained"):
+            assert_release_artifacts_available(
+                ch,
+                "acceptance",
+                ["fct_opportunities"],
+                "__release_r1",
+                "r1",
+            )
+
+        self.assertEqual(ch.commands, [])
+
+    def test_rollback_uses_stored_release_id_for_retained_pointer(self):
+        retained = "__active_release__previous_name"
+        ch = FakeClickHouse(
+            {"__active_release", retained},
+            pointer_rows=[("r2",)],
+            pointer_values={retained: [("r1",)]},
+        )
+        pg = FakePostgres()
+
+        rollback_release(ch, "acceptance", "r1", pg=pg)
+
+        self.assertTrue(any(command.startswith("EXCHANGE TABLES") for command in ch.commands))
 
     def test_cleanup_error_does_not_mask_original_session_loss(self):
         original = PublicationSessionLostError("original session loss")
@@ -377,6 +440,50 @@ class LoaderContractTests(unittest.TestCase):
             assert_expected_active_release(ch, "acceptance", "r1")
 
         self.assertEqual(ch.commands, [])
+
+    def test_expected_active_release_accepts_matching_release(self):
+        ch = FakeClickHouse({"__active_release"}, pointer_rows=[("r1",)])
+
+        assert_expected_active_release(ch, "acceptance", "r1")
+
+    def test_expected_absent_release_rejects_empty_existing_pointer(self):
+        ch = FakeClickHouse(
+            {"__active_release"},
+            pointer_values={"__active_release": []},
+        )
+
+        with self.assertRaisesRegex(RuntimeError, "refusing stale publication"):
+            assert_expected_active_release(ch, "acceptance", None)
+
+    def test_expected_absent_release_rejects_malformed_existing_pointer(self):
+        ch = FakeClickHouse(
+            {"__active_release"},
+            pointer_values={"__active_release": [(None,)]},
+        )
+
+        with self.assertRaisesRegex(RuntimeError, "refusing stale publication"):
+            assert_expected_active_release(ch, "acceptance", None)
+
+    def test_existing_pointer_with_multiple_rows_is_not_absent(self):
+        ch = FakeClickHouse(
+            {"__active_release"},
+            pointer_values={"__active_release": [("r1",), ("r2",)]},
+        )
+
+        with self.assertRaisesRegex(RuntimeError, "refusing stale publication"):
+            assert_expected_active_release(ch, "acceptance", None)
+
+    def test_unreadable_pointer_metadata_fails_closed(self):
+        class UnreadableClickHouse(FakeClickHouse):
+            def query(self, sql, parameters=None):
+                if "SELECT release_id" in sql:
+                    raise RuntimeError("pointer read failed")
+                return super().query(sql, parameters)
+
+        ch = UnreadableClickHouse({"__active_release"})
+
+        with self.assertRaisesRegex(RuntimeError, "refusing stale publication"):
+            assert_expected_active_release(ch, "acceptance", None)
 
     def test_first_publication_requires_pointer_absence(self):
         ch = FakeClickHouse(set())

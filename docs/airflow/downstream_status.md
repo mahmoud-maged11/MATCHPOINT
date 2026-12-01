@@ -7,7 +7,7 @@ are intentionally excluded.
 
 ## Current phase
 
-**VERIFIED - Phase 3 ownership-boundary and orphan-reconciliation hardening (local checkpoint).**
+**VERIFIED - Phase 4 data-quality gate and cross-platform ownership hardening (local checkpoint).**
 
 The framework-neutral downstream lifecycle, Airflow adapter scaffold, protected
 dbt callback boundary, Bronze readiness gate, loader monitoring, expected active
@@ -37,6 +37,16 @@ stubborn descendants cannot escape the root boundary. Candidate ownership is
 now represented by a release-scoped manifest; after PostgreSQL session loss,
 cleanup requires a fresh publication-lock session and a matching owner token.
 Failure to prove ownership preserves candidates for explicit reconciliation.
+
+Phase 4 additionally starts root processes suspended on Windows and resumes them
+only after Job Object assignment, so workload execution cannot begin outside
+the owned boundary. Linux group inspection excludes zombie processes from the
+live descendant set. Retained releases are resolved from release IDs stored in
+retained pointer tables rather than pointer table names alone. Fresh PostgreSQL
+lock sessions are verified before and after every reconciliation cleanup
+action; failed proof preserves artifacts. The existing dbt seed/run/test gate
+and loader row-count, fingerprint, key, and publication validation remain the
+production quality gates; historical test-count snapshots are not thresholds.
 
 ## Git and worktree
 
@@ -83,6 +93,15 @@ Failure to prove ownership preserves candidates for explicit reconciliation.
   on locally recorded table names. A release-scoped ownership manifest is
   checked under a newly acquired publication lock; active, retained, or
   mismatched-owner candidates are preserved.
+- **VERIFIED:** Retained-release collision and rollback resolution inspect the
+  release ID stored inside every retained pointer, including pointers whose
+  table name does not match the release ID. Existing empty, malformed, or
+  unreadable active-pointer metadata fails closed rather than authorizing first
+  publication.
+- **VERIFIED:** Reconciliation verifies the newly acquired PostgreSQL session
+  before pointer inspection, before ownership checks, before each ClickHouse
+  drop, and after each drop. Session or serialization uncertainty prevents
+  further destructive cleanup.
 - **VERIFIED:** Fresh reconciliation connections roll back and close on both
   success and failure. Cleanup or reconciliation errors do not replace the
   original ownership or session-loss failure.
@@ -269,6 +288,11 @@ request path.
   remains isolated and does not reconnect or assume the lock survived.
 - **VERIFIED:** The existing last-known-good active pointer is preserved on
   pre-publication failure and a newer pointer is never overwritten.
+- **VERIFIED:** Phase 4 retains the existing complete dbt quality gate:
+  protected `seed`, `run`, and `test` execute in order on the same lock-owning
+  connection, with dbt test warnings promoted to failures; the existing loader
+  then validates all Gold tables before publication. Diagnostic subsets remain
+  available only for no-publish or dry-run workflows.
 - **UNVERIFIED/LIMITATION:** PostgreSQL advisory-lock ownership and ClickHouse
   atomic pointer exchange are separate systems. Polling and the active-release
   precondition reduce stale publication risk but do not establish cross-database
@@ -306,6 +330,14 @@ request path.
   0.91 seconds. This includes fresh-lock acquisition, owner-token checks,
   active/retained preservation, mismatched-owner preservation, connection
   rollback/closure, and original-error preservation.
+- **VERIFIED in this session:** The first-publication pointer-state correction
+  passed its failing regression first, then the complete loader suite passed
+  32 tests. Coverage includes absent, existing, matching, mismatched, empty,
+  malformed, multi-row, and unreadable active-pointer metadata.
+- **VERIFIED in this session:** The applicable downstream, loader, process-tree,
+  dbt-runner, and protected-warehouse focused suite passed 78 tests in 1.33
+  seconds. The separate PostgreSQL integration test module remains dependency
+  gated because `psycopg` is not installed in the dedicated test environment.
 - **VERIFIED:** The lifecycle reconciliation regression asserts initial release
   capture, exactly one loader invocation, lock-loss detection, one
   post-failure reconciliation, no retry/rollback argument, and refusal to
@@ -339,9 +371,12 @@ request path.
   Airflow.
 - **UNVERIFIED:** Linux compatibility of the final protected entry point and
   source-lock implementation until the upstream changes are pushed.
-- **UNVERIFIED:** The portable process-tree tests have executed on Windows in
-  this session; Linux execution remains required before cross-platform
-  acceptance can be claimed.
+- **VERIFIED in this session:** Linux process-group tests executed in a
+  disposable read-only, network-isolated project image. Direct ownership and
+  unrelated-process tests passed; normal wrapper completion, forced outer
+  termination, stubborn descendant cleanup, and the combined fresh-directory
+  run all passed. Diagnostics showed matching outer/descendant process-group
+  and session IDs; post-cleanup zombies were classified as non-live.
 - **UNVERIFIED:** Shared real-data end-to-end execution and backend verification
   against the resulting release.
 - **UNVERIFIED:** Runtime provenance verification in the deployed Airflow
@@ -354,12 +389,13 @@ request path.
 - **RISK:** The historical 483 versus 461 test-count discrepancy remains a
   documentation/evidence reconciliation item, not a hardcoded threshold.
 - **RISK:** Process-tree cleanup is bounded and rooted at an explicitly owned
-  process boundary. The Windows path has live evidence here; Linux execution
-  and the final deployed Airflow process boundary remain unverified.
+  process boundary. Windows and disposable Linux evidence now cover the local
+  implementation; the final deployed Airflow process boundary remains
+  unverified.
 
 ## Next implementation step
 
-Prepare this local Phase 3 correction checkpoint for external review. Then
+Prepare this local Phase 4 correction checkpoint for external review. Then
 review the pushed upstream DAGs, lock implementation, persisted handoff fields,
 and runtime configuration when available; agree the final handoff schema, add
 only the required adapter validation, and perform Airflow 3.3.2 DAG import and

@@ -298,17 +298,12 @@ def _publication_lock(pg):
 
 def assert_expected_active_release(ch, database: str, expected: str | None) -> None:
     """Reject stale workers while the loader publication lock is held."""
-    pointer_exists = ch.query(
-        f"EXISTS TABLE {q(database)}.{q('__active_release')}"
-    ).first_row[0]
-    if not pointer_exists:
-        actual = None
-    else:
-        result = ch.query(
-            f"SELECT release_id FROM {q(database)}.__active_release LIMIT 1"
-        )
-        rows = getattr(result, "result_rows", [])
-        actual = rows[0][0] if rows else None
+    try:
+        actual = _pointer_release_id(ch, database, "__active_release")
+    except Exception as error:
+        raise RuntimeError(
+            "active release pointer metadata is unreadable; refusing stale publication"
+        ) from error
     if actual != expected:
         raise RuntimeError(
             "active release changed before publication; refusing stale publication"
@@ -319,10 +314,33 @@ def _pointer_release_id(ch, database: str, pointer: str) -> str | None:
     if not ch.query(f"EXISTS TABLE {q(database)}.{q(pointer)}").first_row[0]:
         return None
     result = ch.query(
-        f"SELECT release_id FROM {q(database)}.{q(pointer)} LIMIT 1"
+        f"SELECT release_id FROM {q(database)}.{q(pointer)} LIMIT 2"
     )
     rows = getattr(result, "result_rows", [])
-    return rows[0][0] if rows else None
+    if len(rows) != 1 or not isinstance(rows[0][0], str) or not rows[0][0]:
+        raise RuntimeError("release pointer metadata is unreadable")
+    return rows[0][0]
+
+
+def _retained_pointer_names(ch, database: str) -> list[str]:
+    """Return retained-pointer tables without trusting their table names."""
+
+    result = ch.query(
+        "SELECT name FROM system.tables "
+        "WHERE database = {database:String} "
+        "AND startsWith(name, '__active_release__')",
+        parameters={"database": database},
+    )
+    return [str(row[0]) for row in getattr(result, "result_rows", []) if row]
+
+
+def _retained_pointer_for_release(ch, database: str, release: str) -> str | None:
+    """Find a retained pointer by its stored release ID, not its table name."""
+
+    for pointer in _retained_pointer_names(ch, database):
+        if _pointer_release_id(ch, database, pointer) == release:
+            return pointer
+    return None
 
 
 def _candidate_manifest_name(release: str) -> str:
@@ -385,10 +403,7 @@ def assert_release_artifacts_available(
     active_release = _pointer_release_id(ch, database, "__active_release")
     if active_release == release:
         raise RuntimeError("release ID is already the active release")
-    retained_pointer = f"__active_release__{release}"
-    if ch.query(
-        f"EXISTS TABLE {q(database)}.{q(retained_pointer)}"
-    ).first_row[0]:
+    if _retained_pointer_for_release(ch, database, release) is not None:
         raise RuntimeError("release ID is already retained by a prior publication")
     manifest = _candidate_manifest_name(release)
     if ch.query(f"EXISTS TABLE {q(database)}.{q(manifest)}").first_row[0]:
@@ -411,6 +426,7 @@ def cleanup_candidate_artifacts(
 
 
 def _cleanup_verified_candidate_artifacts_locked(
+    pg,
     ch,
     database: str,
     release: str,
@@ -419,18 +435,23 @@ def _cleanup_verified_candidate_artifacts_locked(
 ) -> None:
     """Clean candidates only after fresh, serialized ownership verification."""
 
+    _verify_postgres_session(pg)
     if _pointer_release_id(ch, database, "__active_release") == release:
         return
-    retained_pointer = f"__active_release__{release}"
-    if ch.query(
-        f"EXISTS TABLE {q(database)}.{q(retained_pointer)}"
-    ).first_row[0]:
+    _verify_postgres_session(pg)
+    if _retained_pointer_for_release(ch, database, release) is not None:
         return
+    _verify_postgres_session(pg)
     _assert_candidate_owner_locked(ch, database, release, owner_token)
-    cleanup_candidate_artifacts(ch, database, owned_artifacts)
+    for artifact in sorted(set(owned_artifacts)):
+        _verify_postgres_session(pg)
+        ch.command(f"DROP TABLE IF EXISTS {q(database)}.{q(artifact)}")
+        _verify_postgres_session(pg)
+    _verify_postgres_session(pg)
     ch.command(
         f"DROP TABLE IF EXISTS {q(database)}.{q(_candidate_manifest_name(release))}"
     )
+    _verify_postgres_session(pg)
 
 
 def _reconcile_orphaned_candidates(
@@ -451,6 +472,7 @@ def _reconcile_orphaned_candidates(
     try:
         with _publication_lock(fresh_pg):
             _cleanup_verified_candidate_artifacts_locked(
+                fresh_pg,
                 fresh_ch,
                 database,
                 release,
@@ -541,10 +563,10 @@ def publish_release(
 def _rollback_release_locked(ch, database: str, release: str) -> None:
     """Roll back to a retained pointer while the lock is already held."""
     current = "__active_release"
-    retained = f"__active_release__{release}"
     if not ch.query(f"EXISTS TABLE {q(database)}.{q(current)}").first_row[0]:
         raise RuntimeError("active-release pointer is missing")
-    if not ch.query(f"EXISTS TABLE {q(database)}.{q(retained)}").first_row[0]:
+    retained = _retained_pointer_for_release(ch, database, release)
+    if retained is None:
         raise RuntimeError(f"retained release pointer is missing: {release}")
     ch.command(f"EXCHANGE TABLES {q(database)}.{q(current)} AND {q(database)}.{q(retained)}")
     log.info("Rolled back active release pointer to retained pointer %s", release)
@@ -657,6 +679,7 @@ def load(args: argparse.Namespace) -> int:
         if candidate_manifest_created:
             _verify_postgres_session(pg)
             _cleanup_verified_candidate_artifacts_locked(
+                pg,
                 ch,
                 database,
                 release,

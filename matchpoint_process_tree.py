@@ -38,7 +38,10 @@ def owned_process_creation_kwargs(*, root_boundary: bool = True) -> dict[str, An
         if not root_boundary:
             return {}
         return {
-            "creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
+            "creationflags": (
+                getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+                | getattr(subprocess, "CREATE_SUSPENDED", 0x00000004)
+            ),
         }
     return {"start_new_session": root_boundary}
 
@@ -56,6 +59,16 @@ def _windows_kernel32() -> Any:
     kernel32.SetInformationJobObject.restype = wintypes.BOOL
     kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
     kernel32.AssignProcessToJobObject.restype = wintypes.BOOL
+    kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel32.Thread32First.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
+    kernel32.Thread32First.restype = wintypes.BOOL
+    kernel32.Thread32Next.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
+    kernel32.Thread32Next.restype = wintypes.BOOL
+    kernel32.OpenThread.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenThread.restype = wintypes.HANDLE
+    kernel32.ResumeThread.argtypes = [wintypes.HANDLE]
+    kernel32.ResumeThread.restype = wintypes.DWORD
     kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
     kernel32.CloseHandle.restype = wintypes.BOOL
     return kernel32
@@ -143,6 +156,62 @@ def _windows_job_handle(process: Any) -> Any | None:
     return handle
 
 
+def _resume_suspended_windows_process(process: Any) -> None:
+    """Resume a root only after its Job Object ownership is established."""
+
+    if os.name != "nt" or not isinstance(process, _REAL_POPEN_TYPE):
+        return
+    pid = getattr(process, "pid", None)
+    if not isinstance(pid, int) or pid <= 0:
+        raise ProcessOwnershipError("Suspended child has no verifiable process ID")
+
+    class ThreadEntry32(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("cntUsage", wintypes.DWORD),
+            ("th32ThreadID", wintypes.DWORD),
+            ("th32OwnerProcessID", wintypes.DWORD),
+            ("tpBasePri", wintypes.LONG),
+            ("tpDeltaPri", wintypes.LONG),
+            ("dwFlags", wintypes.DWORD),
+        ]
+
+    kernel32 = _windows_kernel32()
+    snapshot = kernel32.CreateToolhelp32Snapshot(0x00000004, 0)
+    invalid_handle = ctypes.c_void_p(-1).value
+    if not snapshot or snapshot == invalid_handle:
+        raise _windows_ownership_error("Unable to enumerate the suspended child thread")
+    thread_handle = None
+    try:
+        entry = ThreadEntry32()
+        entry.dwSize = ctypes.sizeof(entry)
+        found = bool(kernel32.Thread32First(snapshot, ctypes.byref(entry)))
+        while found:
+            if entry.th32OwnerProcessID == pid:
+                thread_handle = kernel32.OpenThread(
+                    0x0002 | 0x0040,  # THREAD_SUSPEND_RESUME | THREAD_QUERY_INFORMATION
+                    False,
+                    entry.th32ThreadID,
+                )
+                if not thread_handle:
+                    raise _windows_ownership_error(
+                        "Unable to open the suspended child thread"
+                    )
+                if kernel32.ResumeThread(thread_handle) == 0xFFFFFFFF:
+                    raise _windows_ownership_error(
+                        "Unable to resume the owned child after Job Object assignment"
+                    )
+                return
+            found = bool(kernel32.Thread32Next(snapshot, ctypes.byref(entry)))
+        raise ProcessOwnershipError(
+            "Unable to locate the suspended child thread for ownership release"
+        )
+    finally:
+        if thread_handle:
+            _close_windows_handle(kernel32, thread_handle)
+        _close_windows_handle(kernel32, snapshot)
+
+
 def spawn_owned_process(command: list[str] | tuple[str, ...], **kwargs: Any) -> Any:
     """Start a process inside an ownership boundary and return its Popen object."""
 
@@ -153,12 +222,21 @@ def spawn_owned_process(command: list[str] | tuple[str, ...], **kwargs: Any) -> 
         **kwargs,
     )
     setattr(process, "_matchpoint_root_boundary", root_boundary)
+    job_handle = None
     try:
         job_handle = _windows_job_handle(process) if root_boundary else None
+        if job_handle is not None:
+            setattr(process, "_matchpoint_job_handle", job_handle)
+            _resume_suspended_windows_process(process)
     except ProcessOwnershipError:
         # The process is ours, but it is not yet safely owned. Stop it before
         # surfacing the failure; never continue with an unverifiable child.
         try:
+            if getattr(process, "_matchpoint_job_handle", None) is not None:
+                try:
+                    _close_windows_job(process)
+                except OSError:
+                    pass
             if process.poll() is None:
                 process.terminate()
             process.wait(timeout=TERMINATION_TIMEOUT_SECONDS)
@@ -168,8 +246,6 @@ def spawn_owned_process(command: list[str] | tuple[str, ...], **kwargs: Any) -> 
             finally:
                 process.wait(timeout=TERMINATION_TIMEOUT_SECONDS)
         raise
-    if job_handle is not None:
-        setattr(process, "_matchpoint_job_handle", job_handle)
     return process
 
 
@@ -198,7 +274,9 @@ def _linux_process_group_members(process_group_id: int) -> set[int]:
             try:
                 stat = Path(entry.path, "stat").read_text(encoding="ascii")
                 fields = stat.rsplit(") ", 1)[1].split()
-                if int(fields[2]) == process_group_id:
+                # A zombie no longer executes and must not keep cleanup waiting
+                # forever after the group leader has been reaped.
+                if fields[0] != "Z" and int(fields[2]) == process_group_id:
                     members.add(int(entry.name))
             except (FileNotFoundError, PermissionError, ValueError, IndexError, OSError):
                 continue
