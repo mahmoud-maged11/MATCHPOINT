@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import sys
+import threading
 import time
 import subprocess
 
@@ -20,6 +21,8 @@ from scrapers.storage.concurrency import (
 
 
 STAGES = ("seed", "run", "test")
+DEFAULT_SUBPROCESS_TIMEOUT_SECONDS = 1800.0
+MAX_CAPTURED_OUTPUT_CHARS = 64 * 1024
 
 
 def verify_session(connection):
@@ -118,6 +121,37 @@ def execute_protected(
         return 0
 
 
+def _drain_stream(stream, captured):
+    length = 0
+    truncated = False
+    try:
+        while True:
+            chunk = stream.read(4096)
+            if not chunk:
+                return
+            remaining = MAX_CAPTURED_OUTPUT_CHARS - length
+            if remaining > 0:
+                captured.append(chunk[:remaining])
+                length += min(len(chunk), remaining)
+            if len(chunk) > remaining:
+                truncated = True
+    except (OSError, ValueError):
+        return
+    finally:
+        if truncated:
+            captured.append("[subprocess output truncated]")
+
+
+def _terminate_owned_process(process):
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=10)
+
+
 def run_stage(stage, connection):
 
     dbt = ROOT / ".venv312" / "Scripts" / "dbt.exe"
@@ -138,6 +172,14 @@ def run_stage(stage, connection):
         "--no-use-colors",
         "--warn-error",
     ]
+    timeout_seconds = float(
+        os.environ.get(
+            "MATCHPOINT_SUBPROCESS_TIMEOUT_SECONDS",
+            str(DEFAULT_SUBPROCESS_TIMEOUT_SECONDS),
+        )
+    )
+    if timeout_seconds <= 0:
+        raise ValueError("Subprocess timeout must be positive")
 
     print(
         f"Starting protected dbt {stage}",
@@ -148,7 +190,27 @@ def run_stage(stage, connection):
         command,
         cwd=ROOT / "dbt",
         env=os.environ.copy(),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
     )
+    stdout = []
+    stderr = []
+    drainers = [
+        threading.Thread(
+            target=_drain_stream,
+            args=(process.stdout, stdout),
+            daemon=True,
+        ),
+        threading.Thread(
+            target=_drain_stream,
+            args=(process.stderr, stderr),
+            daemon=True,
+        ),
+    ]
+    for drainer in drainers:
+        drainer.start()
+    started = time.monotonic()
 
     try:
 
@@ -156,23 +218,22 @@ def run_stage(stage, connection):
 
             verify_session(connection)
 
+            if time.monotonic() - started >= timeout_seconds:
+                raise TimeoutError("Protected dbt stage exceeded its timeout")
+
             time.sleep(0.5)
 
         return process.returncode
 
     finally:
-
-        if process.poll() is None:
-
-            process.terminate()
-
+        _terminate_owned_process(process)
+        for drainer in drainers:
+            drainer.join(timeout=1)
+        for stream in (process.stdout, process.stderr):
             try:
-                process.wait(timeout=10)
-
-            except subprocess.TimeoutExpired:
-
-                process.kill()
-                process.wait()
+                stream.close()
+            except (OSError, ValueError, AttributeError):
+                pass
 
 
 def main():

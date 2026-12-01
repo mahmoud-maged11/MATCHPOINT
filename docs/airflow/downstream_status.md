@@ -7,7 +7,7 @@ are intentionally excluded.
 
 ## Current phase
 
-**VERIFIED - Phase 1 protected downstream orchestration and regression hardening.**
+**VERIFIED - Phase 1 protected downstream orchestration and follow-up hardening.**
 
 The framework-neutral downstream lifecycle, Airflow adapter scaffold, protected
 dbt callback boundary, Bronze readiness gate, loader monitoring, expected active
@@ -15,6 +15,12 @@ release precondition, publication reconciliation, and focused regression tests
 are implemented locally. Airflow runtime acceptance, upstream shared handoff
 acceptance, live transformations/publication, and Power BI connectivity remain
 open.
+
+The follow-up correction also bounds owned subprocess execution, drains output
+continuously, cleans up on timeout/cancellation/lock loss, rejects partial Gold
+selections for publication, serializes rollback with publication, distinguishes
+runtime Git verification from handoff metadata, and checks the intended active
+release around backend acceptance.
 
 ## Git and worktree
 
@@ -41,19 +47,35 @@ open.
   exclusive warehouse advisory lock across dbt seed/run/test and the loader
   callback. Session verification occurs before and after the callback.
 - **VERIFIED:** The loader is monitored through its original lock-owning
-  session. It is terminated on lock loss and is never allowed to reconnect and
-  assume the advisory lock survived.
+  session. Its stdout/stderr are continuously drained with bounded capture. It
+  is terminated on timeout, cancellation, or lock loss and is never allowed to
+  reconnect and assume the advisory lock survived.
 - **VERIFIED:** The loader checks the expected active release while holding its
   existing publication advisory lock. First publication requires pointer
   absence; a mismatch fails closed before pointer exchange.
 - **VERIFIED:** Uncertain publication is reconciled from the actual active
   pointer. A newer/different pointer causes failure without automatic retry,
   overwrite, or rollback.
+- **VERIFIED:** Partial Gold table selections remain available for diagnostic
+  or no-publish workflows, but a publication attempt must contain the complete
+  Gold table set. The existing loader remains the release owner.
+- **VERIFIED:** Publication and retained-pointer rollback use the same
+  PostgreSQL publication advisory lock without nested lock acquisition.
 - **VERIFIED:** Bronze readiness now requires unique requested run IDs,
   persisted finalized runs, UTC completion timestamps, exact contract/hash
   versions, and coverage of all eight supported sources.
 - **VERIFIED:** `git_sha: "unknown"` is rejected as verified production
-  provenance.
+  provenance. A syntactically valid SHA is still metadata until the runtime
+  checkout independently verifies and matches it.
+- **VERIFIED:** Backend acceptance can require the expected active release and
+  checks the pointer immediately before and after each endpoint request. These
+  pointer checks are supplementary safety evidence, not proof of the release
+  actually consumed by the backend request.
+- **UNVERIFIED/BLOCKED:** The current public API exposes no release id or
+  request correlation evidence proving which pinned release a completed HTTP
+  request consumed. The intended-release verifier therefore requires an
+  explicit release-aware evidence callback and the Airflow adapter remains
+  pending live integration acceptance until such evidence is supplied.
 - **UNVERIFIED:** Power BI live connectivity and refresh.
 - **UNVERIFIED:** Airflow 3.3.2 runtime import, operator execution, scheduler,
   LocalExecutor, and Linux execution in the upstream environment.
@@ -163,7 +185,7 @@ lock. No full-refresh is added to the normal path.
 parity checks, publication locking, and atomic active-pointer exchange. The
 expected-release flags are preconditions, not a competing release manager.
 There is no supported rollback CLI; the existing internal retained-pointer
-recovery remains the loader owner.
+recovery remains the loader owner and now uses the same publication lock.
 
 ## Current task graph
 
@@ -180,7 +202,9 @@ external upstream trigger
 
 **VERIFIED:** The implemented adapter uses this dependency order and does not
 create a competing refresh schedule. **UNVERIFIED:** Airflow 3.3.2 execution
-of the adapter in Abdelrahman's runtime.
+of the adapter in Abdelrahman's runtime. **BLOCKED:** Final backend release
+consumption acceptance requires release-aware evidence from the actual backend
+request path.
 
 ## Reliability and safety decisions
 
@@ -194,6 +218,9 @@ of the adapter in Abdelrahman's runtime.
 - **VERIFIED:** A lost lock terminates the loader and fails closed. An uncertain
   outcome is reconciled before any recovery decision; no unsafe automatic retry
   or rollback is performed.
+- **VERIFIED:** Subprocess timeout and cancellation cleanup is limited to the
+  process object created by the orchestration call; unrelated processes are not
+  targeted.
 - **VERIFIED:** The existing last-known-good active pointer is preserved on
   pre-publication failure and a newer pointer is never overwritten.
 - **UNVERIFIED/LIMITATION:** PostgreSQL advisory-lock ownership and ClickHouse
@@ -212,6 +239,10 @@ of the adapter in Abdelrahman's runtime.
 - **VERIFIED in this session:** After adapter typing and handoff-identity
   regression coverage were added, the same focused suite passed 43 tests in
   0.12 seconds.
+- **VERIFIED in this session:** The follow-up focused suite passed 51 tests in
+  0.18 seconds, covering bounded output execution, owned-process cleanup,
+  runtime provenance matching, intended-release backend checks, complete Gold
+  publication selection, and shared-lock rollback.
 - **VERIFIED:** The lifecycle reconciliation regression asserts initial release
   capture, exactly one loader invocation, lock-loss detection, one
   post-failure reconciliation, no retry/rollback argument, and refusal to
@@ -243,6 +274,9 @@ of the adapter in Abdelrahman's runtime.
   source-lock implementation until the upstream changes are pushed.
 - **UNVERIFIED:** Shared real-data end-to-end execution and backend verification
   against the resulting release.
+- **UNVERIFIED:** Runtime provenance verification in the deployed Airflow
+  image; the checkout must contain the declared commit or deployment must
+  provide an independently verified equivalent.
 - **UNVERIFIED:** Power BI live connectivity, refresh, and release-consumer
   compatibility.
 - **RISK:** The residual cross-database atomicity limitation described above

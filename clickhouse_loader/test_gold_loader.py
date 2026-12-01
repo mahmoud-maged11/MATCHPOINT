@@ -5,14 +5,17 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from gold_loader import (
+    GOLD_TABLES,
     assert_expected_active_release,
     build_columns,
     convert,
     ddl,
     json_value,
     publish_release,
+    rollback_release,
     row_fingerprint,
     type_for,
+    validate_table_selection,
 )
 
 
@@ -57,14 +60,56 @@ class FakeClickHouse:
         self.inserts.append((table, rows, column_names, database))
 
 
+class FakePostgres:
+    def __init__(self):
+        self.calls = []
+
+    class Cursor:
+        def __init__(self, owner):
+            self.owner = owner
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, sql, params):
+            self.owner.calls.append((sql, params))
+
+        def fetchone(self):
+            return (True,)
+
+    def cursor(self):
+        return self.Cursor(self)
+
+
 class LoaderContractTests(unittest.TestCase):
     def test_publication_swaps_only_one_active_pointer(self):
-        ch = FakeClickHouse({
-            "a", "b", "a__release_r1", "b__release_r1", "__active_release",
-        })
-        publish_release(ch, "acceptance", ["a", "b"], "__release_r1", "r1")
+        tables = set(GOLD_TABLES)
+        tables.update(f"{table}__release_r1" for table in GOLD_TABLES)
+        tables.add("__active_release")
+        ch = FakeClickHouse(tables)
+        pg = FakePostgres()
+        publish_release(ch, "acceptance", list(GOLD_TABLES), "__release_r1", "r1", pg=pg)
         self.assertEqual(len([c for c in ch.commands if c.startswith("EXCHANGE TABLES")]), 1)
         self.assertIn("__active_release__r1", ch.tables)
+        self.assertEqual(len(pg.calls), 2)
+
+    def test_partial_selection_is_allowed_only_for_diagnostic_workflows(self):
+        self.assertEqual(
+            validate_table_selection(["fct_opportunities"], allow_publication=False),
+            ["fct_opportunities"],
+        )
+        with self.assertRaisesRegex(ValueError, "partial Gold table selections"):
+            validate_table_selection(["fct_opportunities"], allow_publication=True)
+
+    def test_rollback_uses_the_shared_publication_lock(self):
+        ch = FakeClickHouse({"__active_release", "__active_release__r0"})
+        pg = FakePostgres()
+        rollback_release(ch, "acceptance", "r0", pg=pg)
+        self.assertEqual(len([c for c in ch.commands if c.startswith("EXCHANGE TABLES")]), 1)
+        self.assertEqual(len(pg.calls), 2)
 
     def test_expected_active_release_rejects_stale_worker_without_pointer_change(self):
         ch = FakeClickHouse({"__active_release"}, pointer_rows=[("r2",)])

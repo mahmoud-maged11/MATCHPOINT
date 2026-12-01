@@ -17,6 +17,7 @@ import logging
 import os
 import sys
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -263,6 +264,17 @@ def _release_publication_lock(pg) -> None:
                     ("matchpoint.clickhouse.gold.publication",))
 
 
+@contextmanager
+def _publication_lock(pg):
+    """Serialize every active-pointer mutation on one PostgreSQL lock."""
+
+    _acquire_publication_lock(pg)
+    try:
+        yield
+    finally:
+        _release_publication_lock(pg)
+
+
 def assert_expected_active_release(ch, database: str, expected: str | None) -> None:
     """Reject stale workers while the loader publication lock is held."""
     pointer_exists = ch.query(
@@ -282,8 +294,19 @@ def assert_expected_active_release(ch, database: str, expected: str | None) -> N
         )
 
 
-def publish_release(ch, database: str, tables: list[str], suffix: str, release: str) -> None:
-    """Publish immutable release tables by atomically swapping one pointer."""
+def _publish_release_locked(
+    ch,
+    database: str,
+    tables: list[str],
+    suffix: str,
+    release: str,
+) -> None:
+    """Publish a complete validated release while the lock is already held."""
+
+    if len(tables) != len(GOLD_TABLES) or set(tables) != set(GOLD_TABLES):
+        raise RuntimeError(
+            "partial Gold table selections cannot become an active release"
+        )
     pointer = "__active_release"
     pointer_next = f"__active_release__{release}"
     if ch.query(f"EXISTS TABLE {q(database)}.{q(pointer_next)}").first_row[0]:
@@ -308,8 +331,23 @@ def publish_release(ch, database: str, tables: list[str], suffix: str, release: 
     log.info("Atomically activated release pointer %s", release)
 
 
-def rollback_release(ch, database: str, release: str) -> None:
-    """Roll back to the pointer retained by a prior publication."""
+def publish_release(
+    ch,
+    database: str,
+    tables: list[str],
+    suffix: str,
+    release: str,
+    *,
+    pg,
+) -> None:
+    """Publish a complete release under the shared publication advisory lock."""
+
+    with _publication_lock(pg):
+        _publish_release_locked(ch, database, tables, suffix, release)
+
+
+def _rollback_release_locked(ch, database: str, release: str) -> None:
+    """Roll back to a retained pointer while the lock is already held."""
     current = "__active_release"
     retained = f"__active_release__{release}"
     if not ch.query(f"EXISTS TABLE {q(database)}.{q(current)}").first_row[0]:
@@ -318,6 +356,34 @@ def rollback_release(ch, database: str, release: str) -> None:
         raise RuntimeError(f"retained release pointer is missing: {release}")
     ch.command(f"EXCHANGE TABLES {q(database)}.{q(current)} AND {q(database)}.{q(retained)}")
     log.info("Rolled back active release pointer to retained pointer %s", release)
+
+
+def rollback_release(ch, database: str, release: str, *, pg) -> None:
+    """Roll back a pointer under the same lock used by publication."""
+
+    with _publication_lock(pg):
+        _rollback_release_locked(ch, database, release)
+
+
+def validate_table_selection(
+    tables: Iterable[str],
+    *,
+    allow_publication: bool,
+) -> list[str]:
+    """Validate diagnostic subsets while rejecting partial active releases."""
+
+    selected = [table.strip() for table in tables if table.strip()]
+    if not selected:
+        raise ValueError("at least one Gold table must be selected")
+    if len(selected) != len(set(selected)):
+        raise ValueError("--tables contains duplicate Gold tables")
+    if any(table not in GOLD_TABLES for table in selected):
+        raise ValueError("--tables contains an unknown Gold table")
+    if allow_publication and set(selected) != set(GOLD_TABLES):
+        raise ValueError(
+            "partial Gold table selections require --no-publish or --dry-run"
+        )
+    return selected
 
 
 def _schema(cur, explicit: str | None) -> str:
@@ -374,13 +440,17 @@ def validate_release(pg, ch, database: str, schema: str, table: str,
 
 
 def load(args: argparse.Namespace) -> int:
-    pg, ch = _connect()
     database = env("CH_DATABASE", "CLICKHOUSE_DB", default="matchpoint_analytics")
     release = args.release_id or datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     suffix = f"__release_{release}"
-    tables = [t.strip() for t in args.tables.split(",")] if args.tables else list(GOLD_TABLES)
-    if any(t not in GOLD_TABLES for t in tables):
-        raise ValueError("--tables contains an unknown Gold table")
+    selected_tables = (
+        args.tables.split(",") if args.tables else list(GOLD_TABLES)
+    )
+    tables = validate_table_selection(
+        selected_tables,
+        allow_publication=not args.no_publish and not args.dry_run,
+    )
+    pg, ch = _connect()
     publication_started = False
     publication_lock = False
 
@@ -445,7 +515,7 @@ def load(args: argparse.Namespace) -> int:
                 None if args.expect_no_active_release else args.expected_active_release,
             )
         publication_started = True
-        publish_release(ch, database, tables, suffix, release)
+        _publish_release_locked(ch, database, tables, suffix, release)
         ch.command("CREATE TABLE IF NOT EXISTS " + q(database) + ".__publication_manifest (release_id String, published_at DateTime64(3, 'UTC'), table_count UInt32, status String) ENGINE=MergeTree ORDER BY (release_id, published_at)")
         ch.insert("__publication_manifest", [[release, datetime.now(timezone.utc), len(reports), "published"]], column_names=["release_id", "published_at", "table_count", "status"], database=database)
         return 0

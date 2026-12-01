@@ -19,6 +19,8 @@ from downstream_orchestration import (
     validate_environment,
     validate_run_identity,
     verify_backend_analytical_consumption,
+    verify_active_release,
+    verify_runtime_git_provenance,
 )
 
 
@@ -127,9 +129,15 @@ def _connect_postgres(config: EnvironmentConfig):
 def validate_environment_and_run_identity(**context):
     config = validate_environment(EnvironmentConfig.from_environment())
     identity = _identity_from_context(context)
+    runtime_git_sha = verify_runtime_git_provenance(
+        config.repo_root,
+        identity.git_sha,
+    )
     return {
         "workflow_run_id": identity.workflow_run_id,
         "git_sha": identity.git_sha,
+        "runtime_git_sha": runtime_git_sha,
+        "git_sha_verified": True,
         "bronze_run_ids": identity.bronze_run_ids,
         "dbt_target": config.dbt_target,
         "expected_database": config.expected_database,
@@ -139,6 +147,7 @@ def validate_environment_and_run_identity(**context):
 def protected_transform_to_publication(**context):
     config = EnvironmentConfig.from_environment()
     identity = _identity_from_context(context)
+    verify_runtime_git_provenance(config.repo_root, identity.git_sha)
     result = execute_protected_lifecycle(
         config,
         identity,
@@ -153,9 +162,23 @@ def protected_transform_to_publication(**context):
 
 
 def verify_backend_consumption(**context):
-    del context
+    ti = context.get("ti")
+    publication = (
+        ti.xcom_pull(task_ids="protected_transform_to_publication")
+        if ti is not None
+        else None
+    )
+    if not isinstance(publication, dict) or not isinstance(
+        publication.get("release_id"), str
+    ):
+        raise ConfigurationError("Published release identity is unavailable")
+    config = validate_environment(EnvironmentConfig.from_environment())
     base_url = os.environ.get("MATCHPOINT_BACKEND_BASE_URL", "")
-    return verify_backend_analytical_consumption(base_url)
+    return verify_backend_analytical_consumption(
+        base_url,
+        expected_release_id=publication["release_id"],
+        release_checker=lambda: verify_active_release(config),
+    )
 
 
 def mark_completion(**context):

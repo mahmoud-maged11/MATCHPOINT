@@ -15,6 +15,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -38,6 +39,9 @@ from scrapers.storage.concurrency import (
 
 
 SUPPORTED_DBT_TARGETS = frozenset({"dev", "test"})
+DEFAULT_SUBPROCESS_TIMEOUT_SECONDS = 1800.0
+SUBPROCESS_TERMINATION_TIMEOUT_SECONDS = 10.0
+MAX_CAPTURED_OUTPUT_CHARS = 64 * 1024
 REQUIRED_SOURCE_NAMES = frozenset({
     "wuzzuf",
     "forasna",
@@ -80,6 +84,14 @@ class CommandExecutionError(OrchestrationError):
         )
 
 
+class CommandTimeoutError(OrchestrationError):
+    """Raised when an owned subprocess exceeds its bounded execution time."""
+
+
+class CommandCancelledError(OrchestrationError):
+    """Raised when cancellation requests termination of an owned subprocess."""
+
+
 class PublicationOutcomeUncertain(OrchestrationError):
     """Raised when publication cannot be safely classified after a failure."""
 
@@ -113,6 +125,7 @@ class EnvironmentConfig:
     clickhouse_database: str
     lock_timeout_seconds: float = 30.0
     loader_batch_size: int = 5000
+    subprocess_timeout_seconds: float = DEFAULT_SUBPROCESS_TIMEOUT_SECONDS
     require_runtime_secrets: bool = True
 
     @classmethod
@@ -164,6 +177,12 @@ class EnvironmentConfig:
             loader_batch_size=int(
                 os.environ.get("MATCHPOINT_LOADER_BATCH_SIZE", "5000")
             ),
+            subprocess_timeout_seconds=float(
+                os.environ.get(
+                    "MATCHPOINT_SUBPROCESS_TIMEOUT_SECONDS",
+                    str(DEFAULT_SUBPROCESS_TIMEOUT_SECONDS),
+                )
+            ),
             require_runtime_secrets=os.environ.get(
                 "MATCHPOINT_REQUIRE_RUNTIME_SECRETS", "1"
             ).lower() not in {"0", "false", "off"},
@@ -192,6 +211,7 @@ ProtectedCommandRunner = Callable[
     [Sequence[str], Path, Any], subprocess.CompletedProcess[str]
 ]
 ReleaseChecker = Callable[[EnvironmentConfig], Mapping[str, str | int] | None]
+BackendReleaseEvidence = Callable[[str], str | None]
 
 
 _SECRET_PATTERNS = (
@@ -279,6 +299,8 @@ def validate_environment(config: EnvironmentConfig) -> EnvironmentConfig:
         raise ConfigurationError("Warehouse lock timeout must be positive")
     if config.loader_batch_size <= 0:
         raise ConfigurationError("Loader batch size must be positive")
+    if config.subprocess_timeout_seconds <= 0:
+        raise ConfigurationError("Subprocess timeout must be positive")
 
     required_paths = (
         ("repository", config.repo_root, False),
@@ -358,16 +380,155 @@ def release_id_for(workflow_run_id: str) -> str:
     return f"{prefix}_{digest}"
 
 
-def run_command(
+class _BoundedOutputCollector:
+    def __init__(
+        self,
+        stream: Any,
+        stream_name: str,
+        limit: int = MAX_CAPTURED_OUTPUT_CHARS,
+    ):
+        self.stream = stream
+        self.stream_name = stream_name
+        self.limit = limit
+        self._chunks: list[str] = []
+        self._length = 0
+        self._truncated = False
+
+    def consume(self) -> None:
+        try:
+            while True:
+                chunk = self.stream.read(4096)
+                if not chunk:
+                    return
+                if not isinstance(chunk, str):
+                    chunk = chunk.decode("utf-8", errors="replace")
+                remaining = self.limit - self._length
+                if remaining > 0:
+                    self._chunks.append(chunk[:remaining])
+                    self._length += min(len(chunk), remaining)
+                if len(chunk) > remaining:
+                    self._truncated = True
+        except (OSError, ValueError):
+            # The owning process cleanup may close a pipe while the drainer is
+            # waking up. The process outcome remains authoritative.
+            return
+
+    def text(self) -> str:
+        value = "".join(self._chunks)
+        if self._truncated:
+            return "[subprocess output truncated]\n" + value
+        return value
+
+
+def _start_output_drainers(process: Any) -> tuple[list[_BoundedOutputCollector], list[threading.Thread]]:
+    collectors: list[_BoundedOutputCollector] = []
+    threads: list[threading.Thread] = []
+    for name in ("stdout", "stderr"):
+        stream = getattr(process, name, None)
+        if stream is None:
+            continue
+        collector = _BoundedOutputCollector(stream, name)
+        thread = threading.Thread(
+            target=collector.consume,
+            name=f"matchpoint-subprocess-{name}",
+            daemon=True,
+        )
+        collectors.append(collector)
+        threads.append(thread)
+        thread.start()
+    return collectors, threads
+
+
+def _stop_owned_process(process: Any) -> None:
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=SUBPROCESS_TERMINATION_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=SUBPROCESS_TERMINATION_TIMEOUT_SECONDS)
+
+
+def _finish_output_drainers(
+    process: Any,
+    collectors: Sequence[_BoundedOutputCollector],
+    threads: Sequence[threading.Thread],
+) -> str:
+    for thread in threads:
+        thread.join(timeout=1.0)
+    for collector in collectors:
+        stream = collector.stream
+        try:
+            stream.close()
+        except (OSError, ValueError):
+            pass
+    for thread in threads:
+        thread.join(timeout=0.1)
+    return "\n".join(
+        f"{collector.stream_name}: {collector.text()}"
+        for collector in collectors
+        if collector.text()
+    )
+
+
+def _run_owned_process(
     command: Sequence[str],
     cwd: Path,
+    *,
+    timeout_seconds: float,
+    connection: Any | None = None,
+    verify_connection: Callable[[Any], None] | None = None,
+    poll_interval_seconds: float = 0.5,
+    cancel_event: threading.Event | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    result = subprocess.run(
+    if timeout_seconds <= 0:
+        raise ConfigurationError("Subprocess timeout must be positive")
+    if poll_interval_seconds < 0:
+        raise ConfigurationError("Subprocess poll interval cannot be negative")
+
+    process = subprocess.Popen(
         list(command),
         cwd=str(cwd),
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
-        check=False,
+    )
+    collectors, threads = _start_output_drainers(process)
+    failure: BaseException | None = None
+    started = time.monotonic()
+    try:
+        while process.poll() is None:
+            if cancel_event is not None and cancel_event.is_set():
+                raise CommandCancelledError(
+                    "Owned subprocess cancellation requested"
+                )
+            if time.monotonic() - started >= timeout_seconds:
+                raise CommandTimeoutError(
+                    f"Owned subprocess exceeded {timeout_seconds:g} seconds"
+                )
+            if verify_connection is not None:
+                verify_connection(connection)
+            remaining = timeout_seconds - (time.monotonic() - started)
+            if remaining > 0 and poll_interval_seconds > 0:
+                time.sleep(min(poll_interval_seconds, remaining))
+    except BaseException as error:
+        failure = error
+    finally:
+        if process.poll() is None:
+            _stop_owned_process(process)
+        output = _finish_output_drainers(process, collectors, threads)
+
+    if failure is not None:
+        if isinstance(failure, (CommandTimeoutError, CommandCancelledError)):
+            if output:
+                failure.args = (f"{failure.args[0]}\n{sanitize_text(output)}",)
+        raise failure
+
+    result = subprocess.CompletedProcess(
+        list(command),
+        process.returncode,
+        next((collector.text() for collector in collectors if collector.stream_name == "stdout"), ""),
+        next((collector.text() for collector in collectors if collector.stream_name == "stderr"), ""),
     )
     if result.returncode != 0:
         output = sanitize_text(
@@ -377,6 +538,53 @@ def run_command(
     return result
 
 
+def run_command(
+    command: Sequence[str],
+    cwd: Path,
+    *,
+    timeout_seconds: float = DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
+    cancel_event: threading.Event | None = None,
+) -> subprocess.CompletedProcess[str]:
+    return _run_owned_process(
+        command,
+        cwd,
+        timeout_seconds=timeout_seconds,
+        cancel_event=cancel_event,
+    )
+
+
+def verify_runtime_git_provenance(
+    repo_root: Path,
+    declared_git_sha: str,
+) -> str:
+    """Verify that runtime source provenance matches declared handoff metadata.
+
+    A syntactically valid SHA in ``dag_run.conf`` is metadata only. Runtime
+    provenance is independently read from the checked-out runtime and must
+    match the declared SHA (which may be a full SHA or an unambiguous prefix).
+    """
+
+    if not re.fullmatch(r"[0-9a-fA-F]{7,64}", declared_git_sha):
+        raise ConfigurationError("Declared Git provenance is invalid")
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "--verify", "HEAD"],
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise ConfigurationError("Runtime Git provenance could not be verified") from error
+    runtime_sha = result.stdout.strip().lower()
+    if result.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40}", runtime_sha):
+        raise ConfigurationError("Runtime Git provenance could not be verified")
+    if not runtime_sha.startswith(declared_git_sha.lower()):
+        raise ConfigurationError("Runtime Git provenance does not match handoff metadata")
+    return runtime_sha
+
+
 def run_monitored_command(
     command: Sequence[str],
     cwd: Path,
@@ -384,6 +592,8 @@ def run_monitored_command(
     verify_connection: Callable[[Any], None],
     *,
     poll_interval_seconds: float = 0.5,
+    timeout_seconds: float = DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
+    cancel_event: threading.Event | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run a command while checking the original lock session.
 
@@ -394,40 +604,15 @@ def run_monitored_command(
     the active pointer before any retry or recovery decision.
     """
 
-    process = subprocess.Popen(
-        list(command),
-        cwd=str(cwd),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
+    return _run_owned_process(
+        command,
+        cwd,
+        timeout_seconds=timeout_seconds,
+        connection=connection,
+        verify_connection=verify_connection,
+        poll_interval_seconds=poll_interval_seconds,
+        cancel_event=cancel_event,
     )
-    try:
-        while process.poll() is None:
-            verify_connection(connection)
-            time.sleep(poll_interval_seconds)
-
-        stdout, stderr = process.communicate()
-        result = subprocess.CompletedProcess(
-            list(command),
-            process.returncode,
-            stdout,
-            stderr,
-        )
-        if result.returncode != 0:
-            output = sanitize_text(
-                "\n".join(part for part in (stdout, stderr) if part)
-            )
-            raise CommandExecutionError(command, result.returncode, output)
-        return result
-    except Exception:
-        if process.poll() is None:
-            process.terminate()
-            try:
-                process.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
-        raise
 
 
 def _row_value(row: Any, name: str, index: int) -> Any:
@@ -656,7 +841,16 @@ def execute_protected_lifecycle(
         )
 
     def run_stage(stage: str, connection: Any) -> int:
-        command_runner(build_dbt_command(config, stage), config.repo_root)
+        if command_runner is run_command:
+            run_monitored_command(
+                build_dbt_command(config, stage),
+                config.repo_root,
+                connection,
+                protected.verify_session,
+                timeout_seconds=config.subprocess_timeout_seconds,
+            )
+        else:
+            command_runner(build_dbt_command(config, stage), config.repo_root)
         executed_stages.append(stage)
         return 0
 
@@ -676,6 +870,7 @@ def execute_protected_lifecycle(
                     config.repo_root,
                     connection,
                     protected.verify_session,
+                    timeout_seconds=config.subprocess_timeout_seconds,
                 )
             else:
                 protected_command_runner(
@@ -727,7 +922,19 @@ def execute_protected_lifecycle(
 def verify_backend_analytical_consumption(
     base_url: str,
     routes: Sequence[str] = DEFAULT_BACKEND_ROUTES,
+    *,
+    expected_release_id: str | None = None,
+    release_checker: Callable[[], Mapping[str, str | int] | None] | None = None,
+    backend_release_evidence: BackendReleaseEvidence | None = None,
 ) -> tuple[str, ...]:
+    if expected_release_id is not None and release_checker is None:
+        raise ConfigurationError(
+            "A release checker is required when verifying intended release consumption"
+        )
+    if expected_release_id is not None and backend_release_evidence is None:
+        raise ConfigurationError(
+            "Backend release-aware evidence is unavailable; live integration acceptance is pending"
+        )
     parsed = urllib.parse.urlparse(base_url)
     if parsed.scheme not in {"http", "https"} or parsed.username or parsed.password:
         raise ConfigurationError("Backend base URL is invalid")
@@ -741,6 +948,15 @@ def verify_backend_analytical_consumption(
             normalized_base + route,
             headers={"Accept": "application/json"},
         )
+        if release_checker is not None:
+            active_before = release_checker()
+            if (
+                active_before is None
+                or active_before.get("release_id") != expected_release_id
+            ):
+                raise OrchestrationError(
+                    "Active release changed before backend consumption check"
+                )
         try:
             with urllib.request.urlopen(request, timeout=30) as response:
                 if response.status != 200:
@@ -752,5 +968,25 @@ def verify_backend_analytical_consumption(
             raise OrchestrationError("Backend analytical endpoint failed") from error
         if payload.get("success") is not True or "data" not in payload:
             raise OrchestrationError("Backend analytical response contract failed")
+        if backend_release_evidence is not None:
+            try:
+                observed_release_id = backend_release_evidence(route)
+            except Exception as error:
+                raise OrchestrationError(
+                    "Backend release-aware evidence could not be collected"
+                ) from error
+            if observed_release_id != expected_release_id:
+                raise OrchestrationError(
+                    "Backend request did not provide the intended release evidence"
+                )
+        if release_checker is not None:
+            active_after = release_checker()
+            if (
+                active_after is None
+                or active_after.get("release_id") != expected_release_id
+            ):
+                raise OrchestrationError(
+                    "Active release changed during backend consumption check"
+                )
         verified.append(route)
     return tuple(verified)

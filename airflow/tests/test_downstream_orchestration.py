@@ -169,6 +169,18 @@ def test_unknown_git_sha_is_not_verified_provenance():
         )
 
 
+def test_git_sha_metadata_requires_independent_runtime_provenance(monkeypatch):
+    class GitResult:
+        returncode = 0
+        stdout = "b" * 40 + "\n"
+
+    monkeypatch.setattr(module.subprocess, "run", lambda *args, **kwargs: GitResult())
+
+    assert module.verify_runtime_git_provenance(ROOT, "b" * 40) == "b" * 40
+    with pytest.raises(module.ConfigurationError, match="does not match"):
+        module.verify_runtime_git_provenance(ROOT, "a" * 40)
+
+
 def test_adapter_prefers_stable_handoff_identity_and_rejects_coercion():
     conf = {
         "workflow_run_id": "upstream-logical-run",
@@ -362,6 +374,73 @@ def test_backend_response_requires_success_and_data(monkeypatch):
     ) == ("/api/v1/insights/overview",)
 
 
+def test_backend_acceptance_checks_the_intended_active_release(monkeypatch):
+    class Response:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return json.dumps({"success": True, "data": {"value": 1}}).encode()
+
+    monkeypatch.setattr(module.urllib.request, "urlopen", lambda request, timeout: Response())
+    states = iter([
+        {"release_id": "release_expected"},
+        {"release_id": "release_expected"},
+    ])
+
+    assert module.verify_backend_analytical_consumption(
+        "http://backend.local",
+        routes=("/api/v1/insights/overview",),
+        expected_release_id="release_expected",
+        release_checker=lambda: next(states),
+        backend_release_evidence=lambda route: "release_expected",
+    ) == ("/api/v1/insights/overview",)
+
+
+def test_backend_acceptance_rejects_a_newer_release_during_consumption(monkeypatch):
+    class Response:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return json.dumps({"success": True, "data": {"value": 1}}).encode()
+
+    monkeypatch.setattr(module.urllib.request, "urlopen", lambda request, timeout: Response())
+    states = iter([
+        {"release_id": "release_expected"},
+        {"release_id": "release_newer"},
+    ])
+
+    with pytest.raises(module.OrchestrationError, match="changed"):
+        module.verify_backend_analytical_consumption(
+            "http://backend.local",
+            routes=("/api/v1/insights/overview",),
+            expected_release_id="release_expected",
+            release_checker=lambda: next(states),
+            backend_release_evidence=lambda route: "release_expected",
+        )
+
+
+def test_backend_release_acceptance_is_pending_without_release_aware_evidence():
+    with pytest.raises(module.ConfigurationError, match="live integration acceptance"):
+        module.verify_backend_analytical_consumption(
+            "http://backend.local",
+            routes=("/api/v1/insights/overview",),
+            expected_release_id="release_expected",
+            release_checker=lambda: {"release_id": "release_expected"},
+        )
+
+
 def test_backend_url_rejects_embedded_credentials():
     with pytest.raises(module.ConfigurationError, match="base URL"):
         module.verify_backend_analytical_consumption("http://user:secret@backend.local")
@@ -404,6 +483,47 @@ def test_monitored_loader_terminates_when_lock_session_is_lost(monkeypatch):
             object(),
             lost_connection,
             poll_interval_seconds=0,
+        )
+
+    assert process.terminated is True
+    assert process.waited is True
+
+
+@pytest.mark.parametrize("cancelled", [True, False])
+def test_owned_subprocess_is_cleaned_up_on_cancellation_or_timeout(monkeypatch, cancelled):
+    class FakeProcess:
+        returncode = None
+
+        def __init__(self):
+            self.terminated = False
+            self.waited = False
+
+        def poll(self):
+            return None if not self.terminated else 143
+
+        def terminate(self):
+            self.terminated = True
+
+        def wait(self, timeout=None):
+            self.waited = True
+            return self.returncode
+
+        def kill(self):
+            self.terminated = True
+
+    process = FakeProcess()
+    monkeypatch.setattr(module.subprocess, "Popen", lambda *args, **kwargs: process)
+    cancel_event = module.threading.Event()
+    if cancelled:
+        cancel_event.set()
+
+    error = module.CommandCancelledError if cancelled else module.CommandTimeoutError
+    with pytest.raises(error):
+        module.run_command(
+            ["owned", "command"],
+            ROOT,
+            timeout_seconds=0.000001 if not cancelled else 1,
+            cancel_event=cancel_event,
         )
 
     assert process.terminated is True
