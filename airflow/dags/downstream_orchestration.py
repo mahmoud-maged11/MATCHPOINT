@@ -37,6 +37,11 @@ from scrapers.storage.concurrency import (
     ConcurrencyManager,
     LockConnectionLostError,
 )
+from matchpoint_process_tree import (
+    owned_process_creation_kwargs,
+    spawn_owned_process,
+    terminate_owned_process_tree,
+)
 
 
 SUPPORTED_DBT_TARGETS = frozenset({"dev", "test"})
@@ -441,53 +446,11 @@ def _start_output_drainers(process: Any) -> tuple[list[_BoundedOutputCollector],
 
 
 def _owned_process_creation_kwargs() -> dict[str, Any]:
-    if os.name == "nt":
-        return {
-            "creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
-        }
-    return {"start_new_session": True}
+    return owned_process_creation_kwargs()
 
 
 def _terminate_owned_process_tree(process: Any) -> None:
-    """Terminate only the process tree rooted at this owned subprocess."""
-
-    if process.poll() is not None:
-        return
-    pid = getattr(process, "pid", None)
-    if isinstance(pid, int) and pid > 0 and os.name == "nt":
-        subprocess.run(
-            ["taskkill", "/PID", str(pid), "/T", "/F"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=SUBPROCESS_TERMINATION_TIMEOUT_SECONDS,
-            check=False,
-        )
-    elif isinstance(pid, int) and pid > 0:
-        try:
-            os.killpg(pid, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
-    else:
-        process.terminate()
-    try:
-        process.wait(timeout=SUBPROCESS_TERMINATION_TIMEOUT_SECONDS)
-    except subprocess.TimeoutExpired:
-        if isinstance(pid, int) and pid > 0 and os.name != "nt":
-            try:
-                os.killpg(pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-        elif isinstance(pid, int) and pid > 0 and os.name == "nt":
-            subprocess.run(
-                ["taskkill", "/PID", str(pid), "/T", "/F"],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=SUBPROCESS_TERMINATION_TIMEOUT_SECONDS,
-                check=False,
-            )
-        else:
-            process.kill()
-        process.wait(timeout=SUBPROCESS_TERMINATION_TIMEOUT_SECONDS)
+    terminate_owned_process_tree(process)
 
 
 def _stop_owned_process(process: Any) -> None:
@@ -531,7 +494,7 @@ def _run_owned_process(
     if poll_interval_seconds < 0:
         raise ConfigurationError("Subprocess poll interval cannot be negative")
 
-    process = subprocess.Popen(
+    process = spawn_owned_process(
         list(command),
         cwd=str(cwd),
         stdout=subprocess.PIPE,
@@ -541,7 +504,6 @@ def _run_owned_process(
             **os.environ,
             "MATCHPOINT_PROCESS_TREE_ROOT": "1",
         },
-        **_owned_process_creation_kwargs(),
     )
     collectors, threads = _start_output_drainers(process)
     failure: BaseException | None = None
@@ -564,8 +526,7 @@ def _run_owned_process(
     except BaseException as error:
         failure = error
     finally:
-        if process.poll() is None:
-            _stop_owned_process(process)
+        _stop_owned_process(process)
         output = _finish_output_drainers(process, collectors, threads)
 
     if failure is not None:

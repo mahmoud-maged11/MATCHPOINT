@@ -11,7 +11,6 @@ or evaluating larger workloads.
 from __future__ import annotations
 
 import os
-import signal
 import subprocess
 import sys
 from typing import Any
@@ -19,6 +18,14 @@ from pathlib import Path
 
 
 PROJECT_DIR = Path(__file__).resolve().parent
+ROOT = PROJECT_DIR.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from matchpoint_process_tree import (
+    spawn_owned_process,
+    terminate_owned_process_tree,
+)
 
 JIT_ENV_VAR = "MATCHPOINT_DBT_JIT"
 
@@ -81,83 +88,8 @@ def build_command(arguments: list[str]) -> list[str]:
     ]
 
 
-def _linux_descendants(root_pid: int) -> list[int]:
-    descendants: list[int] = []
-    pending = [root_pid]
-    while pending:
-        parent_pid = pending.pop()
-        children_file = Path(f"/proc/{parent_pid}/task/{parent_pid}/children")
-        try:
-            children = [int(value) for value in children_file.read_text().split()]
-        except (FileNotFoundError, PermissionError, ValueError, OSError):
-            children = []
-        descendants.extend(children)
-        pending.extend(children)
-    return descendants
-
-
 def _terminate_owned_process_tree(process: Any) -> None:
-    """Terminate only the dbt child process tree owned by this wrapper."""
-
-    if process.poll() is not None:
-        return
-    pid = getattr(process, "pid", None)
-    if isinstance(pid, int) and pid > 0 and os.name == "nt":
-        subprocess.run(
-            ["taskkill", "/PID", str(pid), "/T", "/F"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=TERMINATION_TIMEOUT_SECONDS,
-            check=False,
-        )
-    elif isinstance(pid, int) and pid > 0:
-        if os.environ.get("MATCHPOINT_PROCESS_TREE_ROOT") != "1":
-            try:
-                os.killpg(pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-        else:
-            for child_pid in reversed(_linux_descendants(pid)):
-                try:
-                    os.kill(child_pid, signal.SIGTERM)
-                except ProcessLookupError:
-                    pass
-            try:
-                os.kill(pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-    else:
-        process.terminate()
-    try:
-        process.wait(timeout=TERMINATION_TIMEOUT_SECONDS)
-    except subprocess.TimeoutExpired:
-        if isinstance(pid, int) and pid > 0 and os.name != "nt":
-            if os.environ.get("MATCHPOINT_PROCESS_TREE_ROOT") != "1":
-                try:
-                    os.killpg(pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-            else:
-                for child_pid in reversed(_linux_descendants(pid)):
-                    try:
-                        os.kill(child_pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                try:
-                    os.kill(pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-        elif isinstance(pid, int) and pid > 0 and os.name == "nt":
-            subprocess.run(
-                ["taskkill", "/PID", str(pid), "/T", "/F"],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=TERMINATION_TIMEOUT_SECONDS,
-                check=False,
-            )
-        else:
-            process.kill()
-        process.wait(timeout=TERMINATION_TIMEOUT_SECONDS)
+    terminate_owned_process_tree(process)
 
 
 def main(arguments: list[str] | None = None) -> int:
@@ -187,19 +119,15 @@ def main(arguments: list[str] | None = None) -> int:
         if timeout_seconds <= 0:
             raise ValueError("MATCHPOINT_SUBPROCESS_TIMEOUT_SECONDS must be positive")
 
-        process_kwargs = {
-            "creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
-        } if os.name == "nt" else {
-            "start_new_session": environment.get("MATCHPOINT_PROCESS_TREE_ROOT") != "1",
-        }
-        process = subprocess.Popen(
+        process = spawn_owned_process(
             command,
             cwd=PROJECT_DIR,
             env=environment,
-            **process_kwargs,
         )
         try:
-            return process.wait(timeout=timeout_seconds)
+            return_code = process.wait(timeout=timeout_seconds)
+            _terminate_owned_process_tree(process)
+            return return_code
         except subprocess.TimeoutExpired:
             _terminate_owned_process_tree(process)
             print("MATCHPOINT dbt execution timed out.", file=sys.stderr)

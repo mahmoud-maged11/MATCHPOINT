@@ -7,7 +7,7 @@ are intentionally excluded.
 
 ## Current phase
 
-**VERIFIED - Phase 1 protected downstream orchestration and follow-up hardening.**
+**VERIFIED - Phase 2 process ownership and publication-session hardening (local checkpoint).**
 
 The framework-neutral downstream lifecycle, Airflow adapter scaffold, protected
 dbt callback boundary, Bronze readiness gate, loader monitoring, expected active
@@ -23,7 +23,10 @@ runtime Git verification from handoff metadata, and checks the intended active
 release around backend acceptance. The latest correction additionally rejects
 release-ID reuse before candidate mutation, isolates cleanup to artifacts
 created by the current loader execution, and terminates owned subprocess trees
-on Windows and Linux.
+on Windows and Linux. Phase 2 centralizes that ownership boundary, uses a
+Windows Job Object with kill-on-close when available, retains POSIX process
+groups, and verifies the loader's original PostgreSQL session before and after
+candidate-table mutation and during batch loading.
 
 ## Git and worktree
 
@@ -235,6 +238,14 @@ request path.
 - **VERIFIED:** `dbt/run_dbt.py` now uses bounded child execution and cleanup;
   the downstream wrapper propagates the owned process-tree boundary to the
   dbt child.
+- **VERIFIED:** `matchpoint_process_tree.py` provides the shared ownership
+  boundary. Windows uses a Job Object with bounded fallback cleanup; POSIX
+  uses a dedicated process group and can clean descendants after the group
+  leader exits. Cleanup remains rooted in the process created by the caller.
+- **VERIFIED:** The ClickHouse Loader checks the original PostgreSQL
+  publication-lock session before and after candidate creation, around batch
+  mutations, and before and after pointer exchange. Owned candidate cleanup
+  remains isolated and does not reconnect or assume the lock survived.
 - **VERIFIED:** The existing last-known-good active pointer is preserved on
   pre-publication failure and a newer pointer is never overwritten.
 - **UNVERIFIED/LIMITATION:** PostgreSQL advisory-lock ownership and ClickHouse
@@ -258,6 +269,13 @@ request path.
   runtime provenance matching, intended-release backend checks, complete Gold
   publication selection, release collision/cleanup isolation, process-tree
   cleanup, and shared-lock rollback.
+- **VERIFIED in this session:** Real Windows process-tree tests passed 2 tests
+  in 0.22 seconds. They proved descendant survival after parent exit, owned
+  descendant termination, and unrelated-process survival using retained
+  synchronization handles.
+- **VERIFIED in this session:** The affected focused regression suite passed
+  62 tests in 0.39 seconds, including loader publication-session loss during
+  candidate creation and owned-only cleanup.
 - **VERIFIED:** The lifecycle reconciliation regression asserts initial release
   capture, exactly one loader invocation, lock-loss detection, one
   post-failure reconciliation, no retry/rollback argument, and refusal to
@@ -275,6 +293,8 @@ request path.
 - **VERIFIED:** `clickhouse_loader/gold_loader.py`
 - **VERIFIED:** `clickhouse_loader/test_gold_loader.py`
 - **VERIFIED:** `tests/test_run_dbt.py`
+- **VERIFIED:** `matchpoint_process_tree.py`
+- **VERIFIED:** `tests/test_process_tree_real.py`
 - **VERIFIED:** `.gitignore` (dedicated local test environment only)
 - **UNMODIFIED:** `AGENTS.md`, Data Contract, backend contracts, Docker
   services, databases, volumes, and unrelated worktree files.
@@ -288,6 +308,9 @@ request path.
   Airflow.
 - **UNVERIFIED:** Linux compatibility of the final protected entry point and
   source-lock implementation until the upstream changes are pushed.
+- **UNVERIFIED:** The portable process-tree tests have executed on Windows in
+  this session; Linux execution remains required before cross-platform
+  acceptance can be claimed.
 - **UNVERIFIED:** Shared real-data end-to-end execution and backend verification
   against the resulting release.
 - **UNVERIFIED:** Runtime provenance verification in the deployed Airflow
@@ -300,15 +323,16 @@ request path.
 - **RISK:** The historical 483 versus 461 test-count discrepancy remains a
   documentation/evidence reconciliation item, not a hardcoded threshold.
 - **RISK:** Process-tree cleanup is bounded and rooted at an explicitly owned
-  process boundary; live platform execution remains unverified in this unit
-  test environment.
+  process boundary. The Windows path has live evidence here; Linux execution
+  and the final deployed Airflow process boundary remain unverified.
 
 ## Next implementation step
 
-Review the pushed upstream DAGs, lock implementation, persisted handoff fields,
-and runtime configuration when available. Then agree the final handoff schema,
-add only the required adapter validation, and perform Airflow 3.3.2 DAG import
-and isolated real-data acceptance with coordinated ownership.
+Prepare this local Phase 2 correction checkpoint for external review. Then
+review the pushed upstream DAGs, lock implementation, persisted handoff fields,
+and runtime configuration when available; agree the final handoff schema, add
+only the required adapter validation, and perform Airflow 3.3.2 DAG import and
+isolated real-data acceptance with coordinated ownership.
 
 ## Questions requiring architectural review
 

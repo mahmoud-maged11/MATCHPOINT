@@ -12,6 +12,7 @@ from gold_loader import (
     convert,
     cleanup_candidate_artifacts,
     ddl,
+    _create_candidate_table,
     json_value,
     publish_release,
     rollback_release,
@@ -99,7 +100,10 @@ class LoaderContractTests(unittest.TestCase):
         publish_release(ch, "acceptance", list(GOLD_TABLES), "__release_r1", "r1", pg=pg)
         self.assertEqual(len([c for c in ch.commands if c.startswith("EXCHANGE TABLES")]), 1)
         self.assertIn("__active_release__r1", ch.tables)
-        self.assertEqual(len(pg.calls), 2)
+        self.assertEqual(
+            len([call for call in pg.calls if "advisory" in call[0]]),
+            2,
+        )
 
     def test_partial_selection_is_allowed_only_for_diagnostic_workflows(self):
         self.assertEqual(
@@ -175,7 +179,45 @@ class LoaderContractTests(unittest.TestCase):
         pg = FakePostgres()
         rollback_release(ch, "acceptance", "r0", pg=pg)
         self.assertEqual(len([c for c in ch.commands if c.startswith("EXCHANGE TABLES")]), 1)
-        self.assertEqual(len(pg.calls), 2)
+        self.assertEqual(
+            len([call for call in pg.calls if "advisory" in call[0]]),
+            2,
+        )
+
+    def test_publication_session_loss_during_candidate_creation_cleans_only_owned_artifact(self):
+        class LossyPostgres(FakePostgres):
+            def __init__(self):
+                super().__init__()
+                self.session_checks = 0
+
+            class Cursor(FakePostgres.Cursor):
+                def execute(self, sql, params=None):
+                    if sql == "SELECT 1":
+                        self.owner.session_checks += 1
+                        if self.owner.session_checks >= 2:
+                            raise RuntimeError("session lost")
+                    super().execute(sql, params)
+
+        ch = FakeClickHouse({
+            "other__release_r1",
+            "__active_release",
+            "__active_release__previous",
+        })
+        pg = LossyPostgres()
+        owned = {"fct_opportunities__release_r1"}
+
+        with self.assertRaisesRegex(RuntimeError, "session was lost"):
+            _create_candidate_table(
+                pg,
+                ch,
+                "CREATE TABLE `acceptance`.`fct_opportunities__release_r1` (x UInt8)",
+            )
+
+        cleanup_candidate_artifacts(ch, "acceptance", owned)
+        self.assertNotIn("fct_opportunities__release_r1", ch.tables)
+        self.assertIn("other__release_r1", ch.tables)
+        self.assertIn("__active_release", ch.tables)
+        self.assertIn("__active_release__previous", ch.tables)
 
     def test_expected_active_release_rejects_stale_worker_without_pointer_change(self):
         ch = FakeClickHouse({"__active_release"}, pointer_rows=[("r2",)])

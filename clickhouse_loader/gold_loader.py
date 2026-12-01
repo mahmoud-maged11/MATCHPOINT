@@ -251,11 +251,28 @@ def _connect():
 
 def _acquire_publication_lock(pg) -> None:
     """Serialize publishers without writing to the read-only warehouse."""
+    _verify_postgres_session(pg)
     with pg.cursor() as cur:
         cur.execute("SELECT pg_try_advisory_lock(hashtext(%s))",
                     ("matchpoint.clickhouse.gold.publication",))
         if not cur.fetchone()[0]:
             raise RuntimeError("another ClickHouse publication is already running")
+    _verify_postgres_session(pg)
+
+
+def _verify_postgres_session(pg) -> None:
+    """Fail closed when the publication lock-owning session is unavailable."""
+
+    if getattr(pg, "closed", 0):
+        raise RuntimeError("PostgreSQL publication session is unavailable")
+    try:
+        with pg.cursor() as cur:
+            cur.execute("SELECT 1", ())
+            row = cur.fetchone()
+    except Exception as error:
+        raise RuntimeError("PostgreSQL publication session was lost") from error
+    if not row or row[0] != 1:
+        raise RuntimeError("PostgreSQL publication session was lost")
 
 
 def _release_publication_lock(pg) -> None:
@@ -336,6 +353,14 @@ def cleanup_candidate_artifacts(
 
     for artifact in sorted(set(owned_artifacts)):
         ch.command(f"DROP TABLE IF EXISTS {q(database)}.{q(artifact)}")
+
+
+def _create_candidate_table(pg, ch, statement: str) -> None:
+    """Create one candidate only while the original publication session lives."""
+
+    _verify_postgres_session(pg)
+    ch.command(statement)
+    _verify_postgres_session(pg)
 
 
 def _publish_release_locked(
@@ -511,6 +536,7 @@ def load(args: argparse.Namespace) -> int:
             if read_only != "on":
                 raise RuntimeError("PostgreSQL extraction is not read-only")
             log.info("Read-only PostgreSQL snapshot: database=%s user=%s", current_db, current_user)
+        _verify_postgres_session(pg)
         with pg.cursor() as cur:
             schema = _schema(cur, env("PG_GOLD_SCHEMA"))
             raw_plans = {t: _columns(cur, schema, t) for t in tables}
@@ -531,20 +557,24 @@ def load(args: argparse.Namespace) -> int:
             suffix,
             release,
         )
+        _verify_postgres_session(pg)
         reports = []
         validation_failures = []
         collect_failures = env("COLLECT_VALIDATION_FAILURES", default="") == "1"
         for table, columns in plans.items():
             shadow = table + suffix
             owned_shadows.add(shadow)
-            ch.command(ddl(database, shadow, columns))
+            _create_candidate_table(pg, ch, ddl(database, shadow, columns))
             names = [c.name for c in columns]
             with pg.cursor(name=f"gold_{table}") as cur:
                 cur.itersize = args.batch_size
                 cur.execute(f"SELECT {', '.join(qpg(n) for n in names)} FROM {qpg(schema)}.{qpg(table)}")
                 while rows := cur.fetchmany(args.batch_size):
+                    _verify_postgres_session(pg)
                     values = [[convert(v, raw[1], raw[2], raw[0]) for v, raw in zip(row, raw_plans[table])] for row in rows]
                     ch.insert(shadow, values, column_names=names, database=database)
+                    _verify_postgres_session(pg)
+            _verify_postgres_session(pg)
             try:
                 reports.append(validate_release(pg, ch, database, schema, table, columns, raw_plans[table], shadow, args.batch_size))
             except Exception as exc:
@@ -562,13 +592,16 @@ def load(args: argparse.Namespace) -> int:
                 "--expect-no-active-release and --expected-active-release are mutually exclusive"
             )
         if args.expect_no_active_release or args.expected_active_release is not None:
+            _verify_postgres_session(pg)
             assert_expected_active_release(
                 ch,
                 database,
                 None if args.expect_no_active_release else args.expected_active_release,
             )
         publication_started = True
+        _verify_postgres_session(pg)
         _publish_release_locked(ch, database, tables, suffix, release)
+        _verify_postgres_session(pg)
         ch.command("CREATE TABLE IF NOT EXISTS " + q(database) + ".__publication_manifest (release_id String, published_at DateTime64(3, 'UTC'), table_count UInt32, status String) ENGINE=MergeTree ORDER BY (release_id, published_at)")
         ch.insert("__publication_manifest", [[release, datetime.now(timezone.utc), len(reports), "published"]], column_names=["release_id", "published_at", "table_count", "status"], database=database)
         return 0
