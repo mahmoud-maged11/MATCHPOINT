@@ -155,3 +155,115 @@ def test_owned_process_tree_does_not_terminate_unrelated_process():
         if unrelated.poll() is None:
             unrelated.terminate()
         unrelated.wait(timeout=5)
+
+
+def _start_real_dbt_chain(tmp_path):
+    pid_file = tmp_path / "descendant.pid"
+    stop_file = tmp_path / "stop.wrapper"
+    cleanup_file = tmp_path / "cleanup.descendant"
+    child_script = (
+        "import os\n"
+        "import signal\n"
+        "import subprocess\n"
+        "import sys\n"
+        "import time\n"
+        "\n"
+        "pid_file, stop_file, cleanup_file = sys.argv[1:4]\n"
+        "stubborn = (\n"
+        "    \"import signal, time; \"\n"
+        "    \"signal.signal(signal.SIGTERM, signal.SIG_IGN); \"\n"
+        "    \"time.sleep(60)\"\n"
+        ")\n"
+        "child = subprocess.Popen([sys.executable, '-c', stubborn])\n"
+        "with open(pid_file, 'w', encoding='ascii') as handle:\n"
+        "    handle.write(str(child.pid))\n"
+        "while not os.path.exists(stop_file):\n"
+        "    time.sleep(0.05)\n"
+        "if os.path.exists(cleanup_file):\n"
+        "    child.kill()\n"
+        "    child.wait(timeout=5)\n"
+        "os._exit(0)\n"
+    )
+    outer_script = (
+        "import importlib.util, pathlib, sys; "
+        f"root = pathlib.Path({str(ROOT)!r}); "
+        "spec = importlib.util.spec_from_file_location('matchpoint_run_dbt', root / 'dbt' / 'run_dbt.py'); "
+        "module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module); "
+        f"module.build_command = lambda arguments: [sys.executable, '-c', {child_script!r}, {str(pid_file)!r}, {str(stop_file)!r}, {str(cleanup_file)!r}]; "
+        "raise SystemExit(module.main(['run']))"
+    )
+    compile(child_script, "<generated-dbt-child>", "exec")
+    compile(outer_script, "<generated-wrapper>", "exec")
+    environment = {
+        **os.environ,
+        "PYTHONPATH": str(ROOT),
+        "MATCHPOINT_PROCESS_TREE_ROOT": "1",
+        "MATCHPOINT_SUBPROCESS_TIMEOUT_SECONDS": "10",
+    }
+    outer = spawn_owned_process(
+        [sys.executable, "-c", outer_script],
+        cwd=str(ROOT),
+        env=environment,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+    )
+    return outer, pid_file, stop_file, cleanup_file
+
+
+def _wait_for_real_dbt_chain(outer, pid_file, tmp_path) -> int:
+    descendant_pid = None
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and not pid_file.exists():
+        time.sleep(0.05)
+    if not pid_file.exists():
+        if outer.poll() is None:
+            terminate_owned_process_tree(outer)
+        _, stderr = outer.communicate(timeout=5)
+        diagnostic = (stderr or b"").decode(errors="replace")
+        diagnostic = diagnostic.replace(str(ROOT), "<repo>").replace(str(tmp_path), "<temp>")
+        raise AssertionError(
+            "run_dbt did not start its child chain; "
+            f"wrapper_exit={outer.returncode}; stderr_tail={diagnostic[-1000:]}"
+        )
+    return int(pid_file.read_text(encoding="ascii"))
+
+
+def test_downstream_wrapper_normal_completion_has_no_surviving_descendants(tmp_path):
+    outer, pid_file, stop_file, cleanup_file = _start_real_dbt_chain(tmp_path)
+    try:
+        descendant_pid = _wait_for_real_dbt_chain(outer, pid_file, tmp_path)
+        with _descendant_probe(descendant_pid) as probe:
+            _assert_descendant_running(descendant_pid, probe)
+            cleanup_file.write_text("cleanup", encoding="ascii")
+            stop_file.write_text("stop", encoding="ascii")
+            assert outer.wait(timeout=10) == 0
+            _assert_descendant_stopped(descendant_pid, probe)
+    finally:
+        terminate_owned_process_tree(outer)
+
+
+def test_forced_outer_wrapper_termination_cleans_running_dbt_chain(tmp_path):
+    outer, pid_file, _, _ = _start_real_dbt_chain(tmp_path)
+    try:
+        descendant_pid = _wait_for_real_dbt_chain(outer, pid_file, tmp_path)
+        with _descendant_probe(descendant_pid) as probe:
+            _assert_descendant_running(descendant_pid, probe)
+            terminate_owned_process_tree(outer)
+            _assert_descendant_stopped(descendant_pid, probe)
+    finally:
+        terminate_owned_process_tree(outer)
+
+
+def test_stubborn_dbt_descendant_is_cleaned_after_wrapper_parent_exit(tmp_path):
+    outer, pid_file, stop_file, _ = _start_real_dbt_chain(tmp_path)
+    try:
+        descendant_pid = _wait_for_real_dbt_chain(outer, pid_file, tmp_path)
+        with _descendant_probe(descendant_pid) as probe:
+            _assert_descendant_running(descendant_pid, probe)
+            stop_file.write_text("stop", encoding="ascii")
+            assert outer.wait(timeout=10) == 0
+            _assert_descendant_running(descendant_pid, probe)
+            terminate_owned_process_tree(outer)
+            _assert_descendant_stopped(descendant_pid, probe)
+    finally:
+        terminate_owned_process_tree(outer)

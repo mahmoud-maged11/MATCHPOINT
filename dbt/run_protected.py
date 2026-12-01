@@ -186,6 +186,7 @@ def run_stage(stage, connection):
 
     process = spawn_owned_process(
         command,
+        root_boundary=os.environ.get("MATCHPOINT_PROCESS_TREE_ROOT") != "1",
         cwd=ROOT / "dbt",
         env={
             **os.environ,

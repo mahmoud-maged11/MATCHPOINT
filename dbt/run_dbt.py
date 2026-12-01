@@ -121,6 +121,7 @@ def main(arguments: list[str] | None = None) -> int:
 
         process = spawn_owned_process(
             command,
+            root_boundary=environment.get("MATCHPOINT_PROCESS_TREE_ROOT") != "1",
             cwd=PROJECT_DIR,
             env=environment,
         )

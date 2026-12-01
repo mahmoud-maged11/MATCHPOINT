@@ -3,14 +3,20 @@ import json
 import unittest
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from unittest.mock import patch
 
+import gold_loader
 from gold_loader import (
     GOLD_TABLES,
+    PublicationSessionLostError,
     assert_expected_active_release,
     assert_release_artifacts_available,
     build_columns,
     convert,
     cleanup_candidate_artifacts,
+    _candidate_manifest_name,
+    _reconcile_orphaned_candidates,
+    _run_failure_cleanup_preserving_original,
     ddl,
     _create_candidate_table,
     json_value,
@@ -26,13 +32,24 @@ class FakeClickHouse:
     def __init__(self, tables, pointer_rows=None):
         self.tables = set(tables)
         self.pointer_rows = list(pointer_rows or [])
+        self.manifest_owner_tokens = {}
         self.commands = []
+        self.queries = []
         self.inserts = []
 
     def query(self, sql, parameters=None):
+        self.queries.append(sql)
         class Result:
             def __init__(self, value):
                 self.first_row = (value,)
+        if "SELECT owner_token" in sql:
+            name = sql.split("`.`")[-1].split("`")[0]
+            result = Result(0)
+            if name in self.manifest_owner_tokens:
+                result.result_rows = [(self.manifest_owner_tokens[name],)]
+            else:
+                result.result_rows = []
+            return result
         if "SELECT release_id" in sql:
             result = Result(0)
             result.result_rows = list(self.pointer_rows)
@@ -64,11 +81,14 @@ class FakeClickHouse:
 
     def insert(self, table, rows, column_names, database):
         self.inserts.append((table, rows, column_names, database))
+        if table.startswith("__candidate_manifest__"):
+            self.manifest_owner_tokens[table] = str(rows[0][1])
 
 
 class FakePostgres:
     def __init__(self):
         self.calls = []
+        self.closed = 0
 
     class Cursor:
         def __init__(self, owner):
@@ -88,6 +108,12 @@ class FakePostgres:
 
     def cursor(self):
         return self.Cursor(self)
+
+    def rollback(self):
+        self.calls.append(("ROLLBACK", None))
+
+    def close(self):
+        self.closed = 1
 
 
 class LoaderContractTests(unittest.TestCase):
@@ -145,6 +171,21 @@ class LoaderContractTests(unittest.TestCase):
         ch = FakeClickHouse({"fct_opportunities__release_r1"})
 
         with self.assertRaisesRegex(RuntimeError, "candidate table artifacts"):
+            assert_release_artifacts_available(
+                ch,
+                "acceptance",
+                ["fct_opportunities"],
+                "__release_r1",
+                "r1",
+            )
+
+        self.assertEqual(ch.commands, [])
+
+    def test_duplicate_workflow_manifest_collision_fails_without_mutation(self):
+        manifest = _candidate_manifest_name("r1")
+        ch = FakeClickHouse({manifest})
+
+        with self.assertRaisesRegex(RuntimeError, "candidate ownership metadata"):
             assert_release_artifacts_available(
                 ch,
                 "acceptance",
@@ -218,6 +259,116 @@ class LoaderContractTests(unittest.TestCase):
         self.assertIn("other__release_r1", ch.tables)
         self.assertIn("__active_release", ch.tables)
         self.assertIn("__active_release__previous", ch.tables)
+
+    def test_publication_session_loss_reconciles_only_verified_candidate_owner(self):
+        release = "r1"
+        manifest = _candidate_manifest_name(release)
+        candidate = "fct_opportunities__release_r1"
+        ch = FakeClickHouse({candidate, manifest})
+        ch.manifest_owner_tokens[manifest] = "owner-a"
+        pg = FakePostgres()
+
+        with patch.object(gold_loader, "_connect", return_value=(pg, ch)):
+            _reconcile_orphaned_candidates(
+                "acceptance",
+                release,
+                {candidate},
+                "owner-a",
+            )
+
+        self.assertNotIn(candidate, ch.tables)
+        self.assertNotIn(manifest, ch.tables)
+        self.assertTrue(any("SELECT owner_token" in query for query in ch.queries))
+        self.assertEqual(
+            len([call for call in pg.calls if "advisory" in call[0]]),
+            2,
+        )
+        self.assertEqual(pg.calls[-1][0], "ROLLBACK")
+        self.assertEqual(pg.closed, 1)
+
+    def test_publication_session_loss_preserves_unverified_candidate(self):
+        release = "r1"
+        manifest = _candidate_manifest_name(release)
+        candidate = "fct_opportunities__release_r1"
+        ch = FakeClickHouse({candidate, manifest})
+        ch.manifest_owner_tokens[manifest] = "owner-a"
+        pg = FakePostgres()
+
+        with patch.object(gold_loader, "_connect", return_value=(pg, ch)):
+            with self.assertRaisesRegex(RuntimeError, "ownership could not be verified"):
+                _reconcile_orphaned_candidates(
+                    "acceptance",
+                    release,
+                    {candidate},
+                    "owner-b",
+                )
+
+        self.assertIn(candidate, ch.tables)
+        self.assertIn(manifest, ch.tables)
+        self.assertEqual(len([call for call in pg.calls if "advisory" in call[0]]), 2)
+        self.assertEqual(pg.calls[-1][0], "ROLLBACK")
+        self.assertEqual(pg.closed, 1)
+
+    def test_publication_session_loss_preserves_candidate_already_published(self):
+        release = "r1"
+        manifest = _candidate_manifest_name(release)
+        candidate = "fct_opportunities__release_r1"
+        ch = FakeClickHouse({candidate, manifest, "__active_release"}, pointer_rows=[(release,)])
+        ch.manifest_owner_tokens[manifest] = "owner-a"
+        pg = FakePostgres()
+
+        with patch.object(gold_loader, "_connect", return_value=(pg, ch)):
+            _reconcile_orphaned_candidates(
+                "acceptance",
+                release,
+                {candidate},
+                "owner-a",
+            )
+
+        self.assertIn(candidate, ch.tables)
+        self.assertIn(manifest, ch.tables)
+        self.assertEqual(len([call for call in pg.calls if "advisory" in call[0]]), 2)
+        self.assertEqual(pg.calls[-1][0], "ROLLBACK")
+        self.assertEqual(pg.closed, 1)
+
+    def test_publication_session_loss_preserves_candidate_for_retained_release(self):
+        release = "r1"
+        manifest = _candidate_manifest_name(release)
+        candidate = "fct_opportunities__release_r1"
+        retained = "__active_release__r1"
+        ch = FakeClickHouse({candidate, manifest, retained})
+        ch.manifest_owner_tokens[manifest] = "owner-a"
+        pg = FakePostgres()
+
+        with patch.object(gold_loader, "_connect", return_value=(pg, ch)):
+            _reconcile_orphaned_candidates(
+                "acceptance",
+                release,
+                {candidate},
+                "owner-a",
+            )
+
+        self.assertIn(candidate, ch.tables)
+        self.assertIn(manifest, ch.tables)
+        self.assertEqual(pg.calls[-1][0], "ROLLBACK")
+        self.assertEqual(pg.closed, 1)
+
+    def test_cleanup_error_does_not_mask_original_session_loss(self):
+        original = PublicationSessionLostError("original session loss")
+
+        with patch.object(
+            gold_loader,
+            "_reconcile_orphaned_candidates",
+            side_effect=RuntimeError("cleanup failed"),
+        ) as reconcile:
+            with self.assertRaisesRegex(PublicationSessionLostError, "original session loss"):
+                _run_failure_cleanup_preserving_original(
+                    lambda: reconcile("acceptance", "r1", set(), "owner-a"),
+                    original,
+                    "reconciliation failed",
+                )
+
+        reconcile.assert_called_once()
 
     def test_expected_active_release_rejects_stale_worker_without_pointer_change(self):
         ch = FakeClickHouse({"__active_release"}, pointer_rows=[("r2",)])

@@ -34,6 +34,10 @@ GOLD_TABLES = (
     "mart_opportunities_by_work_mode", "mart_opportunity_lifecycle_trends",
     "mart_skill_demand",
 )
+
+
+class PublicationSessionLostError(RuntimeError):
+    """The PostgreSQL session that owns publication serialization is gone."""
 SORT_KEYS = {
     "dim_sources": ["source_name"], "dim_organizations": ["organization_key"],
     "dim_locations": ["location_key"], "dim_skills": ["skill_key"],
@@ -264,15 +268,15 @@ def _verify_postgres_session(pg) -> None:
     """Fail closed when the publication lock-owning session is unavailable."""
 
     if getattr(pg, "closed", 0):
-        raise RuntimeError("PostgreSQL publication session is unavailable")
+        raise PublicationSessionLostError("PostgreSQL publication session is unavailable")
     try:
         with pg.cursor() as cur:
             cur.execute("SELECT 1", ())
             row = cur.fetchone()
     except Exception as error:
-        raise RuntimeError("PostgreSQL publication session was lost") from error
+        raise PublicationSessionLostError("PostgreSQL publication session was lost") from error
     if not row or row[0] != 1:
-        raise RuntimeError("PostgreSQL publication session was lost")
+        raise PublicationSessionLostError("PostgreSQL publication session was lost")
 
 
 def _release_publication_lock(pg) -> None:
@@ -321,6 +325,54 @@ def _pointer_release_id(ch, database: str, pointer: str) -> str | None:
     return rows[0][0] if rows else None
 
 
+def _candidate_manifest_name(release: str) -> str:
+    return f"__candidate_manifest__{release}"
+
+
+def _candidate_owner_token(ch, database: str, release: str) -> str | None:
+    manifest = _candidate_manifest_name(release)
+    if not ch.query(f"EXISTS TABLE {q(database)}.{q(manifest)}").first_row[0]:
+        return None
+    result = ch.query(
+        f"SELECT owner_token FROM {q(database)}.{q(manifest)} LIMIT 1"
+    )
+    rows = getattr(result, "result_rows", [])
+    return str(rows[0][0]) if rows else None
+
+
+def _create_candidate_manifest_locked(
+    ch,
+    database: str,
+    release: str,
+    owner_token: str,
+) -> None:
+    manifest = _candidate_manifest_name(release)
+    if ch.query(f"EXISTS TABLE {q(database)}.{q(manifest)}").first_row[0]:
+        raise RuntimeError("release ID already has candidate ownership metadata")
+    ch.command(
+        f"CREATE TABLE {q(database)}.{q(manifest)} "
+        "(release_id String, owner_token String, created_at DateTime64(6, 'UTC'), "
+        "status String) ENGINE = MergeTree ORDER BY tuple()"
+    )
+    ch.insert(
+        manifest,
+        [[release, owner_token, datetime.now(timezone.utc), "loading"]],
+        column_names=["release_id", "owner_token", "created_at", "status"],
+        database=database,
+    )
+
+
+def _assert_candidate_owner_locked(
+    ch,
+    database: str,
+    release: str,
+    owner_token: str,
+) -> None:
+    actual = _candidate_owner_token(ch, database, release)
+    if actual != owner_token:
+        raise RuntimeError("candidate ownership could not be verified")
+
+
 def assert_release_artifacts_available(
     ch,
     database: str,
@@ -338,6 +390,9 @@ def assert_release_artifacts_available(
         f"EXISTS TABLE {q(database)}.{q(retained_pointer)}"
     ).first_row[0]:
         raise RuntimeError("release ID is already retained by a prior publication")
+    manifest = _candidate_manifest_name(release)
+    if ch.query(f"EXISTS TABLE {q(database)}.{q(manifest)}").first_row[0]:
+        raise RuntimeError("release ID already has candidate ownership metadata")
     for table in tables:
         candidate = table + suffix
         if ch.query(f"EXISTS TABLE {q(database)}.{q(candidate)}").first_row[0]:
@@ -353,6 +408,74 @@ def cleanup_candidate_artifacts(
 
     for artifact in sorted(set(owned_artifacts)):
         ch.command(f"DROP TABLE IF EXISTS {q(database)}.{q(artifact)}")
+
+
+def _cleanup_verified_candidate_artifacts_locked(
+    ch,
+    database: str,
+    release: str,
+    owned_artifacts: Iterable[str],
+    owner_token: str,
+) -> None:
+    """Clean candidates only after fresh, serialized ownership verification."""
+
+    if _pointer_release_id(ch, database, "__active_release") == release:
+        return
+    retained_pointer = f"__active_release__{release}"
+    if ch.query(
+        f"EXISTS TABLE {q(database)}.{q(retained_pointer)}"
+    ).first_row[0]:
+        return
+    _assert_candidate_owner_locked(ch, database, release, owner_token)
+    cleanup_candidate_artifacts(ch, database, owned_artifacts)
+    ch.command(
+        f"DROP TABLE IF EXISTS {q(database)}.{q(_candidate_manifest_name(release))}"
+    )
+
+
+def _reconcile_orphaned_candidates(
+    database: str,
+    release: str,
+    owned_artifacts: Iterable[str],
+    owner_token: str,
+) -> None:
+    """Reconcile candidates using a newly verified publication-lock session.
+
+    The original PostgreSQL session may have been lost. Local artifact names
+    are therefore never treated as ownership proof. A fresh session serializes
+    the active-pointer check and cleanup, and failure to prove ownership leaves
+    the artifacts in place for explicit forensic recovery.
+    """
+
+    fresh_pg, fresh_ch = _connect()
+    try:
+        with _publication_lock(fresh_pg):
+            _cleanup_verified_candidate_artifacts_locked(
+                fresh_ch,
+                database,
+                release,
+                owned_artifacts,
+                owner_token,
+            )
+    finally:
+        try:
+            fresh_pg.rollback()
+        finally:
+            fresh_pg.close()
+
+
+def _run_failure_cleanup_preserving_original(
+    cleanup,
+    original_error: Exception,
+    message: str,
+) -> None:
+    """Run best-effort cleanup without replacing the triggering failure."""
+
+    try:
+        cleanup()
+    except Exception:
+        log.exception(message)
+    raise original_error
 
 
 def _create_candidate_table(pg, ch, statement: str) -> None:
@@ -525,8 +648,22 @@ def load(args: argparse.Namespace) -> int:
     publication_started = False
     publication_lock = False
     owned_shadows: set[str] = set()
+    owner_token = uuid.uuid4().hex
+    candidate_manifest_created = False
 
     def cleanup_failed_shadows() -> None:
+        if not owned_shadows:
+            return
+        if candidate_manifest_created:
+            _verify_postgres_session(pg)
+            _cleanup_verified_candidate_artifacts_locked(
+                ch,
+                database,
+                release,
+                owned_shadows,
+                owner_token,
+            )
+            return
         cleanup_candidate_artifacts(ch, database, owned_shadows)
 
     try:
@@ -558,6 +695,11 @@ def load(args: argparse.Namespace) -> int:
             release,
         )
         _verify_postgres_session(pg)
+        if not args.no_publish:
+            _verify_postgres_session(pg)
+            _create_candidate_manifest_locked(ch, database, release, owner_token)
+            _verify_postgres_session(pg)
+            candidate_manifest_created = True
         reports = []
         validation_failures = []
         collect_failures = env("COLLECT_VALIDATION_FAILURES", default="") == "1"
@@ -605,12 +747,41 @@ def load(args: argparse.Namespace) -> int:
         ch.command("CREATE TABLE IF NOT EXISTS " + q(database) + ".__publication_manifest (release_id String, published_at DateTime64(3, 'UTC'), table_count UInt32, status String) ENGINE=MergeTree ORDER BY (release_id, published_at)")
         ch.insert("__publication_manifest", [[release, datetime.now(timezone.utc), len(reports), "published"]], column_names=["release_id", "published_at", "table_count", "status"], database=database)
         return 0
-    except Exception:
+    except Exception as error:
         if not publication_started:
             if env("PRESERVE_FAILED_SHADOWS", default="") == "1":
                 log.warning("Preserving failed release shadows for forensic inspection")
+            elif isinstance(error, PublicationSessionLostError):
+                if candidate_manifest_created:
+                    _run_failure_cleanup_preserving_original(
+                        lambda: _reconcile_orphaned_candidates(
+                            database,
+                            release,
+                            owned_shadows,
+                            owner_token,
+                        ),
+                        error,
+                        "Candidate reconciliation failed; preserving original session-loss failure",
+                    )
+                else:
+                    log.warning("Preserving candidates because publication ownership could not be verified")
             else:
-                cleanup_failed_shadows()
+                _run_failure_cleanup_preserving_original(
+                    cleanup_failed_shadows,
+                    error,
+                    "Candidate cleanup failed; preserving original loader failure",
+                )
+        elif isinstance(error, PublicationSessionLostError) and candidate_manifest_created:
+            _run_failure_cleanup_preserving_original(
+                lambda: _reconcile_orphaned_candidates(
+                    database,
+                    release,
+                    owned_shadows,
+                    owner_token,
+                ),
+                error,
+                "Candidate reconciliation failed; preserving original session-loss failure",
+            )
         raise
     finally:
         if publication_lock:

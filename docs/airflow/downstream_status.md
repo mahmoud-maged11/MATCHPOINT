@@ -7,7 +7,7 @@ are intentionally excluded.
 
 ## Current phase
 
-**VERIFIED - Phase 2 process ownership and publication-session hardening (local checkpoint).**
+**VERIFIED - Phase 3 ownership-boundary and orphan-reconciliation hardening (local checkpoint).**
 
 The framework-neutral downstream lifecycle, Airflow adapter scaffold, protected
 dbt callback boundary, Bronze readiness gate, loader monitoring, expected active
@@ -27,6 +27,16 @@ on Windows and Linux. Phase 2 centralizes that ownership boundary, uses a
 Windows Job Object with kill-on-close when available, retains POSIX process
 groups, and verifies the loader's original PostgreSQL session before and after
 candidate-table mutation and during batch loading.
+
+Phase 3 carries the external review findings forward. Nested dbt subprocesses
+now inherit the original POSIX process group or Windows Job Object instead of
+creating a second ownership boundary. Windows Job Object creation is fail
+closed with pointer-sized API signatures and is skipped for verified nested
+children. Linux group cleanup escalates after the group leader exits so
+stubborn descendants cannot escape the root boundary. Candidate ownership is
+now represented by a release-scoped manifest; after PostgreSQL session loss,
+cleanup requires a fresh publication-lock session and a matching owner token.
+Failure to prove ownership preserves candidates for explicit reconciliation.
 
 ## Git and worktree
 
@@ -69,6 +79,13 @@ candidate-table mutation and during batch loading.
   ID cause a fail-closed collision before any candidate table is changed.
   Failure cleanup tracks only candidate artifacts created by the current
   execution; active and retained releases are never cleanup targets.
+- **VERIFIED:** Candidate cleanup after publication-session loss is not based
+  on locally recorded table names. A release-scoped ownership manifest is
+  checked under a newly acquired publication lock; active, retained, or
+  mismatched-owner candidates are preserved.
+- **VERIFIED:** Fresh reconciliation connections roll back and close on both
+  success and failure. Cleanup or reconciliation errors do not replace the
+  original ownership or session-loss failure.
 - **VERIFIED:** The loader publication advisory lock is acquired before
   candidate-table creation and remains held through validation and publication,
   preventing concurrent workers from modifying one another's candidate names.
@@ -242,6 +259,10 @@ request path.
   boundary. Windows uses a Job Object with bounded fallback cleanup; POSIX
   uses a dedicated process group and can clean descendants after the group
   leader exits. Cleanup remains rooted in the process created by the caller.
+- **VERIFIED:** Nested `run_dbt.py` execution does not create a second Windows
+  Job Object or POSIX process group. Real Windows wrapper-to-dbt tests cover
+  normal completion, forced outer-wrapper termination, stubborn descendants
+  after parent exit, and unrelated-process survival.
 - **VERIFIED:** The ClickHouse Loader checks the original PostgreSQL
   publication-lock session before and after candidate creation, around batch
   mutations, and before and after pointer exchange. Owned candidate cleanup
@@ -276,6 +297,15 @@ request path.
 - **VERIFIED in this session:** The affected focused regression suite passed
   62 tests in 0.39 seconds, including loader publication-session loss during
   candidate creation and owned-only cleanup.
+- **VERIFIED in this session:** The three real wrapper-to-dbt lifecycle
+  scenarios passed on Windows: normal completion without surviving
+  descendants, forced outer-wrapper termination, and stubborn descendant
+  cleanup after root exit.
+- **VERIFIED in this session:** The complete loader contract suite passed 25
+  tests, and the focused process/dbt/loader regression suite passed 32 tests in
+  0.91 seconds. This includes fresh-lock acquisition, owner-token checks,
+  active/retained preservation, mismatched-owner preservation, connection
+  rollback/closure, and original-error preservation.
 - **VERIFIED:** The lifecycle reconciliation regression asserts initial release
   capture, exactly one loader invocation, lock-loss detection, one
   post-failure reconciliation, no retry/rollback argument, and refusal to
@@ -295,6 +325,7 @@ request path.
 - **VERIFIED:** `tests/test_run_dbt.py`
 - **VERIFIED:** `matchpoint_process_tree.py`
 - **VERIFIED:** `tests/test_process_tree_real.py`
+- **VERIFIED:** `docs/airflow/downstream_status.md`
 - **VERIFIED:** `.gitignore` (dedicated local test environment only)
 - **UNMODIFIED:** `AGENTS.md`, Data Contract, backend contracts, Docker
   services, databases, volumes, and unrelated worktree files.
@@ -328,7 +359,7 @@ request path.
 
 ## Next implementation step
 
-Prepare this local Phase 2 correction checkpoint for external review. Then
+Prepare this local Phase 3 correction checkpoint for external review. Then
 review the pushed upstream DAGs, lock implementation, persisted handoff fields,
 and runtime configuration when available; agree the final handoff schema, add
 only the required adapter validation, and perform Airflow 3.3.2 DAG import and
