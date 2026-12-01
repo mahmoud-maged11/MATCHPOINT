@@ -80,6 +80,56 @@ def test_stage_order_and_lock_lifetime():
     assert not manager.active
 
 
+def test_after_stages_runs_under_the_same_lock():
+
+    manager = FakeManager()
+    events = []
+
+    def runner(stage, connection):
+
+        assert manager.active
+        events.append(stage)
+
+        return 0
+
+    def after_stages(connection):
+
+        assert manager.active
+        assert connection is manager.connection
+        events.append("after")
+
+    assert module.execute_protected(
+        manager,
+        runner,
+        after_stages=after_stages,
+    ) == 0
+
+    assert events == ["seed", "run", "test", "after"]
+    assert not manager.active
+
+
+def test_after_stages_is_skipped_after_stage_failure():
+
+    manager = FakeManager()
+    called = []
+
+    def runner(stage, connection):
+
+        return 2 if stage == "run" else 0
+
+    def after_stages(connection):
+
+        called.append(True)
+
+    assert module.execute_protected(
+        manager,
+        runner,
+        after_stages=after_stages,
+    ) == 2
+
+    assert called == []
+
+
 @pytest.mark.parametrize(
     "failed_stage,expected",
     [

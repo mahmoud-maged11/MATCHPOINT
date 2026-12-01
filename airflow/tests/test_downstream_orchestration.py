@@ -1,0 +1,542 @@
+import importlib.util
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+
+
+ROOT = Path(__file__).resolve().parents[2]
+SPEC = importlib.util.spec_from_file_location(
+    "downstream_orchestration",
+    ROOT / "airflow" / "dags" / "downstream_orchestration.py",
+)
+module = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = module
+SPEC.loader.exec_module(module)
+
+ADAPTER_SPEC = importlib.util.spec_from_file_location(
+    "matchpoint_downstream",
+    ROOT / "airflow" / "dags" / "matchpoint_downstream.py",
+)
+adapter = importlib.util.module_from_spec(ADAPTER_SPEC)
+sys.modules[ADAPTER_SPEC.name] = adapter
+ADAPTER_SPEC.loader.exec_module(adapter)
+
+
+def make_identity(*, allow_partial=False):
+    return module.validate_run_identity(
+        module.RunIdentity(
+            workflow_run_id="manual__2026-12-01T10:00:00+00:00",
+            git_sha="a" * 40,
+            bronze_run_ids=tuple(str(uuid4()) for _ in module.REQUIRED_SOURCE_NAMES),
+            allow_partial=allow_partial,
+        )
+    )
+
+
+class ReadinessConnection:
+    def __init__(self, identity, *, status="completed", running=()):
+        self.identity = identity
+        self.status = status
+        self.running = list(running)
+
+    def execute(self, sql, params=None):
+        self.sql = sql
+        return self
+
+    def fetchone(self):
+        return ("matchpoint",)
+
+    def fetchall(self):
+        if "status = 'running'" in self.sql:
+            return self.running
+        return [
+            {
+                "run_id": run_id,
+                "source_name": source_name,
+                "status": self.status,
+                "finished_at": datetime(2026, 12, 1, 10, tzinfo=timezone.utc),
+                "contract_version": self.identity.contract_version,
+                "hash_version": self.identity.hash_version,
+            }
+            for run_id, source_name in zip(
+                self.identity.bronze_run_ids,
+                sorted(module.REQUIRED_SOURCE_NAMES),
+            )
+        ]
+
+
+def test_bronze_readiness_accepts_completed_run():
+    identity = make_identity()
+
+    result = module.verify_bronze_readiness(
+        ReadinessConnection(identity),
+        identity,
+        "matchpoint",
+    )
+
+    assert result.statuses == ("completed",) * len(module.REQUIRED_SOURCE_NAMES)
+    assert set(result.source_names) == module.REQUIRED_SOURCE_NAMES
+    assert result.degraded is False
+
+
+def test_bronze_readiness_rejects_unfinished_collection():
+    identity = make_identity()
+
+    with pytest.raises(module.BronzeReadinessError, match="unfinished"):
+        module.verify_bronze_readiness(
+            ReadinessConnection(identity, running=[("run", "fixture")]),
+            identity,
+            "matchpoint",
+        )
+
+
+def test_partial_bronze_requires_explicit_authorization():
+    identity = make_identity()
+
+    with pytest.raises(module.BronzeReadinessError, match="Partial"):
+        module.verify_bronze_readiness(
+            ReadinessConnection(identity, status="partial"),
+            identity,
+            "matchpoint",
+        )
+
+    authorized = make_identity(allow_partial=True)
+    result = module.verify_bronze_readiness(
+        ReadinessConnection(authorized, status="partial"),
+        authorized,
+        "matchpoint",
+    )
+    assert result.degraded is True
+
+
+def test_bronze_readiness_rejects_missing_required_source():
+    identity = make_identity()
+    connection = ReadinessConnection(identity)
+    original = connection.identity
+    connection.identity = module.RunIdentity(
+        workflow_run_id=original.workflow_run_id,
+        git_sha=original.git_sha,
+        bronze_run_ids=original.bronze_run_ids[:-1],
+        contract_version=original.contract_version,
+        hash_version=original.hash_version,
+    )
+
+    with pytest.raises(module.BronzeReadinessError, match="every required source"):
+        module.verify_bronze_readiness(connection, connection.identity, "matchpoint")
+
+
+@pytest.mark.parametrize("status", ["failed", "aborted"])
+def test_bronze_readiness_rejects_terminal_failure_states(status):
+    identity = make_identity()
+
+    with pytest.raises(module.BronzeReadinessError, match="not complete"):
+        module.verify_bronze_readiness(
+            ReadinessConnection(identity, status=status),
+            identity,
+            "matchpoint",
+        )
+
+
+def test_duplicate_bronze_run_ids_are_rejected():
+    duplicate = str(uuid4())
+    with pytest.raises(module.ConfigurationError, match="Duplicate Bronze"):
+        module.validate_run_identity(
+            module.RunIdentity(
+                workflow_run_id="workflow",
+                git_sha="a" * 40,
+                bronze_run_ids=(
+                    duplicate,
+                    duplicate,
+                    *(str(uuid4()) for _ in range(6)),
+                ),
+            )
+        )
+
+
+def test_unknown_git_sha_is_not_verified_provenance():
+    with pytest.raises(module.ConfigurationError, match="Git commit identity"):
+        module.validate_run_identity(
+            module.RunIdentity(
+                workflow_run_id="workflow",
+                git_sha="unknown",
+                bronze_run_ids=tuple(str(uuid4()) for _ in module.REQUIRED_SOURCE_NAMES),
+            )
+        )
+
+
+def test_adapter_prefers_stable_handoff_identity_and_rejects_coercion():
+    conf = {
+        "workflow_run_id": "upstream-logical-run",
+        "bronze_run_ids": [str(uuid4()) for _ in module.REQUIRED_SOURCE_NAMES],
+        "git_sha": "a" * 40,
+        "contract_version": "3.0.0",
+        "hash_version": 1,
+        "allow_partial": False,
+    }
+    identity = adapter._identity_from_context(
+        {"dag_run": SimpleNamespace(run_id="airflow-run-id", conf=conf)}
+    )
+
+    assert identity.workflow_run_id == "upstream-logical-run"
+
+    conf["allow_partial"] = "false"
+    with pytest.raises(module.ConfigurationError, match="JSON boolean"):
+        adapter._identity_from_context(
+            {"dag_run": SimpleNamespace(run_id="airflow-run-id", conf=conf)}
+        )
+
+
+def test_release_id_is_deterministic_and_safe():
+    release_id = module.release_id_for("manual/unsafe run")
+
+    assert release_id == module.release_id_for("manual/unsafe run")
+    assert all(character.isalnum() or character in "_.-" for character in release_id)
+
+
+def test_loader_command_does_not_include_runtime_secret():
+    config = module.EnvironmentConfig(
+        repo_root=ROOT,
+        dbt_python=Path(sys.executable),
+        dbt_runner=ROOT / "dbt" / "run_dbt.py",
+        dbt_profiles=ROOT / "dbt",
+        dbt_target="dev",
+        expected_database="matchpoint",
+        loader_python=Path(sys.executable),
+        loader_script=ROOT / "clickhouse_loader" / "gold_loader.py",
+        clickhouse_host="localhost",
+        clickhouse_port=8123,
+        clickhouse_database="analytics",
+        require_runtime_secrets=False,
+    )
+    command = module.build_loader_command(config, "release_abc")
+
+    assert "release_abc" in command
+    assert "password" not in " ".join(command).lower()
+
+
+def test_loader_command_enforces_expected_release_or_first_publication():
+    config = module.EnvironmentConfig(
+        repo_root=ROOT,
+        dbt_python=Path(sys.executable),
+        dbt_runner=ROOT / "dbt" / "run_dbt.py",
+        dbt_profiles=ROOT / "dbt",
+        dbt_target="dev",
+        expected_database="matchpoint",
+        loader_python=Path(sys.executable),
+        loader_script=ROOT / "clickhouse_loader" / "gold_loader.py",
+        clickhouse_host="localhost",
+        clickhouse_port=8123,
+        clickhouse_database="analytics",
+        require_runtime_secrets=False,
+    )
+
+    current = module.build_loader_command(
+        config,
+        "release_new",
+        expected_active_release="release_current",
+        enforce_active_precondition=True,
+    )
+    first = module.build_loader_command(
+        config,
+        "release_first",
+        expected_active_release=None,
+        enforce_active_precondition=True,
+    )
+
+    assert current[-2:] == ["--expected-active-release", "release_current"]
+    assert first[-1] == "--expect-no-active-release"
+
+
+def test_protected_lifecycle_keeps_loader_inside_protected_sequence(monkeypatch):
+    identity = make_identity()
+    config = module.EnvironmentConfig(
+        repo_root=ROOT,
+        dbt_python=Path(sys.executable),
+        dbt_runner=ROOT / "dbt" / "run_dbt.py",
+        dbt_profiles=ROOT / "dbt",
+        dbt_target="dev",
+        expected_database="matchpoint",
+        loader_python=Path(sys.executable),
+        loader_script=ROOT / "clickhouse_loader" / "gold_loader.py",
+        clickhouse_host="localhost",
+        clickhouse_port=8123,
+        clickhouse_database="analytics",
+        require_runtime_secrets=False,
+    )
+    events = []
+
+    class FakeManager:
+        def __init__(self, factory, timeout):
+            self.active = False
+
+        def warehouse(self):
+            class Context:
+                def __enter__(inner):
+                    self.active = True
+                    events.append("lock_acquired")
+                    return object()
+
+                def __exit__(inner, exc_type, exc, traceback):
+                    events.append("lock_released")
+                    self.active = False
+
+            return Context()
+
+    class Protected:
+        @staticmethod
+        def verify_session(connection):
+            events.append("session_verified")
+
+        def execute_protected(self, manager, runner, *, publication_gate, after_stages):
+            with manager.warehouse() as connection:
+                publication_gate(connection)
+                for stage in ("seed", "run", "test"):
+                    runner(stage, connection)
+                after_stages(connection)
+
+    def command_runner(command, cwd):
+        events.append(Path(command[1]).name if len(command) > 1 else "command")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    def protected_command_runner(command, cwd, connection):
+        assert events[0] == "lock_acquired"
+        events.append(Path(command[1]).name if len(command) > 1 else "command")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    release_checks = []
+
+    def release_checker(current):
+        release_checks.append("checked")
+        return {
+            "release_id": module.release_id_for(identity.workflow_run_id),
+            "table_count": 20,
+            "status": "published",
+        }
+
+    monkeypatch.setattr(module, "ConcurrencyManager", FakeManager)
+    monkeypatch.setattr(module, "_load_protected_executor", lambda repo: Protected())
+    monkeypatch.setattr(
+        module,
+        "verify_bronze_readiness",
+        lambda connection, current_identity, expected: None,
+    )
+    result = module.execute_protected_lifecycle(
+        config,
+        identity,
+        lambda: object(),
+        command_runner=command_runner,
+        protected_command_runner=protected_command_runner,
+        release_checker=release_checker,
+    )
+
+    assert result.dbt_stages == ("seed", "run", "test")
+    assert events[0] == "lock_acquired"
+    assert events[-1] == "lock_released"
+    assert events.index("gold_loader.py") < events.index("lock_released")
+    assert len(release_checks) == 2
+
+
+def test_backend_response_requires_success_and_data(monkeypatch):
+    class Response:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return json.dumps({"success": True, "data": {"value": 1}}).encode()
+
+    monkeypatch.setattr(module.urllib.request, "urlopen", lambda request, timeout: Response())
+
+    assert module.verify_backend_analytical_consumption(
+        "http://backend.local",
+        routes=("/api/v1/insights/overview",),
+    ) == ("/api/v1/insights/overview",)
+
+
+def test_backend_url_rejects_embedded_credentials():
+    with pytest.raises(module.ConfigurationError, match="base URL"):
+        module.verify_backend_analytical_consumption("http://user:secret@backend.local")
+
+
+def test_monitored_loader_terminates_when_lock_session_is_lost(monkeypatch):
+    class FakeProcess:
+        returncode = None
+
+        def __init__(self):
+            self.terminated = False
+            self.waited = False
+
+        def poll(self):
+            return None if not self.terminated else 143
+
+        def communicate(self):
+            return "", ""
+
+        def terminate(self):
+            self.terminated = True
+
+        def wait(self, timeout=None):
+            self.waited = True
+            return self.returncode
+
+        def kill(self):
+            self.terminated = True
+
+    process = FakeProcess()
+    monkeypatch.setattr(module.subprocess, "Popen", lambda *args, **kwargs: process)
+
+    def lost_connection(connection):
+        raise module.LockConnectionLostError("Lock connection is unavailable")
+
+    with pytest.raises(module.LockConnectionLostError):
+        module.run_monitored_command(
+            ["loader", "gold_loader.py"],
+            ROOT,
+            object(),
+            lost_connection,
+            poll_interval_seconds=0,
+        )
+
+    assert process.terminated is True
+    assert process.waited is True
+
+
+def test_uncertain_publication_reconciles_expected_release_without_retry():
+    config = object()
+    checks = []
+
+    result = module.reconcile_uncertain_publication(
+        config,
+        "release_expected",
+        lambda current: checks.append(current) or {
+            "release_id": "release_expected",
+            "table_count": 20,
+            "status": "published",
+        },
+        RuntimeError("loader termination"),
+    )
+
+    assert result["release_id"] == "release_expected"
+    assert checks == [config]
+
+
+def test_uncertain_publication_never_overwrites_newer_active_release():
+    with pytest.raises(module.PublicationOutcomeUncertain, match="no retry"):
+        module.reconcile_uncertain_publication(
+            object(),
+            "release_expected",
+            lambda current: {
+                "release_id": "release_newer",
+                "table_count": 20,
+                "status": "published",
+            },
+            RuntimeError("loader termination"),
+        )
+
+
+def test_lifecycle_reconciles_loader_lock_loss_without_retry(monkeypatch):
+    identity = make_identity()
+    config = module.EnvironmentConfig(
+        repo_root=ROOT,
+        dbt_python=Path(sys.executable),
+        dbt_runner=ROOT / "dbt" / "run_dbt.py",
+        dbt_profiles=ROOT / "dbt",
+        dbt_target="dev",
+        expected_database="matchpoint",
+        loader_python=Path(sys.executable),
+        loader_script=ROOT / "clickhouse_loader" / "gold_loader.py",
+        clickhouse_host="localhost",
+        clickhouse_port=8123,
+        clickhouse_database="analytics",
+        require_runtime_secrets=False,
+    )
+    calls = []
+    release_states = [
+        {
+            "release_id": "release_current",
+            "table_count": 20,
+            "status": "published",
+        },
+        {
+            "release_id": "release_newer",
+            "table_count": 20,
+            "status": "published",
+        },
+    ]
+    release_checks = []
+    loader_calls = []
+    lock_losses = []
+
+    class FakeManager:
+        def __init__(self, factory, timeout):
+            pass
+
+        def warehouse(self):
+            class Context:
+                def __enter__(inner):
+                    return object()
+
+                def __exit__(inner, exc_type, exc, traceback):
+                    return False
+
+            return Context()
+
+    class Protected:
+        def execute_protected(self, manager, runner, *, publication_gate, after_stages):
+            with manager.warehouse() as connection:
+                publication_gate(connection)
+                for stage in ("seed", "run", "test"):
+                    runner(stage, connection)
+                after_stages(connection)
+
+    monkeypatch.setattr(module, "ConcurrencyManager", FakeManager)
+    monkeypatch.setattr(module, "_load_protected_executor", lambda repo: Protected())
+    monkeypatch.setattr(
+        module,
+        "verify_bronze_readiness",
+        lambda connection, current_identity, expected: None,
+    )
+
+    def loader_runner(command, cwd, connection):
+        calls.append("loader")
+        loader_calls.append(command)
+        lock_losses.append(connection)
+        raise module.LockConnectionLostError("Lock connection is unavailable")
+
+    def release_checker(config):
+        calls.append("release_check")
+        release_checks.append(release_states[len(release_checks)])
+        return release_checks[-1]
+
+    with pytest.raises(module.PublicationOutcomeUncertain):
+        module.execute_protected_lifecycle(
+            config,
+            identity,
+            lambda: object(),
+            command_runner=lambda command, cwd: SimpleNamespace(
+                returncode=0,
+                stdout="",
+                stderr="",
+            ),
+            protected_command_runner=loader_runner,
+            release_checker=release_checker,
+        )
+
+    assert calls == ["release_check", "loader", "release_check"]
+    assert [state["release_id"] for state in release_checks] == [
+        "release_current",
+        "release_newer",
+    ]
+    assert len(loader_calls) == 1
+    assert len(lock_losses) == 1
+    assert all("rollback" not in part for part in loader_calls[0])
+    assert release_checks[-1]["release_id"] == "release_newer"

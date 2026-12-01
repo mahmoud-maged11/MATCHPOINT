@@ -83,7 +83,13 @@ def verify_publication_ready(connection):
         )
 
 
-def execute_protected(manager, runner, *, publication_gate=None):
+def execute_protected(
+    manager,
+    runner,
+    *,
+    publication_gate=None,
+    after_stages=None,
+):
 
 
     with manager.warehouse() as connection:
@@ -103,6 +109,11 @@ def execute_protected(manager, runner, *, publication_gate=None):
 
             if exit_code != 0:
                 return exit_code
+
+        if after_stages is not None:
+            verify_session(connection)
+            after_stages(connection)
+            verify_session(connection)
 
         return 0
 

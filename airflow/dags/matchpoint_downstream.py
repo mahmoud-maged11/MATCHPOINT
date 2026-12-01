@@ -1,0 +1,213 @@
+"""Airflow adapter for the MATCHPOINT downstream lifecycle.
+
+The deployment runtime remains an upstream coordination decision. This module
+therefore uses compatibility imports and keeps all substantive behavior in
+``downstream_orchestration`` for independent testing.
+"""
+
+from __future__ import annotations
+
+import os
+
+from datetime import datetime, timedelta, timezone
+
+from downstream_orchestration import (
+    ConfigurationError,
+    EnvironmentConfig,
+    RunIdentity,
+    execute_protected_lifecycle,
+    validate_environment,
+    validate_run_identity,
+    verify_backend_analytical_consumption,
+)
+
+
+try:
+    from airflow.sdk import DAG
+except ImportError:  # Airflow 2 compatibility.
+    try:
+        from airflow import DAG
+    except ImportError:
+        DAG = None
+
+
+try:
+    from airflow.providers.standard.operators.python import PythonOperator
+except ImportError:  # Airflow 2 compatibility.
+    try:
+        from airflow.operators.python import PythonOperator
+    except ImportError:
+        PythonOperator = None
+
+
+DAG_ID = "matchpoint_downstream"
+
+
+def _run_conf(context: dict) -> dict:
+    dag_run = context.get("dag_run")
+    conf = getattr(dag_run, "conf", None) if dag_run is not None else None
+    return dict(conf or {})
+
+
+def _identity_from_context(context: dict) -> RunIdentity:
+    conf = _run_conf(context)
+    dag_run = context.get("dag_run")
+    if "workflow_run_id" in conf:
+        workflow_run_id = conf["workflow_run_id"]
+    else:
+        workflow_run_id = getattr(dag_run, "run_id", "")
+
+    raw_bronze_run_ids = conf.get("bronze_run_ids")
+    if not isinstance(raw_bronze_run_ids, list):
+        raise ConfigurationError("bronze_run_ids must be a JSON array")
+    bronze_run_ids = tuple(raw_bronze_run_ids)
+
+    git_sha = conf.get("git_sha", os.environ.get("MATCHPOINT_GIT_SHA", ""))
+    contract_version = conf.get(
+        "contract_version",
+        os.environ.get("MATCHPOINT_CONTRACT_VERSION", "3.0.0"),
+    )
+    raw_hash_version = conf.get(
+        "hash_version",
+        os.environ.get("MATCHPOINT_HASH_VERSION", "1"),
+    )
+    if "hash_version" in conf and (
+        type(raw_hash_version) is not int
+        or isinstance(raw_hash_version, bool)
+    ):
+        raise ConfigurationError("hash_version must be a JSON integer")
+    try:
+        hash_version = int(raw_hash_version)
+    except (TypeError, ValueError) as error:
+        raise ConfigurationError("hash_version must be an integer") from error
+
+    allow_partial = conf.get(
+        "allow_partial",
+        os.environ.get("MATCHPOINT_ALLOW_PARTIAL", "0")
+        in {"1", "true", "yes"},
+    )
+    if type(allow_partial) is not bool:
+        raise ConfigurationError("allow_partial must be a JSON boolean")
+    if "workflow_run_id" in conf and not isinstance(workflow_run_id, str):
+        raise ConfigurationError("workflow_run_id must be text")
+    if not isinstance(git_sha, str):
+        raise ConfigurationError("git_sha must be text")
+    if not isinstance(contract_version, str):
+        raise ConfigurationError("contract_version must be text")
+    return validate_run_identity(
+        RunIdentity(
+            workflow_run_id=workflow_run_id,
+            git_sha=git_sha,
+            bronze_run_ids=bronze_run_ids,
+            contract_version=contract_version,
+            hash_version=hash_version,
+            allow_partial=allow_partial,
+        )
+    )
+
+
+def _connect_postgres(config: EnvironmentConfig):
+    import psycopg
+
+    return psycopg.connect(
+        host=os.environ.get("POSTGRES_HOST", "localhost"),
+        port=int(os.environ.get("POSTGRES_PORT", "5432")),
+        dbname=config.expected_database,
+        user=os.environ.get("POSTGRES_USER", "matchpoint"),
+        password=os.environ.get(
+            "PG_PASSWORD",
+            os.environ.get("POSTGRES_PASSWORD", ""),
+        ),
+        connect_timeout=10,
+        application_name="matchpoint_airflow_downstream",
+        autocommit=True,
+    )
+
+
+def validate_environment_and_run_identity(**context):
+    config = validate_environment(EnvironmentConfig.from_environment())
+    identity = _identity_from_context(context)
+    return {
+        "workflow_run_id": identity.workflow_run_id,
+        "git_sha": identity.git_sha,
+        "bronze_run_ids": identity.bronze_run_ids,
+        "dbt_target": config.dbt_target,
+        "expected_database": config.expected_database,
+    }
+
+
+def protected_transform_to_publication(**context):
+    config = EnvironmentConfig.from_environment()
+    identity = _identity_from_context(context)
+    result = execute_protected_lifecycle(
+        config,
+        identity,
+        lambda: _connect_postgres(config),
+    )
+    return {
+        "workflow_run_id": result.workflow_run_id,
+        "release_id": result.release_id,
+        "dbt_stages": result.dbt_stages,
+        "active_release": dict(result.active_release),
+    }
+
+
+def verify_backend_consumption(**context):
+    del context
+    base_url = os.environ.get("MATCHPOINT_BACKEND_BASE_URL", "")
+    return verify_backend_analytical_consumption(base_url)
+
+
+def mark_completion(**context):
+    del context
+    return {"status": "completed"}
+
+
+def build_dag():
+    if DAG is None or PythonOperator is None:
+        return None
+
+    dag_kwargs = dict(
+        dag_id=DAG_ID,
+        start_date=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        catchup=False,
+        max_active_runs=1,
+        default_args={"retries": 0},
+        tags=["matchpoint", "downstream", "clickhouse"],
+        dagrun_timeout=timedelta(
+            minutes=int(os.environ.get("MATCHPOINT_DAG_TIMEOUT_MINUTES", "30"))
+        ),
+    )
+    try:
+        dag = DAG(schedule=None, **dag_kwargs)
+    except TypeError:  # Older Airflow 2 constructor compatibility.
+        dag = DAG(schedule_interval=None, **dag_kwargs)
+
+    with dag:
+        validate = PythonOperator(
+            task_id="validate_environment_and_run_identity",
+            python_callable=validate_environment_and_run_identity,
+        )
+        transform_publish = PythonOperator(
+            task_id="protected_transform_to_publication",
+            python_callable=protected_transform_to_publication,
+            execution_timeout=timedelta(
+                minutes=int(
+                    os.environ.get("MATCHPOINT_TASK_TIMEOUT_MINUTES", "30")
+                )
+            ),
+        )
+        backend = PythonOperator(
+            task_id="verify_backend_analytical_consumption",
+            python_callable=verify_backend_consumption,
+        )
+        completion = PythonOperator(
+            task_id="pipeline_completion",
+            python_callable=mark_completion,
+        )
+        validate >> transform_publish >> backend >> completion
+    return dag
+
+
+if DAG is not None and PythonOperator is not None:
+    matchpoint_downstream = build_dag()

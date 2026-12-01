@@ -263,6 +263,25 @@ def _release_publication_lock(pg) -> None:
                     ("matchpoint.clickhouse.gold.publication",))
 
 
+def assert_expected_active_release(ch, database: str, expected: str | None) -> None:
+    """Reject stale workers while the loader publication lock is held."""
+    pointer_exists = ch.query(
+        f"EXISTS TABLE {q(database)}.{q('__active_release')}"
+    ).first_row[0]
+    if not pointer_exists:
+        actual = None
+    else:
+        result = ch.query(
+            f"SELECT release_id FROM {q(database)}.__active_release LIMIT 1"
+        )
+        rows = getattr(result, "result_rows", [])
+        actual = rows[0][0] if rows else None
+    if actual != expected:
+        raise RuntimeError(
+            "active release changed before publication; refusing stale publication"
+        )
+
+
 def publish_release(ch, database: str, tables: list[str], suffix: str, release: str) -> None:
     """Publish immutable release tables by atomically swapping one pointer."""
     pointer = "__active_release"
@@ -415,6 +434,16 @@ def load(args: argparse.Namespace) -> int:
             return 0
         _acquire_publication_lock(pg)
         publication_lock = True
+        if args.expect_no_active_release and args.expected_active_release is not None:
+            raise ValueError(
+                "--expect-no-active-release and --expected-active-release are mutually exclusive"
+            )
+        if args.expect_no_active_release or args.expected_active_release is not None:
+            assert_expected_active_release(
+                ch,
+                database,
+                None if args.expect_no_active_release else args.expected_active_release,
+            )
         publication_started = True
         publish_release(ch, database, tables, suffix, release)
         ch.command("CREATE TABLE IF NOT EXISTS " + q(database) + ".__publication_manifest (release_id String, published_at DateTime64(3, 'UTC'), table_count UInt32, status String) ENGINE=MergeTree ORDER BY (release_id, published_at)")
@@ -441,6 +470,8 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--no-publish", action="store_true")
     parser.add_argument("--release-id")
+    parser.add_argument("--expected-active-release")
+    parser.add_argument("--expect-no-active-release", action="store_true")
     parser.add_argument("--tables")
     parser.add_argument("--batch-size", type=int, default=50000)
     args = parser.parse_args()

@@ -4,12 +4,22 @@ import unittest
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
-from gold_loader import build_columns, convert, ddl, json_value, publish_release, row_fingerprint, type_for
+from gold_loader import (
+    assert_expected_active_release,
+    build_columns,
+    convert,
+    ddl,
+    json_value,
+    publish_release,
+    row_fingerprint,
+    type_for,
+)
 
 
 class FakeClickHouse:
-    def __init__(self, tables):
+    def __init__(self, tables, pointer_rows=None):
         self.tables = set(tables)
+        self.pointer_rows = list(pointer_rows or [])
         self.commands = []
         self.inserts = []
 
@@ -17,6 +27,10 @@ class FakeClickHouse:
         class Result:
             def __init__(self, value):
                 self.first_row = (value,)
+        if "SELECT release_id" in sql:
+            result = Result(0)
+            result.result_rows = list(self.pointer_rows)
+            return result
         if "EXISTS TABLE" in sql:
             name = sql.split("`.`")[-1].split("`")[0]
             return Result(name in self.tables)
@@ -51,6 +65,24 @@ class LoaderContractTests(unittest.TestCase):
         publish_release(ch, "acceptance", ["a", "b"], "__release_r1", "r1")
         self.assertEqual(len([c for c in ch.commands if c.startswith("EXCHANGE TABLES")]), 1)
         self.assertIn("__active_release__r1", ch.tables)
+
+    def test_expected_active_release_rejects_stale_worker_without_pointer_change(self):
+        ch = FakeClickHouse({"__active_release"}, pointer_rows=[("r2",)])
+
+        with self.assertRaisesRegex(RuntimeError, "stale publication"):
+            assert_expected_active_release(ch, "acceptance", "r1")
+
+        self.assertEqual(ch.commands, [])
+
+    def test_first_publication_requires_pointer_absence(self):
+        ch = FakeClickHouse(set())
+
+        assert_expected_active_release(ch, "acceptance", None)
+
+        ch.tables.add("__active_release")
+        ch.pointer_rows = [("r1",)]
+        with self.assertRaisesRegex(RuntimeError, "stale publication"):
+            assert_expected_active_release(ch, "acceptance", None)
 
     def test_analytical_order_key_is_distinct_from_business_key(self):
         columns = build_columns([
