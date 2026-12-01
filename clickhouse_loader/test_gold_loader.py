@@ -7,8 +7,10 @@ from decimal import Decimal
 from gold_loader import (
     GOLD_TABLES,
     assert_expected_active_release,
+    assert_release_artifacts_available,
     build_columns,
     convert,
+    cleanup_candidate_artifacts,
     ddl,
     json_value,
     publish_release,
@@ -55,6 +57,9 @@ class FakeClickHouse:
             old = old.split("`.`")[-1].split("`")[0]
             new = new.split("`.`")[-1].split("`")[0]
             self.tables.remove(old); self.tables.add(new)
+        elif sql.startswith("DROP TABLE IF EXISTS"):
+            name = sql.split("`.`")[-1].split("`")[0]
+            self.tables.discard(name)
 
     def insert(self, table, rows, column_names, database):
         self.inserts.append((table, rows, column_names, database))
@@ -103,6 +108,67 @@ class LoaderContractTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "partial Gold table selections"):
             validate_table_selection(["fct_opportunities"], allow_publication=True)
+
+    def test_active_release_id_collision_fails_without_mutation(self):
+        ch = FakeClickHouse({"__active_release"}, pointer_rows=[("r1",)])
+
+        with self.assertRaisesRegex(RuntimeError, "already the active"):
+            assert_release_artifacts_available(
+                ch,
+                "acceptance",
+                ["fct_opportunities"],
+                "__release_r1",
+                "r1",
+            )
+
+        self.assertEqual(ch.commands, [])
+
+    def test_retained_release_id_collision_fails_without_mutation(self):
+        ch = FakeClickHouse({"__active_release__r1"})
+
+        with self.assertRaisesRegex(RuntimeError, "already retained"):
+            assert_release_artifacts_available(
+                ch,
+                "acceptance",
+                ["fct_opportunities"],
+                "__release_r1",
+                "r1",
+            )
+
+        self.assertEqual(ch.commands, [])
+
+    def test_duplicate_workflow_candidate_collision_fails_without_mutation(self):
+        ch = FakeClickHouse({"fct_opportunities__release_r1"})
+
+        with self.assertRaisesRegex(RuntimeError, "candidate table artifacts"):
+            assert_release_artifacts_available(
+                ch,
+                "acceptance",
+                ["fct_opportunities"],
+                "__release_r1",
+                "r1",
+            )
+
+        self.assertEqual(ch.commands, [])
+
+    def test_candidate_cleanup_cannot_remove_unowned_or_retained_artifacts(self):
+        ch = FakeClickHouse({
+            "candidate__release_r1",
+            "other__release_r1",
+            "__active_release",
+            "__active_release__previous",
+        })
+
+        cleanup_candidate_artifacts(
+            ch,
+            "acceptance",
+            {"candidate__release_r1"},
+        )
+
+        self.assertNotIn("candidate__release_r1", ch.tables)
+        self.assertIn("other__release_r1", ch.tables)
+        self.assertIn("__active_release", ch.tables)
+        self.assertIn("__active_release__previous", ch.tables)
 
     def test_rollback_uses_the_shared_publication_lock(self):
         ch = FakeClickHouse({"__active_release", "__active_release__r0"})

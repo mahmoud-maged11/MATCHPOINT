@@ -20,7 +20,10 @@ The follow-up correction also bounds owned subprocess execution, drains output
 continuously, cleans up on timeout/cancellation/lock loss, rejects partial Gold
 selections for publication, serializes rollback with publication, distinguishes
 runtime Git verification from handoff metadata, and checks the intended active
-release around backend acceptance.
+release around backend acceptance. The latest correction additionally rejects
+release-ID reuse before candidate mutation, isolates cleanup to artifacts
+created by the current loader execution, and terminates owned subprocess trees
+on Windows and Linux.
 
 ## Git and worktree
 
@@ -59,6 +62,13 @@ release around backend acceptance.
 - **VERIFIED:** Partial Gold table selections remain available for diagnostic
   or no-publish workflows, but a publication attempt must contain the complete
   Gold table set. The existing loader remains the release owner.
+- **VERIFIED:** Existing active, retained, or candidate artifacts for a release
+  ID cause a fail-closed collision before any candidate table is changed.
+  Failure cleanup tracks only candidate artifacts created by the current
+  execution; active and retained releases are never cleanup targets.
+- **VERIFIED:** The loader publication advisory lock is acquired before
+  candidate-table creation and remains held through validation and publication,
+  preventing concurrent workers from modifying one another's candidate names.
 - **VERIFIED:** Publication and retained-pointer rollback use the same
   PostgreSQL publication advisory lock without nested lock acquisition.
 - **VERIFIED:** Bronze readiness now requires unique requested run IDs,
@@ -219,8 +229,12 @@ request path.
   outcome is reconciled before any recovery decision; no unsafe automatic retry
   or rollback is performed.
 - **VERIFIED:** Subprocess timeout and cancellation cleanup is limited to the
-  process object created by the orchestration call; unrelated processes are not
-  targeted.
+  process tree rooted at the process created by the orchestration call;
+  Windows uses bounded `taskkill /T` cleanup and Linux uses a dedicated
+  process group. Unrelated processes are not targeted.
+- **VERIFIED:** `dbt/run_dbt.py` now uses bounded child execution and cleanup;
+  the downstream wrapper propagates the owned process-tree boundary to the
+  dbt child.
 - **VERIFIED:** The existing last-known-good active pointer is preserved on
   pre-publication failure and a newer pointer is never overwritten.
 - **UNVERIFIED/LIMITATION:** PostgreSQL advisory-lock ownership and ClickHouse
@@ -239,10 +253,11 @@ request path.
 - **VERIFIED in this session:** After adapter typing and handoff-identity
   regression coverage were added, the same focused suite passed 43 tests in
   0.12 seconds.
-- **VERIFIED in this session:** The follow-up focused suite passed 51 tests in
-  0.18 seconds, covering bounded output execution, owned-process cleanup,
+- **VERIFIED in this session:** The follow-up focused suite passed 59 tests in
+  0.21 seconds, covering bounded output execution, owned-process cleanup,
   runtime provenance matching, intended-release backend checks, complete Gold
-  publication selection, and shared-lock rollback.
+  publication selection, release collision/cleanup isolation, process-tree
+  cleanup, and shared-lock rollback.
 - **VERIFIED:** The lifecycle reconciliation regression asserts initial release
   capture, exactly one loader invocation, lock-loss detection, one
   post-failure reconciliation, no retry/rollback argument, and refusal to
@@ -259,6 +274,7 @@ request path.
 - **VERIFIED:** `tests/test_protected_warehouse.py`
 - **VERIFIED:** `clickhouse_loader/gold_loader.py`
 - **VERIFIED:** `clickhouse_loader/test_gold_loader.py`
+- **VERIFIED:** `tests/test_run_dbt.py`
 - **VERIFIED:** `.gitignore` (dedicated local test environment only)
 - **UNMODIFIED:** `AGENTS.md`, Data Contract, backend contracts, Docker
   services, databases, volumes, and unrelated worktree files.
@@ -283,6 +299,9 @@ request path.
   requires operational reconciliation, not a claim of elimination.
 - **RISK:** The historical 483 versus 461 test-count discrepancy remains a
   documentation/evidence reconciliation item, not a hardcoded threshold.
+- **RISK:** Process-tree cleanup is bounded and rooted at an explicitly owned
+  process boundary; live platform execution remains unverified in this unit
+  test environment.
 
 ## Next implementation step
 

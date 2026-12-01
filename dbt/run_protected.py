@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import signal
 import sys
 import threading
 import time
@@ -143,13 +144,43 @@ def _drain_stream(stream, captured):
 
 
 def _terminate_owned_process(process):
-    if process.poll() is None:
-        process.terminate()
+    if process.poll() is not None:
+        return
+    pid = getattr(process, "pid", None)
+    if isinstance(pid, int) and pid > 0 and os.name == "nt":
+        subprocess.run(
+            ["taskkill", "/PID", str(pid), "/T", "/F"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+            check=False,
+        )
+    elif isinstance(pid, int) and pid > 0:
         try:
-            process.wait(timeout=10)
-        except subprocess.TimeoutExpired:
+            os.killpg(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+    else:
+        process.terminate()
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        if isinstance(pid, int) and pid > 0 and os.name != "nt":
+            try:
+                os.killpg(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        elif isinstance(pid, int) and pid > 0 and os.name == "nt":
+            subprocess.run(
+                ["taskkill", "/PID", str(pid), "/T", "/F"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=10,
+                check=False,
+            )
+        else:
             process.kill()
-            process.wait(timeout=10)
+        process.wait(timeout=10)
 
 
 def run_stage(stage, connection):
@@ -189,10 +220,18 @@ def run_stage(stage, connection):
     process = subprocess.Popen(
         command,
         cwd=ROOT / "dbt",
-        env=os.environ.copy(),
+        env={
+            **os.environ,
+            "MATCHPOINT_PROCESS_TREE_ROOT": "1",
+        },
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
+        **(
+            {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
+            if os.name == "nt"
+            else {"start_new_session": True}
+        ),
     )
     stdout = []
     stderr = []

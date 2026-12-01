@@ -563,7 +563,18 @@ def test_uncertain_publication_never_overwrites_newer_active_release():
         )
 
 
-def test_lifecycle_reconciles_loader_lock_loss_without_retry(monkeypatch):
+@pytest.mark.parametrize(
+    "failure",
+    [
+        module.LockConnectionLostError,
+        module.CommandTimeoutError,
+        module.CommandCancelledError,
+    ],
+)
+def test_lifecycle_reconciles_uncertain_loader_failures_without_retry(
+    monkeypatch,
+    failure,
+):
     identity = make_identity()
     config = module.EnvironmentConfig(
         repo_root=ROOT,
@@ -630,7 +641,7 @@ def test_lifecycle_reconciles_loader_lock_loss_without_retry(monkeypatch):
         calls.append("loader")
         loader_calls.append(command)
         lock_losses.append(connection)
-        raise module.LockConnectionLostError("Lock connection is unavailable")
+        raise failure("Owned loader terminated")
 
     def release_checker(config):
         calls.append("release_check")

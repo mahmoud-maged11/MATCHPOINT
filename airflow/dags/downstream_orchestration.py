@@ -13,6 +13,7 @@ import importlib.util
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -439,14 +440,58 @@ def _start_output_drainers(process: Any) -> tuple[list[_BoundedOutputCollector],
     return collectors, threads
 
 
-def _stop_owned_process(process: Any) -> None:
-    if process.poll() is None:
-        process.terminate()
+def _owned_process_creation_kwargs() -> dict[str, Any]:
+    if os.name == "nt":
+        return {
+            "creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
+        }
+    return {"start_new_session": True}
+
+
+def _terminate_owned_process_tree(process: Any) -> None:
+    """Terminate only the process tree rooted at this owned subprocess."""
+
+    if process.poll() is not None:
+        return
+    pid = getattr(process, "pid", None)
+    if isinstance(pid, int) and pid > 0 and os.name == "nt":
+        subprocess.run(
+            ["taskkill", "/PID", str(pid), "/T", "/F"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=SUBPROCESS_TERMINATION_TIMEOUT_SECONDS,
+            check=False,
+        )
+    elif isinstance(pid, int) and pid > 0:
         try:
-            process.wait(timeout=SUBPROCESS_TERMINATION_TIMEOUT_SECONDS)
-        except subprocess.TimeoutExpired:
+            os.killpg(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+    else:
+        process.terminate()
+    try:
+        process.wait(timeout=SUBPROCESS_TERMINATION_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        if isinstance(pid, int) and pid > 0 and os.name != "nt":
+            try:
+                os.killpg(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        elif isinstance(pid, int) and pid > 0 and os.name == "nt":
+            subprocess.run(
+                ["taskkill", "/PID", str(pid), "/T", "/F"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=SUBPROCESS_TERMINATION_TIMEOUT_SECONDS,
+                check=False,
+            )
+        else:
             process.kill()
-            process.wait(timeout=SUBPROCESS_TERMINATION_TIMEOUT_SECONDS)
+        process.wait(timeout=SUBPROCESS_TERMINATION_TIMEOUT_SECONDS)
+
+
+def _stop_owned_process(process: Any) -> None:
+    _terminate_owned_process_tree(process)
 
 
 def _finish_output_drainers(
@@ -492,6 +537,11 @@ def _run_owned_process(
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
+        env={
+            **os.environ,
+            "MATCHPOINT_PROCESS_TREE_ROOT": "1",
+        },
+        **_owned_process_creation_kwargs(),
     )
     collectors, threads = _start_output_drainers(process)
     failure: BaseException | None = None
@@ -880,7 +930,12 @@ def execute_protected_lifecycle(
                 )
             protected.verify_session(connection)
             active_release = release_checker(config)
-        except (LockConnectionLostError, CommandExecutionError) as error:
+        except (
+            LockConnectionLostError,
+            CommandExecutionError,
+            CommandTimeoutError,
+            CommandCancelledError,
+        ) as error:
             active_release = reconcile_uncertain_publication(
                 config,
                 release_id,

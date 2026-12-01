@@ -294,6 +294,50 @@ def assert_expected_active_release(ch, database: str, expected: str | None) -> N
         )
 
 
+def _pointer_release_id(ch, database: str, pointer: str) -> str | None:
+    if not ch.query(f"EXISTS TABLE {q(database)}.{q(pointer)}").first_row[0]:
+        return None
+    result = ch.query(
+        f"SELECT release_id FROM {q(database)}.{q(pointer)} LIMIT 1"
+    )
+    rows = getattr(result, "result_rows", [])
+    return rows[0][0] if rows else None
+
+
+def assert_release_artifacts_available(
+    ch,
+    database: str,
+    tables: Iterable[str],
+    suffix: str,
+    release: str,
+) -> None:
+    """Reject any release-id reuse before candidate-table mutation."""
+
+    active_release = _pointer_release_id(ch, database, "__active_release")
+    if active_release == release:
+        raise RuntimeError("release ID is already the active release")
+    retained_pointer = f"__active_release__{release}"
+    if ch.query(
+        f"EXISTS TABLE {q(database)}.{q(retained_pointer)}"
+    ).first_row[0]:
+        raise RuntimeError("release ID is already retained by a prior publication")
+    for table in tables:
+        candidate = table + suffix
+        if ch.query(f"EXISTS TABLE {q(database)}.{q(candidate)}").first_row[0]:
+            raise RuntimeError("release ID already has candidate table artifacts")
+
+
+def cleanup_candidate_artifacts(
+    ch,
+    database: str,
+    owned_artifacts: Iterable[str],
+) -> None:
+    """Remove only artifacts created by this loader execution."""
+
+    for artifact in sorted(set(owned_artifacts)):
+        ch.command(f"DROP TABLE IF EXISTS {q(database)}.{q(artifact)}")
+
+
 def _publish_release_locked(
     ch,
     database: str,
@@ -450,13 +494,15 @@ def load(args: argparse.Namespace) -> int:
         selected_tables,
         allow_publication=not args.no_publish and not args.dry_run,
     )
+    if not re.fullmatch(r"[A-Za-z0-9_]+", release):
+        raise ValueError("release ID contains unsupported characters")
     pg, ch = _connect()
     publication_started = False
     publication_lock = False
+    owned_shadows: set[str] = set()
 
     def cleanup_failed_shadows() -> None:
-        for table in tables:
-            ch.command(f"DROP TABLE IF EXISTS {q(database)}.{q(table + suffix)}")
+        cleanup_candidate_artifacts(ch, database, owned_shadows)
 
     try:
         with pg.cursor() as cur:
@@ -476,12 +522,21 @@ def load(args: argparse.Namespace) -> int:
         if args.dry_run:
             for table, columns in plans.items(): print(ddl(database, table + suffix, columns) + ";")
             return 0
+        _acquire_publication_lock(pg)
+        publication_lock = True
+        assert_release_artifacts_available(
+            ch,
+            database,
+            tables,
+            suffix,
+            release,
+        )
         reports = []
         validation_failures = []
         collect_failures = env("COLLECT_VALIDATION_FAILURES", default="") == "1"
         for table, columns in plans.items():
             shadow = table + suffix
-            ch.command(f"DROP TABLE IF EXISTS {q(database)}.{q(shadow)}")
+            owned_shadows.add(shadow)
             ch.command(ddl(database, shadow, columns))
             names = [c.name for c in columns]
             with pg.cursor(name=f"gold_{table}") as cur:
@@ -502,8 +557,6 @@ def load(args: argparse.Namespace) -> int:
         if args.no_publish:
             log.info("Validated release %s; publication skipped", release)
             return 0
-        _acquire_publication_lock(pg)
-        publication_lock = True
         if args.expect_no_active_release and args.expected_active_release is not None:
             raise ValueError(
                 "--expect-no-active-release and --expected-active-release are mutually exclusive"
