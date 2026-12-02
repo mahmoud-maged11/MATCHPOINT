@@ -4,10 +4,10 @@
   "position": {
     "x": 672,
     "y": 288,
-    "z": 22000,
+    "z": 19000,
     "height": 216,
     "width": 600,
-    "tabOrder": 22000
+    "tabOrder": 19000
   },
   "visual": {
     "visualType": "clusteredBarChart",
@@ -497,20 +497,6 @@
             }
           ]
         }
-      },
-      {
-        "name": "82f0c88dac6bcf101778",
-        "field": {
-          "Measure": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "vw_fct_opportunities"
-              }
-            },
-            "Property": "Active Opportunities"
-          }
-        },
-        "type": "Advanced"
       }
     ]
   }

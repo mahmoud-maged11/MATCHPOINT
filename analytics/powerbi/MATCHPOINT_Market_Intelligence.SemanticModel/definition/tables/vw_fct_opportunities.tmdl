@@ -26,12 +26,12 @@ table vw_fct_opportunities
 		formatString: 0.00%;-0.00%;0.00%
 		lineageTag: b85b513c-ea07-4d86-853c-193ea017fc67
 
-	measure 'Median Disclosed Salary' = CALCULATE(MEDIAN('vw_fct_opportunities'[salary_midpoint]), 'vw_fct_opportunities'[has_disclosed_salary] = TRUE())
+	measure 'Median Disclosed Salary' = IF(HASONEVALUE('vw_fct_opportunities'[currency]) && HASONEVALUE('vw_fct_opportunities'[salary_period]), CALCULATE(MEDIAN('vw_fct_opportunities'[salary_midpoint]), 'vw_fct_opportunities'[has_disclosed_salary] = TRUE()), BLANK())
 		lineageTag: 2988c288-b679-43d6-98d8-80480b8fe4d1
 
 		annotation PBI_FormatHint = {"isGeneralNumber":true}
 
-	measure 'Active Release Banner' = "Release: " & SELECTEDVALUE('vw_active_release_info'[release_id], "pbi_acceptance_20261130")
+	measure 'Active Release Banner' = "Release: " & SELECTEDVALUE('vw_active_release_info'[release_id], "Unknown")
 		lineageTag: b4595659-a157-42a4-9ed3-45ab5913fa87
 
 	column opportunity_id
