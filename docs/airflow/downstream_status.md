@@ -88,6 +88,9 @@ documented PostgreSQL-to-ClickHouse cross-database atomicity limitation.
   the dedicated isolated worktree.
 - **VERIFIED:** The documentation-only collaboration baseline was pushed as
   `5c7717376d1e1b3b2250bfdcb4ebdb1f7fe9bed0`.
+- **VERIFIED:** The publication-evidence correction was pushed as
+  `eb80fa0158c562b642f11ff68ded910055da53a6`. The current `load()` correction
+  is local and intentionally unpushed pending review.
 - **VERIFIED:** No remote upstream Airflow implementation has been independently
   reviewed in this worktree. Abdelrahman's Phase 5 results remain reported,
   uncommitted/unverified until his implementation is pushed.
@@ -144,6 +147,12 @@ documented PostgreSQL-to-ClickHouse cross-database atomicity limitation.
 - **VERIFIED:** The protected lifecycle captures the expected active release
   before candidate creation and transformation. The rollback path rechecks
   lock ownership after retained-pointer resolution before exchange.
+- **VERIFIED:** The actual `load()` entry path retains the captured expected
+  active release through validation and publication; it no longer reassigns
+  that precondition from CLI arguments after validation. A pointer change during
+  validation blocks publication, while first publication with an absent pointer
+  remains valid. The load-path fixture also returns distinct read-only session
+  and ten-field `pg_locks` metadata, matching production ownership checks.
 - **VERIFIED:** Every supported loader publication and rollback entry point uses
   the shared publication lock and validates actual lock ownership and release
   metadata before pointer mutation. Ownership verification never reacquires
@@ -394,9 +403,13 @@ request path.
   and release identity, expected-release capture, and lock loss after retained
   pointer resolution. Each asserted no active-pointer exchange.
 - **VERIFIED in this session:** The complete ClickHouse Loader contract suite
-  passed 45 tests. The complete affected downstream regression suite passed
-  107 tests in 1.82 seconds, including the loader, protected dbt, process-tree,
+  passed 47 tests. The complete affected downstream regression suite passed
+  109 tests in 1.93 seconds, including the loader, protected dbt, process-tree,
   concurrency, and downstream orchestration tests.
+- **VERIFIED in this session:** The two new `load()` regressions passed first.
+  They cover omitted CLI expected-release capture with a pointer change during
+  validation, and valid first publication when the active pointer is absent.
+  The actual entry path also exposed and received the missing `re` import.
 - **VERIFIED in this session:** The four connection-reconciliation regressions
   passed first. They now assert one unlock attempt where applicable, rollback
   before exactly one close, close after unlock/rollback failures, preservation

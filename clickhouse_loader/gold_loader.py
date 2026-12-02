@@ -15,6 +15,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import sys
 import uuid
 from contextlib import contextmanager
@@ -1058,9 +1059,6 @@ def load(args: argparse.Namespace) -> int:
         if args.no_publish:
             log.info("Validated release %s; publication skipped", release)
             return 0
-        expected_active_release = (
-            None if args.expect_no_active_release else args.expected_active_release
-        )
         publication_started = True
         _verify_postgres_session(pg, require_publication_lock=True)
         _publish_release_locked(

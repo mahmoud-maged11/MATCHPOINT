@@ -3,6 +3,7 @@ import json
 import unittest
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import gold_loader
@@ -20,6 +21,7 @@ from gold_loader import (
     ddl,
     _create_candidate_table,
     json_value,
+    load,
     publish_release,
     rollback_release,
     row_fingerprint,
@@ -52,6 +54,8 @@ class FakeClickHouse:
                 if name.startswith("__active_release__")
             ]
             return result
+        if "FROM system.databases" in sql:
+            return Result(1)
         if "SELECT owner_token" in sql:
             name = sql.split("`.`")[-1].split("`")[0]
             result = Result(0)
@@ -521,6 +525,137 @@ class LoaderContractTests(unittest.TestCase):
             )
 
         self.assertFalse(any(command.startswith("EXCHANGE TABLES") for command in ch.commands))
+
+    def test_load_preserves_captured_expected_release_through_validation(self):
+        class LoadCursor(FakePostgres.Cursor):
+            def fetchone(self):
+                if self.owner.last_sql.lstrip().startswith("SELECT current_database()"):
+                    return ("acceptance", "loader", "on")
+                return super().fetchone()
+
+            def fetchmany(self, _batch_size):
+                return []
+
+        class LoadPostgres(FakePostgres):
+            def cursor(self, name=None):
+                return LoadCursor(self)
+
+        class PointerChangesDuringValidation(FakeClickHouse):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self.active_pointer_reads = 0
+
+            def query(self, sql, parameters=None):
+                if "SELECT release_id" in sql and "__active_release" in sql:
+                    self.active_pointer_reads += 1
+                    if self.active_pointer_reads >= 3:
+                        self.pointer_values["__active_release"] = [("r-newer",)]
+                return super().query(sql, parameters)
+
+        ch = PointerChangesDuringValidation(
+            {"__active_release"},
+            pointer_values={"__active_release": [("r0",)]},
+        )
+        pg = LoadPostgres()
+        args = SimpleNamespace(
+            release_id="r1",
+            tables=None,
+            expect_no_active_release=False,
+            expected_active_release=None,
+            no_publish=False,
+            dry_run=False,
+            batch_size=10,
+        )
+        captured_expected = []
+        original_publish = gold_loader._publish_release_locked
+
+        def capture_expected(*publish_args):
+            captured_expected.append(publish_args[6])
+            return original_publish(*publish_args)
+
+        def create_candidate(_pg, fake_ch, statement):
+            fake_ch.tables.add(statement.split("`.`")[-1].split("`")[0])
+
+        with (
+            patch.object(gold_loader, "_connect", return_value=(pg, ch)),
+            patch.object(gold_loader, "_schema", return_value="gold"),
+            patch.object(
+                gold_loader,
+                "_columns",
+                return_value=[("id", "integer", "int4", None, None)],
+            ),
+            patch.object(gold_loader, "_create_candidate_table", side_effect=create_candidate),
+            patch.object(
+                gold_loader,
+                "validate_release",
+                side_effect=lambda _pg, _ch, _db, _schema, table, *_rest: {
+                    "table": table,
+                    "rows": 0,
+                    "fingerprint": "test",
+                },
+            ),
+            patch.object(gold_loader, "_publish_release_locked", side_effect=capture_expected),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "stale publication"):
+                load(args)
+
+        self.assertEqual(captured_expected, ["r0"])
+        self.assertEqual(ch.pointer_values["__active_release"], [("r-newer",)])
+        self.assertFalse(any(command.startswith("EXCHANGE TABLES") for command in ch.commands))
+        self.assertEqual(pg.closed, 1)
+
+    def test_load_allows_first_publication_when_active_pointer_is_absent(self):
+        class LoadCursor(FakePostgres.Cursor):
+            def fetchone(self):
+                if self.owner.last_sql.lstrip().startswith("SELECT current_database()"):
+                    return ("acceptance", "loader", "on")
+                return super().fetchone()
+
+            def fetchmany(self, _batch_size):
+                return []
+
+        class LoadPostgres(FakePostgres):
+            def cursor(self, name=None):
+                return LoadCursor(self)
+
+        ch = FakeClickHouse(set())
+        pg = LoadPostgres()
+        args = SimpleNamespace(
+            release_id="r1",
+            tables=None,
+            expect_no_active_release=True,
+            expected_active_release=None,
+            no_publish=False,
+            dry_run=False,
+            batch_size=10,
+        )
+
+        def create_candidate(_pg, fake_ch, statement):
+            fake_ch.tables.add(statement.split("`.`")[-1].split("`")[0])
+
+        with (
+            patch.object(gold_loader, "_connect", return_value=(pg, ch)),
+            patch.object(gold_loader, "_schema", return_value="gold"),
+            patch.object(
+                gold_loader,
+                "_columns",
+                return_value=[("id", "integer", "int4", None, None)],
+            ),
+            patch.object(gold_loader, "_create_candidate_table", side_effect=create_candidate),
+            patch.object(
+                gold_loader,
+                "validate_release",
+                side_effect=lambda _pg, _ch, _db, _schema, table, *_rest: {
+                    "table": table,
+                    "rows": 0,
+                    "fingerprint": "test",
+                },
+            ),
+        ):
+            self.assertEqual(load(args), 0)
+
+        self.assertTrue(any(command.startswith("RENAME TABLE") for command in ch.commands))
+        self.assertEqual(pg.closed, 1)
 
     def test_partial_selection_is_allowed_only_for_diagnostic_workflows(self):
         self.assertEqual(
