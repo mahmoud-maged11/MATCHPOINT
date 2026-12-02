@@ -7,7 +7,7 @@ are intentionally excluded.
 
 ## Current phase
 
-**VERIFIED - Phase 5 loader integration and publication-safety correction (local checkpoint).**
+**VERIFIED - Phase 6 release-management and rollback-safety correction (local checkpoint).**
 
 The framework-neutral downstream lifecycle, Airflow adapter scaffold, protected
 dbt callback boundary, Bronze readiness gate, loader monitoring, expected active
@@ -80,6 +80,19 @@ again after retained-pointer resolution and immediately before pointer
 exchange. These checks reduce stale-worker risk but do not eliminate the
 documented PostgreSQL-to-ClickHouse cross-database atomicity limitation.
 
+Phase 6 adds fail-closed release-management checks without replacing the
+existing loader. Active and retained pointers must contain the exact release
+ID, the complete Gold table count (20), and published status. Rollback also
+requires every immutable Gold release table to exist, revalidates the active
+release and the newly acquired PostgreSQL lock after retained-pointer
+resolution, and only then exchanges the active pointer. Direct publication
+rejects an already-active or already-retained release ID before candidate
+mutation. Incomplete, malformed, unpublished, missing, or stale pointer
+metadata cannot authorize publication or cleanup. The residual
+PostgreSQL-to-ClickHouse atomicity limitation remains explicit: these
+preconditions and reconciliation reduce stale-worker risk but cannot make the
+final cross-database lock-loss/pointer-exchange window atomic.
+
 ## Git and worktree
 
 - **VERIFIED:** Accepted integration baseline is
@@ -91,6 +104,9 @@ documented PostgreSQL-to-ClickHouse cross-database atomicity limitation.
 - **VERIFIED:** The publication-evidence correction was pushed as
   `eb80fa0158c562b642f11ff68ded910055da53a6`. The current `load()` correction
   is local and intentionally unpushed pending review.
+- **VERIFIED:** The Phase 5 correction was pushed as
+  `7f2e7ca85cc52ae4853e57de30363bea6221ddbf`. The current Phase 6 release
+  management correction is local and intentionally unpushed pending review.
 - **VERIFIED:** No remote upstream Airflow implementation has been independently
   reviewed in this worktree. Abdelrahman's Phase 5 results remain reported,
   uncommitted/unverified until his implementation is pushed.
@@ -428,6 +444,19 @@ request path.
   capture, exactly one loader invocation, lock-loss detection, one
   post-failure reconciliation, no retry/rollback argument, and refusal to
   overwrite a distinct newer release.
+- **VERIFIED in this session:** The six initial Phase 6 pointer/rollback
+  regressions were corrected by aligning valid FakeClickHouse metadata and
+  complete 20-table rollback fixtures; negative incomplete, malformed,
+  unpublished, and missing-table cases remain fail-closed. The `load()` stale
+  pointer regression now uses an explicit validation lifecycle event instead
+  of a read-count trigger, and proves the captured `r0` precondition rejects a
+  pointer changed during validation without exchange or incomplete PostgreSQL
+  cleanup.
+- **VERIFIED in this session:** Twelve focused Phase 6 pointer and rollback
+  regressions passed, the complete ClickHouse Loader contract suite passed 53
+  tests, and the affected downstream regression suite passed 115 tests in
+  2.09 seconds. These are isolated mocked/unit and subprocess results; no
+  live database write, transformation, or publication was performed.
 - **UNVERIFIED:** No live transformation, publication, database write, Docker
   mutation, or Airflow runtime test was executed during this correction.
 
@@ -448,6 +477,10 @@ request path.
 - **VERIFIED:** `.gitignore` (dedicated local test environment only)
 - **UNMODIFIED:** `AGENTS.md`, Data Contract, backend contracts, Docker
   services, databases, volumes, and unrelated worktree files.
+
+For the current Phase 6 local checkpoint, the only changed implementation and
+test files are `clickhouse_loader/gold_loader.py`,
+`clickhouse_loader/test_gold_loader.py`, and this status record.
 
 ## Remaining tasks, risks, and blockers
 
@@ -482,9 +515,9 @@ request path.
 
 ## Next implementation step
 
-Prepare this local Phase 5 correction checkpoint for external review. The
-current local diff is limited to the loader, its regression fixtures, and this
-status record; it has not been pushed. Then
+Prepare this local Phase 6 release-management checkpoint for external review.
+The current local diff is limited to the loader, its regression fixtures, and
+this status record; it has not been pushed. Then
 review the pushed upstream DAGs, lock implementation, persisted handoff fields,
 and runtime configuration when available; agree the final handoff schema, add
 only the required adapter validation, and perform Airflow 3.3.2 DAG import and

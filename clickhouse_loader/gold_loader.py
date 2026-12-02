@@ -355,6 +355,8 @@ def assert_expected_active_release(ch, database: str, expected: str | None) -> N
     """Reject stale workers while the loader publication lock is held."""
     try:
         actual = _pointer_release_id(ch, database, "__active_release")
+        if actual is not None:
+            _assert_published_pointer(ch, database, "__active_release", actual)
     except Exception as error:
         raise RuntimeError(
             "active release pointer metadata is unreadable; refusing stale publication"
@@ -375,6 +377,42 @@ def _pointer_release_id(ch, database: str, pointer: str) -> str | None:
     if len(rows) != 1 or not isinstance(rows[0][0], str) or not rows[0][0]:
         raise RuntimeError("release pointer metadata is unreadable")
     return rows[0][0]
+
+
+def _assert_published_pointer(
+    ch,
+    database: str,
+    pointer: str,
+    expected_release: str,
+) -> None:
+    """Require a complete published pointer before using it for recovery."""
+
+    if not ch.query(f"EXISTS TABLE {q(database)}.{q(pointer)}").first_row[0]:
+        raise RuntimeError(f"release pointer is missing: {pointer}")
+    result = ch.query(
+        f"SELECT release_id, table_count, status FROM {q(database)}.{q(pointer)} LIMIT 2"
+    )
+    rows = getattr(result, "result_rows", [])
+    if (
+        len(rows) != 1
+        or len(rows[0]) < 3
+        or rows[0][0] != expected_release
+        or not isinstance(rows[0][0], str)
+        or not rows[0][0]
+        or rows[0][1] != len(GOLD_TABLES)
+        or rows[0][2] != "published"
+    ):
+        raise RuntimeError("release pointer is incomplete or not published")
+
+
+def _assert_release_tables_available(ch, database: str, release: str) -> None:
+    """Require every immutable Gold table before a rollback exchange."""
+
+    suffix = _candidate_suffix(release)
+    for table in GOLD_TABLES:
+        artifact = table + suffix
+        if not ch.query(f"EXISTS TABLE {q(database)}.{q(artifact)}").first_row[0]:
+            raise RuntimeError(f"rollback release table is missing: {artifact}")
 
 
 def _retained_pointer_names(ch, database: str) -> list[str]:
@@ -715,6 +753,11 @@ def _publish_release_locked(
     _assert_candidate_validation_locked(ch, database, release, owner_token, tables)
     if suffix != _candidate_suffix(release):
         raise RuntimeError("candidate suffix does not match the release ID")
+    active_release = _pointer_release_id(ch, database, "__active_release")
+    if active_release == release:
+        raise RuntimeError("release ID is already the active release")
+    if _retained_pointer_for_release(ch, database, release) is not None:
+        raise RuntimeError("release ID is already retained by a prior publication")
     assert_expected_active_release(ch, database, expected_active_release)
     if len(tables) != len(GOLD_TABLES) or set(tables) != set(GOLD_TABLES):
         raise RuntimeError(
@@ -799,11 +842,14 @@ def _rollback_release_locked(
     _verify_postgres_session(pg, require_publication_lock=True)
     assert_expected_active_release(ch, database, expected_active_release)
     current = "__active_release"
-    if not ch.query(f"EXISTS TABLE {q(database)}.{q(current)}").first_row[0]:
-        raise RuntimeError("active-release pointer is missing")
+    _assert_published_pointer(ch, database, current, expected_active_release)
     retained = _retained_pointer_for_release(ch, database, release)
     if retained is None:
         raise RuntimeError(f"retained release pointer is missing: {release}")
+    _assert_published_pointer(ch, database, retained, release)
+    _assert_release_tables_available(ch, database, release)
+    _verify_postgres_session(pg, require_publication_lock=True)
+    assert_expected_active_release(ch, database, expected_active_release)
     _verify_postgres_session(pg, require_publication_lock=True)
     ch.command(f"EXCHANGE TABLES {q(database)}.{q(current)} AND {q(database)}.{q(retained)}")
     _verify_postgres_session(pg, require_publication_lock=True)

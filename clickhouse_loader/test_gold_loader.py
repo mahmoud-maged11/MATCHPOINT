@@ -64,6 +64,18 @@ class FakeClickHouse:
             else:
                 result.result_rows = []
             return result
+        if "SELECT release_id, table_count, status" in sql:
+            name = sql.split("`.`")[-1].split("`")[0]
+            result = Result(0)
+            rows = self.pointer_values.get(
+                name,
+                self.pointer_rows if name == "__active_release" else [],
+            )
+            result.result_rows = [
+                row if len(row) >= 3 else (row[0], len(GOLD_TABLES), "published")
+                for row in rows
+            ]
+            return result
         if "SELECT release_id, owner_token, status, validated_tables" in sql:
             name = sql.split("`.`")[-1].split("`")[0]
             result = Result(0)
@@ -200,6 +212,10 @@ class FakePostgres:
 
 
 class LoaderContractTests(unittest.TestCase):
+    @staticmethod
+    def _release_artifacts(release):
+        return {f"{table}__release_{release}" for table in GOLD_TABLES}
+
     @staticmethod
     def _seed_manifest(
         ch,
@@ -540,19 +556,7 @@ class LoaderContractTests(unittest.TestCase):
             def cursor(self, name=None):
                 return LoadCursor(self)
 
-        class PointerChangesDuringValidation(FakeClickHouse):
-            def __init__(self, *args, **kwargs):
-                super().__init__(*args, **kwargs)
-                self.active_pointer_reads = 0
-
-            def query(self, sql, parameters=None):
-                if "SELECT release_id" in sql and "__active_release" in sql:
-                    self.active_pointer_reads += 1
-                    if self.active_pointer_reads >= 3:
-                        self.pointer_values["__active_release"] = [("r-newer",)]
-                return super().query(sql, parameters)
-
-        ch = PointerChangesDuringValidation(
+        ch = FakeClickHouse(
             {"__active_release"},
             pointer_values={"__active_release": [("r0",)]},
         )
@@ -567,6 +571,7 @@ class LoaderContractTests(unittest.TestCase):
             batch_size=10,
         )
         captured_expected = []
+        validation_events = []
         original_publish = gold_loader._publish_release_locked
 
         def capture_expected(*publish_args):
@@ -575,6 +580,12 @@ class LoaderContractTests(unittest.TestCase):
 
         def create_candidate(_pg, fake_ch, statement):
             fake_ch.tables.add(statement.split("`.`")[-1].split("`")[0])
+
+        def validate_during_lifecycle(_pg, _ch, _db, _schema, table, *_rest):
+            validation_events.append(table)
+            if len(validation_events) == 1:
+                ch.pointer_values["__active_release"] = [("r-newer",)]
+            return {"table": table, "rows": 0, "fingerprint": "test"}
 
         with (
             patch.object(gold_loader, "_connect", return_value=(pg, ch)),
@@ -588,11 +599,7 @@ class LoaderContractTests(unittest.TestCase):
             patch.object(
                 gold_loader,
                 "validate_release",
-                side_effect=lambda _pg, _ch, _db, _schema, table, *_rest: {
-                    "table": table,
-                    "rows": 0,
-                    "fingerprint": "test",
-                },
+                side_effect=validate_during_lifecycle,
             ),
             patch.object(gold_loader, "_publish_release_locked", side_effect=capture_expected),
         ):
@@ -600,6 +607,7 @@ class LoaderContractTests(unittest.TestCase):
                 load(args)
 
         self.assertEqual(captured_expected, ["r0"])
+        self.assertTrue(validation_events)
         self.assertEqual(ch.pointer_values["__active_release"], [("r-newer",)])
         self.assertFalse(any(command.startswith("EXCHANGE TABLES") for command in ch.commands))
         self.assertEqual(pg.closed, 1)
@@ -822,7 +830,7 @@ class LoaderContractTests(unittest.TestCase):
 
     def test_rollback_uses_the_shared_publication_lock(self):
         ch = FakeClickHouse(
-            {"__active_release", "__active_release__r0"},
+            {"__active_release", "__active_release__r0"} | self._release_artifacts("r0"),
             pointer_rows=[("r1",)],
             pointer_values={"__active_release__r0": [("r0",)]},
         )
@@ -984,7 +992,7 @@ class LoaderContractTests(unittest.TestCase):
     def test_rollback_uses_stored_release_id_for_retained_pointer(self):
         retained = "__active_release__previous_name"
         ch = FakeClickHouse(
-            {"__active_release", retained},
+            {"__active_release", retained} | self._release_artifacts("r1"),
             pointer_rows=[("r2",)],
             pointer_values={retained: [("r1",)]},
         )
@@ -1010,7 +1018,7 @@ class LoaderContractTests(unittest.TestCase):
 
         retained = "__active_release__previous_name"
         ch = FakeClickHouse(
-            {"__active_release", retained},
+            {"__active_release", retained} | self._release_artifacts("r1"),
             pointer_rows=[("r2",)],
             pointer_values={retained: [("r1",)]},
         )
@@ -1018,6 +1026,89 @@ class LoaderContractTests(unittest.TestCase):
 
         with self.assertRaises(PublicationSessionLostError):
             rollback_release(ch, "acceptance", "r1", pg=pg)
+
+        self.assertFalse(any(command.startswith("EXCHANGE TABLES") for command in ch.commands))
+
+    def test_rollback_rejects_missing_gold_artifact_without_exchange(self):
+        retained = "__active_release__previous_name"
+        artifacts = self._release_artifacts("r1")
+        artifacts.remove("fct_opportunities__release_r1")
+        ch = FakeClickHouse(
+            {"__active_release", retained} | artifacts,
+            pointer_rows=[("r2",)],
+            pointer_values={retained: [("r1",)]},
+        )
+        pg = FakePostgres()
+
+        with self.assertRaisesRegex(RuntimeError, "rollback release table is missing"):
+            rollback_release(ch, "acceptance", "r1", pg=pg, expected_active_release="r2")
+
+        self.assertFalse(any(command.startswith("EXCHANGE TABLES") for command in ch.commands))
+
+    def test_rollback_rejects_unpublished_retained_pointer_without_exchange(self):
+        retained = "__active_release__previous_name"
+        ch = FakeClickHouse(
+            {"__active_release", retained} | self._release_artifacts("r1"),
+            pointer_rows=[("r2",)],
+            pointer_values={retained: [("r1", len(GOLD_TABLES), "loading")]},
+        )
+        pg = FakePostgres()
+
+        with self.assertRaisesRegex(RuntimeError, "incomplete or not published"):
+            rollback_release(ch, "acceptance", "r1", pg=pg, expected_active_release="r2")
+
+        self.assertFalse(any(command.startswith("EXCHANGE TABLES") for command in ch.commands))
+
+    def test_rollback_rechecks_active_pointer_after_retained_resolution(self):
+        retained = "__active_release__previous_name"
+        ch = FakeClickHouse(
+            {"__active_release", retained} | self._release_artifacts("r1"),
+            pointer_rows=[("r2",)],
+            pointer_values={retained: [("r1",)]},
+        )
+        pg = FakePostgres()
+
+        def resolve_then_change(_ch, _database, _release):
+            ch.pointer_values["__active_release"] = [("r-newer",)]
+            return retained
+
+        with patch.object(
+            gold_loader,
+            "_retained_pointer_for_release",
+            side_effect=resolve_then_change,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "stale publication"):
+                rollback_release(
+                    ch,
+                    "acceptance",
+                    "r1",
+                    pg=pg,
+                    expected_active_release="r2",
+                )
+
+        self.assertFalse(any(command.startswith("EXCHANGE TABLES") for command in ch.commands))
+
+    def test_duplicate_direct_publication_rejects_active_release_without_exchange(self):
+        release = "r1"
+        ch = FakeClickHouse(
+            {"__active_release"} | self._release_artifacts(release),
+            pointer_values={"__active_release": [(release,)]},
+        )
+        self._seed_manifest(ch, release)
+        pg = FakePostgres()
+
+        with self.assertRaisesRegex(RuntimeError, "already the active"):
+            publish_release(
+                ch,
+                "acceptance",
+                list(GOLD_TABLES),
+                "__release_r1",
+                release,
+                pg=pg,
+                owner_token="owner-a",
+                validated_tables=list(GOLD_TABLES),
+                expected_active_release=release,
+            )
 
         self.assertFalse(any(command.startswith("EXCHANGE TABLES") for command in ch.commands))
 
@@ -1093,6 +1184,24 @@ class LoaderContractTests(unittest.TestCase):
         ch = FakeClickHouse({"__active_release"}, pointer_rows=[("r1",)])
 
         assert_expected_active_release(ch, "acceptance", "r1")
+
+    def test_incomplete_active_pointer_metadata_fails_closed(self):
+        ch = FakeClickHouse(
+            {"__active_release"},
+            pointer_values={"__active_release": [("r1", len(GOLD_TABLES) - 1, "published")]},
+        )
+
+        with self.assertRaisesRegex(RuntimeError, "refusing stale publication"):
+            assert_expected_active_release(ch, "acceptance", "r1")
+
+    def test_unpublished_active_pointer_fails_closed(self):
+        ch = FakeClickHouse(
+            {"__active_release"},
+            pointer_values={"__active_release": [("r1", len(GOLD_TABLES), "loading")]},
+        )
+
+        with self.assertRaisesRegex(RuntimeError, "refusing stale publication"):
+            assert_expected_active_release(ch, "acceptance", "r1")
 
     def test_expected_absent_release_rejects_empty_existing_pointer(self):
         ch = FakeClickHouse(
