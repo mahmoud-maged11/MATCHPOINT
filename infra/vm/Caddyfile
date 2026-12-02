@@ -1,0 +1,23 @@
+{
+    # Caddy obtains and renews the certificate for the approved DNS name.
+    # Keep access logging disabled by default so query-string data is not
+    # copied into an unreviewed log sink.
+    auto_https prefer_wildcard
+}
+
+{$MATCHPOINT_DOMAIN} {
+    encode gzip
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        -Server
+    }
+
+    reverse_proxy backend:8080 {
+        health_uri /health
+        health_interval 10s
+        health_timeout 5s
+    }
+}

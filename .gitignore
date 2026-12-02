@@ -256,6 +256,10 @@ clickhouse_data/
 *.bak
 *.dump
 
+# VM deployment runtime and local backup metadata
+/infra/vm/matchpoint.env
+/infra/vm/backups/
+
 # Scraping
 scrapers/output/
 scrapers/downloads/

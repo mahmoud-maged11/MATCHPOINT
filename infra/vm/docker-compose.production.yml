@@ -1,0 +1,107 @@
+name: matchpoint
+
+# Production VM composition for the existing MATCHPOINT topology.
+# Run only on the dedicated Ubuntu VM with --env-file pointing outside the
+# repository. Do not use this file to initialize or replace an existing data
+# volume without completing the backup/restore gates first.
+
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:?POSTGRES_IMAGE is required}
+    container_name: matchpoint_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      BACKEND_APPLICATION_DB: ${BACKEND_APPLICATION_DB:?BACKEND_APPLICATION_DB is required}
+      TZ: ${TZ:-Africa/Cairo}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - matchpoint_data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  clickhouse:
+    image: ${CLICKHOUSE_IMAGE:?CLICKHOUSE_IMAGE is required}
+    container_name: matchpoint_clickhouse
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB:?CLICKHOUSE_DB is required}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:?CLICKHOUSE_USER is required}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?CLICKHOUSE_PASSWORD is required}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+      TZ: ${TZ:-Africa/Cairo}
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+    networks:
+      - matchpoint_data
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client --query 'SELECT 1'"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  backend:
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile
+    container_name: matchpoint_backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__ApplicationDatabase: "Host=postgres;Port=5432;Database=${BACKEND_APPLICATION_DB:?BACKEND_APPLICATION_DB is required};Username=${BACKEND_APPLICATION_USER:?BACKEND_APPLICATION_USER is required};Password=${BACKEND_APPLICATION_PASSWORD:?BACKEND_APPLICATION_PASSWORD is required};Search Path=app;"
+      ConnectionStrings__WarehouseDatabase: "Host=postgres;Port=5432;Database=${POSTGRES_DB:?POSTGRES_DB is required};Username=${BACKEND_WAREHOUSE_USER:?BACKEND_WAREHOUSE_USER is required};Password=${BACKEND_WAREHOUSE_PASSWORD:?BACKEND_WAREHOUSE_PASSWORD is required};"
+      Jwt__SecretKey: ${JWT_SECRET_KEY:?JWT_SECRET_KEY is required}
+      Jwt__Issuer: ${JWT_ISSUER:-MatchPoint.Api}
+      Jwt__Audience: ${JWT_AUDIENCE:-MatchPoint.Client}
+      Jwt__AccessTokenExpirationMinutes: ${ACCESS_TOKEN_EXPIRE_MINUTES:-30}
+      Jwt__RefreshTokenExpirationDays: ${REFRESH_TOKEN_EXPIRE_DAYS:-7}
+      Cors__AllowedOrigins__0: ${CORS_ORIGIN_1:?CORS_ORIGIN_1 is required}
+      TZ: ${TZ:-Africa/Cairo}
+    expose:
+      - "8080"
+    networks:
+      - matchpoint_data
+      - matchpoint_edge
+
+  reverse-proxy:
+    image: ${REVERSE_PROXY_IMAGE:?REVERSE_PROXY_IMAGE is required}
+    container_name: matchpoint_reverse_proxy
+    restart: unless-stopped
+    depends_on:
+      - backend
+    environment:
+      MATCHPOINT_DOMAIN: ${MATCHPOINT_DOMAIN:?MATCHPOINT_DOMAIN is required}
+    ports:
+      - "${HTTP_BIND_ADDRESS:-0.0.0.0}:${HTTP_PORT:-80}:80"
+      - "${HTTPS_BIND_ADDRESS:-0.0.0.0}:${HTTPS_PORT:-443}:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - matchpoint_edge
+
+volumes:
+  postgres_data:
+  clickhouse_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  matchpoint_data:
+    driver: bridge
+    internal: true
+  matchpoint_edge:
+    driver: bridge
