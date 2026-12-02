@@ -58,14 +58,6 @@ table vw_fct_opportunities
 
 		annotation SummarizationSetBy = Automatic
 
-	column primary_source_url
-		dataType: string
-		lineageTag: 45cddb15-ce48-4538-9ab6-d38c1c0d7aac
-		summarizeBy: none
-		sourceColumn: primary_source_url
-
-		annotation SummarizationSetBy = Automatic
-
 	column organization_key
 		dataType: string
 		lineageTag: a424105b-e801-4ee0-8c4b-28f258f5d9e7
@@ -131,14 +123,6 @@ table vw_fct_opportunities
 		lineageTag: 6237a3de-507d-4d01-b994-125281a1f6ea
 		summarizeBy: none
 		sourceColumn: organization
-
-		annotation SummarizationSetBy = Automatic
-
-	column description
-		dataType: string
-		lineageTag: 9f7ca102-eed7-4f89-ad3f-193472dff91a
-		summarizeBy: none
-		sourceColumn: description
 
 		annotation SummarizationSetBy = Automatic
 
@@ -215,14 +199,6 @@ table vw_fct_opportunities
 
 		annotation SummarizationSetBy = Automatic
 
-	column experience_level_raw
-		dataType: string
-		lineageTag: b82cac77-d383-48ec-996d-a27dc20646ca
-		summarizeBy: none
-		sourceColumn: experience_level_raw
-
-		annotation SummarizationSetBy = Automatic
-
 	column experience_years_min
 		dataType: double
 		lineageTag: 9dbecbd2-ead4-4a9c-b766-e713f0e57668
@@ -248,14 +224,6 @@ table vw_fct_opportunities
 		lineageTag: a782e17d-52fa-408f-be4d-77e0147d5c55
 		summarizeBy: none
 		sourceColumn: education_level
-
-		annotation SummarizationSetBy = Automatic
-
-	column requirements
-		dataType: string
-		lineageTag: ee0b993d-8ca1-4dde-a179-6d281b030776
-		summarizeBy: none
-		sourceColumn: requirements
 
 		annotation SummarizationSetBy = Automatic
 
@@ -319,14 +287,6 @@ table vw_fct_opportunities
 
 		annotation SummarizationSetBy = Automatic
 
-	column published_at_raw
-		dataType: string
-		lineageTag: 33f0ef8e-d678-4774-97f1-8a215e770f77
-		summarizeBy: none
-		sourceColumn: published_at_raw
-
-		annotation SummarizationSetBy = Automatic
-
 	column published_at_precision
 		dataType: string
 		lineageTag: fb1a209c-a0a3-4d6a-ac8d-0a1673ad9880
@@ -346,14 +306,6 @@ table vw_fct_opportunities
 			isDefault
 			relationship: 086fa7e5-9a54-44f4-a4b5-5c65c9e9dd86
 			defaultHierarchy: LocalDateTable_7f874088-c57c-4724-9ce1-282779bfb855.'Date Hierarchy'
-
-		annotation SummarizationSetBy = Automatic
-
-	column deadline_raw
-		dataType: string
-		lineageTag: 2f81ae01-b40e-4a1a-bd09-b654211a24cf
-		summarizeBy: none
-		sourceColumn: deadline_raw
 
 		annotation SummarizationSetBy = Automatic
 
@@ -491,36 +443,12 @@ table vw_fct_opportunities
 
 		annotation SummarizationSetBy = Automatic
 
-	column all_source_urls
-		dataType: string
-		lineageTag: 60c17713-1cb8-4dd2-8225-319c4eb8be70
-		summarizeBy: none
-		sourceColumn: all_source_urls
-
-		annotation SummarizationSetBy = Automatic
-
-	column match_methods_present
-		dataType: string
-		lineageTag: c311ed45-1754-4ef4-bd90-6099984aaed2
-		summarizeBy: none
-		sourceColumn: match_methods_present
-
-		annotation SummarizationSetBy = Automatic
-
 	column has_source_attribute_conflicts
 		dataType: boolean
 		formatString: """TRUE"";""TRUE"";""FALSE"""
 		lineageTag: deba0368-fcf3-47e6-b285-e019e45a751b
 		summarizeBy: none
 		sourceColumn: has_source_attribute_conflicts
-
-		annotation SummarizationSetBy = Automatic
-
-	column conflicting_attributes
-		dataType: string
-		lineageTag: 480ecb3e-3954-42bf-a772-016030cf56e8
-		summarizeBy: none
-		sourceColumn: conflicting_attributes
 
 		annotation SummarizationSetBy = Automatic
 
@@ -604,9 +532,12 @@ table vw_fct_opportunities
 				let
 				    Source = Odbc.DataSource("dsn=MATCHPOINT_ClickHouse_Acceptance", [HierarchicalNavigation=true]),
 				    matchpoint_analytics_pbi_acceptance_Database = Source{[Name="matchpoint_analytics_pbi_acceptance",Kind="Database"]}[Data],
-				    vw_fct_opportunities_Table = matchpoint_analytics_pbi_acceptance_Database{[Name="vw_fct_opportunities",Kind="Table"]}[Data]
+				    vw_fct_opportunities_Table = matchpoint_analytics_pbi_acceptance_Database{[Name="vw_fct_opportunities",Kind="Table"]}[Data],
+				    #"Removed Columns" = Table.RemoveColumns(vw_fct_opportunities_Table,{"primary_source_url", "description", "published_at_raw", "requirements", "experience_level_raw", "deadline_raw", "match_methods_present", "all_source_urls", "conflicting_attributes"})
 				in
-				    vw_fct_opportunities_Table
+				    #"Removed Columns"
 
-	annotation PBI_ResultType = Table
+	annotation PBI_ResultType = Exception
+
+	annotation PBI_NavigationStepName = Navigation
 

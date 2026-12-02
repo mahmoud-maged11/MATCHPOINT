@@ -41,22 +41,6 @@ table vw_fct_opportunity_sources
 
 		annotation SummarizationSetBy = Automatic
 
-	column source_url
-		dataType: string
-		lineageTag: 662b0b67-42c3-4b88-80ff-ded807a1beb2
-		summarizeBy: none
-		sourceColumn: source_url
-
-		annotation SummarizationSetBy = Automatic
-
-	column external_application_url_raw
-		dataType: string
-		lineageTag: 06ccf110-a62d-4b31-abea-c048fae062b9
-		summarizeBy: none
-		sourceColumn: external_application_url_raw
-
-		annotation SummarizationSetBy = Automatic
-
 	column canonical_anchor_key
 		dataType: string
 		lineageTag: 5d3b3793-b91b-43c9-b5a6-f7e45d953d77
@@ -70,14 +54,6 @@ table vw_fct_opportunity_sources
 		lineageTag: db0101ec-2658-4b48-87bc-d171e5f68ba5
 		summarizeBy: none
 		sourceColumn: match_method
-
-		annotation SummarizationSetBy = Automatic
-
-	column match_evidence
-		dataType: string
-		lineageTag: 07271e29-9bc9-40bc-8d94-504a030f0894
-		summarizeBy: none
-		sourceColumn: match_evidence
 
 		annotation SummarizationSetBy = Automatic
 
@@ -108,35 +84,11 @@ table vw_fct_opportunity_sources
 
 		annotation SummarizationSetBy = Automatic
 
-	column source_title
-		dataType: string
-		lineageTag: 8067e57f-4465-4d00-b19e-6d9a90814a6b
-		summarizeBy: none
-		sourceColumn: source_title
-
-		annotation SummarizationSetBy = Automatic
-
-	column source_organization
-		dataType: string
-		lineageTag: d5b52d52-f48e-4a6a-83e1-c624358d6c8a
-		summarizeBy: none
-		sourceColumn: source_organization
-
-		annotation SummarizationSetBy = Automatic
-
 	column source_opportunity_type
 		dataType: string
 		lineageTag: ef046879-50fb-4d90-b56d-16a169a35588
 		summarizeBy: none
 		sourceColumn: source_opportunity_type
-
-		annotation SummarizationSetBy = Automatic
-
-	column source_location_display
-		dataType: string
-		lineageTag: 059a5baa-9d62-42c7-8a3b-2c00d24fb25f
-		summarizeBy: none
-		sourceColumn: source_location_display
 
 		annotation SummarizationSetBy = Automatic
 
@@ -184,14 +136,6 @@ table vw_fct_opportunity_sources
 
 		annotation SummarizationSetBy = Automatic
 
-	column content_hash
-		dataType: string
-		lineageTag: 86f86d88-4f8d-4db2-a061-16f571074208
-		summarizeBy: none
-		sourceColumn: content_hash
-
-		annotation SummarizationSetBy = Automatic
-
 	column content_version
 		dataType: int64
 		formatString: 0
@@ -215,9 +159,12 @@ table vw_fct_opportunity_sources
 				let
 				    Source = Odbc.DataSource("dsn=MATCHPOINT_ClickHouse_Acceptance", [HierarchicalNavigation=true]),
 				    matchpoint_analytics_pbi_acceptance_Database = Source{[Name="matchpoint_analytics_pbi_acceptance",Kind="Database"]}[Data],
-				    vw_fct_opportunity_sources_Table = matchpoint_analytics_pbi_acceptance_Database{[Name="vw_fct_opportunity_sources",Kind="Table"]}[Data]
+				    vw_fct_opportunity_sources_Table = matchpoint_analytics_pbi_acceptance_Database{[Name="vw_fct_opportunity_sources",Kind="Table"]}[Data],
+				    #"Removed Columns" = Table.RemoveColumns(vw_fct_opportunity_sources_Table,{"source_url", "match_evidence", "source_title", "source_location_display", "content_hash", "source_organization", "external_application_url_raw"})
 				in
-				    vw_fct_opportunity_sources_Table
+				    #"Removed Columns"
 
-	annotation PBI_ResultType = Table
+	annotation PBI_ResultType = Exception
+
+	annotation PBI_NavigationStepName = Navigation
 

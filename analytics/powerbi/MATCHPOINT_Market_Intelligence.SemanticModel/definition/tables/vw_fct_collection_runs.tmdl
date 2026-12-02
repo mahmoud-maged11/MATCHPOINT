@@ -223,23 +223,18 @@ table vw_fct_collection_runs
 
 		annotation SummarizationSetBy = Automatic
 
-	column error_message
-		dataType: string
-		lineageTag: c1319c05-e7b2-4f92-991a-48e21a472732
-		summarizeBy: none
-		sourceColumn: error_message
-
-		annotation SummarizationSetBy = Automatic
-
 	partition vw_fct_collection_runs = m
 		mode: import
 		source =
 				let
 				    Source = Odbc.DataSource("dsn=MATCHPOINT_ClickHouse_Acceptance", [HierarchicalNavigation=true]),
 				    matchpoint_analytics_pbi_acceptance_Database = Source{[Name="matchpoint_analytics_pbi_acceptance",Kind="Database"]}[Data],
-				    vw_fct_collection_runs_Table = matchpoint_analytics_pbi_acceptance_Database{[Name="vw_fct_collection_runs",Kind="Table"]}[Data]
+				    vw_fct_collection_runs_Table = matchpoint_analytics_pbi_acceptance_Database{[Name="vw_fct_collection_runs",Kind="Table"]}[Data],
+				    #"Removed Columns" = Table.RemoveColumns(vw_fct_collection_runs_Table,{"error_message"})
 				in
-				    vw_fct_collection_runs_Table
+				    #"Removed Columns"
 
-	annotation PBI_ResultType = Table
+	annotation PBI_ResultType = Exception
+
+	annotation PBI_NavigationStepName = Navigation
 
