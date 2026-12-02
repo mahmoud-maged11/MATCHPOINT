@@ -7,7 +7,11 @@ are intentionally excluded.
 
 ## Current phase
 
-**VERIFIED - Phase 6 release-management and rollback-safety correction (local checkpoint).**
+**VERIFIED - Phase 7 backend release-aware acceptance correction (local checkpoint).**
+
+Phase 6 was accepted remotely at `7d6681a236467e7ce6c763f4bf9cd594a247c146`.
+Phase 7 backend release-evidence changes are local and intentionally unpushed
+pending review.
 
 The framework-neutral downstream lifecycle, Airflow adapter scaffold, protected
 dbt callback boundary, Bronze readiness gate, loader monitoring, expected active
@@ -105,8 +109,11 @@ final cross-database lock-loss/pointer-exchange window atomic.
   `eb80fa0158c562b642f11ff68ded910055da53a6`. The current `load()` correction
   is local and intentionally unpushed pending review.
 - **VERIFIED:** The Phase 5 correction was pushed as
-  `7f2e7ca85cc52ae4853e57de30363bea6221ddbf`. The current Phase 6 release
-  management correction is local and intentionally unpushed pending review.
+  `7f2e7ca85cc52ae4853e57de30363bea6221ddbf`.
+- **VERIFIED:** Phase 6 was pushed and accepted as
+  `7d6681a236467e7ce6c763f4bf9cd594a247c146`.
+- **VERIFIED:** The current Phase 7 backend release-evidence correction is
+  local and intentionally unpushed pending review.
 - **VERIFIED:** No remote upstream Airflow implementation has been independently
   reviewed in this worktree. Abdelrahman's Phase 5 results remain reported,
   uncommitted/unverified until his implementation is pushed.
@@ -189,13 +196,20 @@ final cross-database lock-loss/pointer-exchange window atomic.
   checkout independently verifies and matches it.
 - **VERIFIED:** Backend acceptance can require the expected active release and
   checks the pointer immediately before and after each endpoint request. These
-  pointer checks are supplementary safety evidence, not proof of the release
-  actually consumed by the backend request.
-- **UNVERIFIED/BLOCKED:** The current public API exposes no release id or
-  request correlation evidence proving which pinned release a completed HTTP
-  request consumed. The intended-release verifier therefore requires an
-  explicit release-aware evidence callback and the Airflow adapter remains
-  pending live integration acceptance until such evidence is supplied.
+  pointer checks remain supplementary evidence.
+- **VERIFIED:** The ClickHouse client validates one publishable active pointer
+  per request, pins its exact release ID in a scoped request context, and uses
+  that release for the analytical query tables. API middleware emits the
+  release evidence header at the actual successful-response `OnStarting`
+  boundary. The downstream verifier consumes that request-level evidence and
+  rejects missing, duplicate, malformed, ambiguous, or mismatched values.
+- **VERIFIED:** The real ASP.NET Core TestServer regression covers successful
+  header emission, unchanged status/body, missing and inconsistent evidence,
+  and independent concurrent request evidence. The public response body and
+  API contracts are unchanged.
+- **UNVERIFIED:** Live ASP.NET-to-ClickHouse request evidence across all eleven
+  analytical endpoints remains pending isolated backend acceptance. Pointer
+  checks alone are not treated as proof of release consumption.
 - **UNVERIFIED:** Power BI live connectivity and refresh.
 - **UNVERIFIED:** Airflow 3.3.2 runtime import, operator execution, scheduler,
   LocalExecutor, and Linux execution in the upstream environment.
@@ -457,6 +471,17 @@ request path.
   tests, and the affected downstream regression suite passed 115 tests in
   2.09 seconds. These are isolated mocked/unit and subprocess results; no
   live database write, transformation, or publication was performed.
+- **VERIFIED in this session:** The focused Python downstream orchestration
+  verifier passed 33 tests, including all eleven analytical routes and
+  missing, duplicate, malformed, ambiguous, and mismatched response evidence.
+- **VERIFIED in this session:** The API release-evidence TestServer regression
+  passed 3 tests. It exercised the real ASP.NET Core response-start lifecycle,
+  successful pinned-release emission, missing/inconsistent fail-closed
+  behavior, concurrent request isolation, and unchanged response body/status.
+- **VERIFIED in this session:** In the disposable .NET 10 SDK environment,
+  all required project assets were present, the API build passed with zero
+  warnings and zero errors, and the complete backend unit suite passed 52/52.
+  No live database or publication was accessed.
 - **UNVERIFIED:** No live transformation, publication, database write, Docker
   mutation, or Airflow runtime test was executed during this correction.
 
@@ -475,12 +500,20 @@ request path.
 - **VERIFIED:** `tests/test_process_tree_real.py`
 - **VERIFIED:** `docs/airflow/downstream_status.md`
 - **VERIFIED:** `.gitignore` (dedicated local test environment only)
-- **UNMODIFIED:** `AGENTS.md`, Data Contract, backend contracts, Docker
+- **VERIFIED:** `backend/src/MatchPoint.Api/Middleware/ClickHouseReleaseEvidenceMiddleware.cs`
+- **VERIFIED:** `backend/src/MatchPoint.Infrastructure/Persistence/ClickHouse/ClickHouseReleaseRequestContext.cs`
+- **VERIFIED:** `backend/src/MatchPoint.Api/Program.cs`
+- **VERIFIED:** `backend/src/MatchPoint.Infrastructure/DependencyInjection.cs`
+- **VERIFIED:** `backend/src/MatchPoint.Infrastructure/Persistence/ClickHouse/ClickHouseAnalyticsClient.cs`
+- **VERIFIED:** `backend/tests/MatchPoint.UnitTests/ClickHouseAnalyticsClientTests.cs`
+- **VERIFIED:** `backend/tests/MatchPoint.UnitTests/MatchPoint.UnitTests.csproj`
+- **VERIFIED:** `backend/tests/MatchPoint.IntegrationTests/ClickHouseReleaseEvidenceMiddlewareTests.cs`
+- **UNMODIFIED:** `AGENTS.md`, Data Contract, backend public contracts, Docker
   services, databases, volumes, and unrelated worktree files.
 
-For the current Phase 6 local checkpoint, the only changed implementation and
-test files are `clickhouse_loader/gold_loader.py`,
-`clickhouse_loader/test_gold_loader.py`, and this status record.
+For the current Phase 7 local checkpoint, the changed files are limited to the
+downstream verifier, its focused tests, the backend release-evidence plumbing,
+its unit/integration tests, and this status record.
 
 ## Remaining tasks, risks, and blockers
 
@@ -497,8 +530,8 @@ test files are `clickhouse_loader/gold_loader.py`,
   termination, stubborn descendant cleanup, and the combined fresh-directory
   run all passed. Diagnostics showed matching outer/descendant process-group
   and session IDs; post-cleanup zombies were classified as non-live.
-- **UNVERIFIED:** Shared real-data end-to-end execution and backend verification
-  against the resulting release.
+- **UNVERIFIED:** Shared real-data end-to-end execution and live backend
+  verification against the resulting release.
 - **UNVERIFIED:** Runtime provenance verification in the deployed Airflow
   image; the checkout must contain the declared commit or deployment must
   provide an independently verified equivalent.
@@ -515,13 +548,12 @@ test files are `clickhouse_loader/gold_loader.py`,
 
 ## Next implementation step
 
-Prepare this local Phase 6 release-management checkpoint for external review.
-The current local diff is limited to the loader, its regression fixtures, and
-this status record; it has not been pushed. Then
-review the pushed upstream DAGs, lock implementation, persisted handoff fields,
-and runtime configuration when available; agree the final handoff schema, add
-only the required adapter validation, and perform Airflow 3.3.2 DAG import and
-isolated real-data acceptance with coordinated ownership.
+Prepare this local Phase 7 backend release-evidence checkpoint for external
+review. The current local diff has not been pushed. Then review the pushed
+upstream DAGs, lock implementation, persisted handoff fields, and runtime
+configuration when available; agree the final handoff schema, add only the
+required adapter validation, and perform Airflow 3.3.2 DAG import plus
+isolated real-data backend acceptance with coordinated ownership.
 
 ## Questions requiring architectural review
 

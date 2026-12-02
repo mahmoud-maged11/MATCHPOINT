@@ -56,6 +56,7 @@ public static class DependencyInjection
         var clickHouseEnabled = configuration.GetValue("ClickHouse:Enabled", false)
             || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CLICKHOUSE_HOST"));
         services.AddHttpClient("clickhouse");
+        services.AddScoped<ClickHouseReleaseRequestContext>();
         services.AddScoped<ClickHouseAnalyticsClient>();
         if (clickHouseEnabled)
         {

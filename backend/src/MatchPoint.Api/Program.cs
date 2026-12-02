@@ -14,6 +14,7 @@ builder.Services.AddApiServices(builder.Configuration);
 var app = builder.Build();
 
 app.UseMiddleware<ExceptionHandlingMiddleware>();
+app.UseMiddleware<ClickHouseReleaseEvidenceMiddleware>();
 
 if (app.Environment.IsDevelopment())
 {

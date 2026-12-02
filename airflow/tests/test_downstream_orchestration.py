@@ -402,9 +402,38 @@ def test_backend_acceptance_checks_the_intended_active_release(monkeypatch):
     ) == ("/api/v1/insights/overview",)
 
 
+def test_backend_default_acceptance_covers_all_eleven_routes_with_response_evidence(monkeypatch):
+    class Response:
+        status = 200
+        headers = {module.BACKEND_RELEASE_EVIDENCE_HEADER: "release_expected"}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return json.dumps({"success": True, "data": {"value": 1}}).encode()
+
+    monkeypatch.setattr(module.urllib.request, "urlopen", lambda request, timeout: Response())
+    states = iter(
+        {"release_id": "release_expected"}
+        for _ in range(len(module.DEFAULT_BACKEND_ROUTES) * 2)
+    )
+
+    assert module.verify_backend_analytical_consumption(
+        "http://backend.local",
+        expected_release_id="release_expected",
+        release_checker=lambda: next(states),
+    ) == module.DEFAULT_BACKEND_ROUTES
+    assert len(module.DEFAULT_BACKEND_ROUTES) == 11
+
+
 def test_backend_acceptance_rejects_a_newer_release_during_consumption(monkeypatch):
     class Response:
         status = 200
+        headers = {module.BACKEND_RELEASE_EVIDENCE_HEADER: "release_expected"}
 
         def __enter__(self):
             return self
@@ -427,18 +456,79 @@ def test_backend_acceptance_rejects_a_newer_release_during_consumption(monkeypat
             routes=("/api/v1/insights/overview",),
             expected_release_id="release_expected",
             release_checker=lambda: next(states),
-            backend_release_evidence=lambda route: "release_expected",
         )
 
 
-def test_backend_release_acceptance_is_pending_without_release_aware_evidence():
-    with pytest.raises(module.ConfigurationError, match="live integration acceptance"):
+class HeaderValues:
+    def __init__(self, values):
+        self._values = values
+
+    def get_all(self, name):
+        del name
+        return list(self._values)
+
+
+@pytest.mark.parametrize(
+    ("case", "headers"),
+    [
+        ("missing", HeaderValues([])),
+        ("duplicate", HeaderValues(["release_expected", "release_expected"])),
+        ("malformed", HeaderValues(["release!expected"])),
+        ("mismatched", HeaderValues(["release_other"])),
+        ("ambiguous", HeaderValues(["release_expected,release_other"])),
+    ],
+)
+def test_backend_release_acceptance_rejects_invalid_response_evidence(
+    monkeypatch, case, headers
+):
+    class Response:
+        status = 200
+
+        def __init__(self):
+            self.headers = headers
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return json.dumps({"success": True, "data": {"value": 1}}).encode()
+
+    monkeypatch.setattr(module.urllib.request, "urlopen", lambda request, timeout: Response())
+    with pytest.raises(module.OrchestrationError, match="release"):
         module.verify_backend_analytical_consumption(
             "http://backend.local",
             routes=("/api/v1/insights/overview",),
             expected_release_id="release_expected",
             release_checker=lambda: {"release_id": "release_expected"},
         )
+
+
+def test_each_default_analytical_route_requires_release_evidence(monkeypatch):
+    class Response:
+        status = 200
+        headers = HeaderValues([])
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return json.dumps({"success": True, "data": {"value": 1}}).encode()
+
+    monkeypatch.setattr(module.urllib.request, "urlopen", lambda request, timeout: Response())
+    for route in module.DEFAULT_BACKEND_ROUTES:
+        with pytest.raises(module.OrchestrationError, match="release"):
+            module.verify_backend_analytical_consumption(
+                "http://backend.local",
+                routes=(route,),
+                expected_release_id="release_expected",
+                release_checker=lambda: {"release_id": "release_expected"},
+            )
 
 
 def test_backend_url_rejects_embedded_credentials():

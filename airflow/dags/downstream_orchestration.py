@@ -60,9 +60,19 @@ REQUIRED_SOURCE_NAMES = frozenset({
     "un_volunteers",
 })
 REQUIRED_RELEASE_TABLE_COUNT = 20
+BACKEND_RELEASE_EVIDENCE_HEADER = "X-MatchPoint-ClickHouse-Release"
 DEFAULT_BACKEND_ROUTES = (
     "/api/v1/insights/overview",
+    "/api/v1/insights/skills?limit=5",
+    "/api/v1/insights/organizations?limit=5",
+    "/api/v1/insights/categories?limit=5",
+    "/api/v1/insights/locations?limit=5",
+    "/api/v1/insights/trends?days=30",
+    "/api/v1/insights/work-modes",
+    "/api/v1/insights/sources",
     "/api/v1/data-pulse",
+    "/api/v1/data-pulse/sources",
+    "/api/v1/data-pulse/freshness?recent_runs=5",
 )
 
 
@@ -824,6 +834,33 @@ def reconcile_uncertain_publication(
     ) from cause
 
 
+def _response_release_evidence(response: Any) -> str:
+    """Read one server-derived release identifier from an analytical response."""
+
+    headers = getattr(response, "headers", None)
+    if headers is None:
+        raise OrchestrationError(
+            "Backend response did not provide release-aware evidence"
+        )
+
+    get_all = getattr(headers, "get_all", None)
+    if callable(get_all):
+        values = get_all(BACKEND_RELEASE_EVIDENCE_HEADER) or []
+    else:
+        value = headers.get(BACKEND_RELEASE_EVIDENCE_HEADER)
+        values = [] if value is None else [value]
+
+    normalized = [value.strip() for value in values if isinstance(value, str)]
+    if (
+        len(normalized) != 1
+        or not re.fullmatch(r"[A-Za-z0-9_]+", normalized[0])
+    ):
+        raise OrchestrationError(
+            "Backend response release evidence is missing or ambiguous"
+        )
+    return normalized[0]
+
+
 def execute_protected_lifecycle(
     config: EnvironmentConfig,
     identity: RunIdentity,
@@ -954,10 +991,6 @@ def verify_backend_analytical_consumption(
         raise ConfigurationError(
             "A release checker is required when verifying intended release consumption"
         )
-    if expected_release_id is not None and backend_release_evidence is None:
-        raise ConfigurationError(
-            "Backend release-aware evidence is unavailable; live integration acceptance is pending"
-        )
     parsed = urllib.parse.urlparse(base_url)
     if parsed.scheme not in {"http", "https"} or parsed.username or parsed.password:
         raise ConfigurationError("Backend base URL is invalid")
@@ -991,9 +1024,15 @@ def verify_backend_analytical_consumption(
             raise OrchestrationError("Backend analytical endpoint failed") from error
         if payload.get("success") is not True or "data" not in payload:
             raise OrchestrationError("Backend analytical response contract failed")
-        if backend_release_evidence is not None:
+        if expected_release_id is not None:
             try:
-                observed_release_id = backend_release_evidence(route)
+                observed_release_id = (
+                    backend_release_evidence(route)
+                    if backend_release_evidence is not None
+                    else _response_release_evidence(response)
+                )
+            except OrchestrationError:
+                raise
             except Exception as error:
                 raise OrchestrationError(
                     "Backend release-aware evidence could not be collected"

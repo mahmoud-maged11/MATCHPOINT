@@ -12,19 +12,34 @@ public sealed record ClickHouseRelease(string ReleaseId, DateTimeOffset Publishe
 
 public sealed class ClickHouseAnalyticsClient(
     IHttpClientFactory httpClientFactory,
-    IConfiguration configuration)
+    IConfiguration configuration,
+    ClickHouseReleaseRequestContext releaseContext)
 {
+    public const string ReleaseEvidenceHeader = "X-MatchPoint-ClickHouse-Release";
+    public const int RequiredReleaseTableCount = 20;
     private static readonly Regex SafeRelease = new("^[A-Za-z0-9_]+$", RegexOptions.Compiled);
 
     public async Task<ClickHouseRelease?> GetActiveReleaseAsync(CancellationToken cancellationToken)
     {
-        var rows = await QueryJsonAsync("SELECT release_id, published_at, table_count FROM __active_release FORMAT JSONEachRow", cancellationToken);
+        var rows = await QueryJsonAsync("SELECT release_id, published_at, table_count, status FROM __active_release LIMIT 2 FORMAT JSONEachRow", cancellationToken);
         if (rows.Count == 0) return null;
+        if (rows.Count != 1) throw new InvalidOperationException("ClickHouse active release pointer is ambiguous.");
         var row = rows[0];
-        return new ClickHouseRelease(
-            row.GetProperty("release_id").GetString()!,
+        var releaseId = row.GetProperty("release_id").GetString();
+        var release = new ClickHouseRelease(
+            releaseId ?? string.Empty,
             ParseTimestamp(row.GetProperty("published_at")),
             row.GetProperty("table_count").GetInt32());
+        if (string.IsNullOrWhiteSpace(releaseId)
+            || !SafeRelease.IsMatch(releaseId)
+            || release.TableCount != RequiredReleaseTableCount
+            || !string.Equals(row.GetProperty("status").GetString(), "published", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("ClickHouse active release pointer is not publishable.");
+        }
+
+        releaseContext.Pin(release.ReleaseId);
+        return release;
     }
 
     private static DateTimeOffset ParseTimestamp(JsonElement value)
