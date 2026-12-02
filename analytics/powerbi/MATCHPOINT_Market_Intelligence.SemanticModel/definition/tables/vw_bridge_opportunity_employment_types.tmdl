@@ -1,0 +1,39 @@
+table vw_bridge_opportunity_employment_types
+	lineageTag: 9134e47f-5ace-416c-aca8-21f604d4e678
+
+	column opportunity_employment_type_id
+		dataType: string
+		lineageTag: 81e40416-108d-4915-bb83-c81ef2314e07
+		summarizeBy: none
+		sourceColumn: opportunity_employment_type_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column opportunity_id
+		dataType: string
+		lineageTag: 18512b36-d8e6-4564-b754-fc347ed612fe
+		summarizeBy: none
+		sourceColumn: opportunity_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column employment_type
+		dataType: string
+		lineageTag: f03911e7-73d1-48f2-b915-c961a1fa45c5
+		summarizeBy: none
+		sourceColumn: employment_type
+
+		annotation SummarizationSetBy = Automatic
+
+	partition vw_bridge_opportunity_employment_types = m
+		mode: import
+		source =
+				let
+				    Source = Odbc.DataSource("dsn=MATCHPOINT_ClickHouse_Acceptance", [HierarchicalNavigation=true]),
+				    matchpoint_analytics_pbi_acceptance_Database = Source{[Name="matchpoint_analytics_pbi_acceptance",Kind="Database"]}[Data],
+				    vw_bridge_opportunity_employment_types_Table = matchpoint_analytics_pbi_acceptance_Database{[Name="vw_bridge_opportunity_employment_types",Kind="Table"]}[Data]
+				in
+				    vw_bridge_opportunity_employment_types_Table
+
+	annotation PBI_ResultType = Table
+

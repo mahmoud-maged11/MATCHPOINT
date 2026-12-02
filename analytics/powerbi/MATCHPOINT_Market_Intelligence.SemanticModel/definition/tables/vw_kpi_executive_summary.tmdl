@@ -1,0 +1,128 @@
+table vw_kpi_executive_summary
+	lineageTag: ba1ef1dc-be14-4249-bba6-b73cd7da18f7
+
+	column total_canonical_opportunities
+		dataType: double
+		lineageTag: 6a4a3c2e-ecd9-42c5-a6e7-211ae1866def
+		summarizeBy: sum
+		sourceColumn: total_canonical_opportunities
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column active_opportunities
+		dataType: double
+		lineageTag: 9deb19fb-493d-408f-919a-b27eced041c7
+		summarizeBy: sum
+		sourceColumn: active_opportunities
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column expired_opportunities
+		dataType: double
+		lineageTag: 388dbb68-4013-4fe3-a34d-464d3dc087cb
+		summarizeBy: sum
+		sourceColumn: expired_opportunities
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column closed_opportunities
+		dataType: double
+		lineageTag: d12d7b16-c1d5-4075-8e98-ace2335c666d
+		summarizeBy: sum
+		sourceColumn: closed_opportunities
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column unknown_status_opportunities
+		dataType: double
+		lineageTag: a0b947f1-032e-4cd4-bb94-eb6c84bd120b
+		summarizeBy: sum
+		sourceColumn: unknown_status_opportunities
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column multi_source_opportunities
+		dataType: double
+		lineageTag: d43208b2-ea42-46d5-ab39-ca54aa65977a
+		summarizeBy: sum
+		sourceColumn: multi_source_opportunities
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column deduplication_overlap_rate
+		dataType: double
+		lineageTag: bc177a2f-d423-4b1a-afd3-540c1a5b2161
+		summarizeBy: sum
+		sourceColumn: deduplication_overlap_rate
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column disclosed_salary_opportunities
+		dataType: double
+		lineageTag: 4c2aad03-c1b7-4aa8-999e-5ffd7af7ea2c
+		summarizeBy: sum
+		sourceColumn: disclosed_salary_opportunities
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column salary_disclosure_rate
+		dataType: double
+		lineageTag: 8bf6e057-6e67-4272-8f46-ef2863b48cf2
+		summarizeBy: sum
+		sourceColumn: salary_disclosure_rate
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column total_accepted_source_listings
+		dataType: int64
+		formatString: 0
+		lineageTag: 0a7f663f-c7d4-4ec5-8146-979e02575a18
+		summarizeBy: sum
+		sourceColumn: total_accepted_source_listings
+
+		annotation SummarizationSetBy = Automatic
+
+	column latest_collection_timestamp_utc
+		dataType: dateTime
+		formatString: General Date
+		lineageTag: efb4169c-b906-4f37-9946-b9f988aafc38
+		summarizeBy: none
+		sourceColumn: latest_collection_timestamp_utc
+
+		variation Variation
+			isDefault
+			relationship: a5603ee0-26b4-4d87-aac8-3446485109ed
+			defaultHierarchy: LocalDateTable_4862c0cd-94b9-4196-9874-684a933b8f22.'Date Hierarchy'
+
+		annotation SummarizationSetBy = Automatic
+
+	partition vw_kpi_executive_summary = m
+		mode: import
+		source =
+				let
+				    Source = Odbc.DataSource("dsn=MATCHPOINT_ClickHouse_Acceptance", [HierarchicalNavigation=true]),
+				    matchpoint_analytics_pbi_acceptance_Database = Source{[Name="matchpoint_analytics_pbi_acceptance",Kind="Database"]}[Data],
+				    vw_kpi_executive_summary_Table = matchpoint_analytics_pbi_acceptance_Database{[Name="vw_kpi_executive_summary",Kind="Table"]}[Data]
+				in
+				    vw_kpi_executive_summary_Table
+
+	annotation PBI_ResultType = Table
+

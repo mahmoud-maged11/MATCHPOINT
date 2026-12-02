@@ -1,0 +1,56 @@
+table vw_bridge_opportunity_categories
+	lineageTag: c2288249-52cc-4c75-8baa-70822a201b59
+
+	column opportunity_category_id
+		dataType: string
+		lineageTag: d20afa05-0820-4359-aec1-e7ef652a4ad1
+		summarizeBy: none
+		sourceColumn: opportunity_category_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column opportunity_id
+		dataType: string
+		lineageTag: ee65279a-e185-4083-8454-31ea16e6be62
+		summarizeBy: none
+		sourceColumn: opportunity_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column category_key
+		dataType: string
+		lineageTag: cb13ff68-ee02-4e68-a9dd-ae44eb74c838
+		summarizeBy: none
+		sourceColumn: category_key
+
+		annotation SummarizationSetBy = Automatic
+
+	column category_name
+		dataType: string
+		lineageTag: 2632d4c5-77ae-4e74-b6b2-cd6646847a3c
+		summarizeBy: none
+		sourceColumn: category_name
+
+		annotation SummarizationSetBy = Automatic
+
+	column supporting_source_count
+		dataType: int64
+		formatString: 0
+		lineageTag: be390b18-802e-4ff0-82e1-d2c245f3f765
+		summarizeBy: sum
+		sourceColumn: supporting_source_count
+
+		annotation SummarizationSetBy = Automatic
+
+	partition vw_bridge_opportunity_categories = m
+		mode: import
+		source =
+				let
+				    Source = Odbc.DataSource("dsn=MATCHPOINT_ClickHouse_Acceptance", [HierarchicalNavigation=true]),
+				    matchpoint_analytics_pbi_acceptance_Database = Source{[Name="matchpoint_analytics_pbi_acceptance",Kind="Database"]}[Data],
+				    vw_bridge_opportunity_categories_Table = matchpoint_analytics_pbi_acceptance_Database{[Name="vw_bridge_opportunity_categories",Kind="Table"]}[Data]
+				in
+				    vw_bridge_opportunity_categories_Table
+
+	annotation PBI_ResultType = Table
+

@@ -1,0 +1,217 @@
+{
+  "version": "1.1.0",
+  "diagrams": [
+    {
+      "ordinal": 0,
+      "scrollPosition": {
+        "x": 2.7444255352020264,
+        "y": 548.88509114583337
+      },
+      "nodes": [
+        {
+          "location": {
+            "x": 1708.9752806895585,
+            "y": 859.80759554065685
+          },
+          "nodeIndex": "vw_active_release_info",
+          "nodeLineageTag": "b68a4350-313a-4285-9d78-94df9283947f",
+          "size": {
+            "height": 200,
+            "width": 234
+          },
+          "zIndex": 1
+        },
+        {
+          "location": {
+            "x": 610.59637472232714,
+            "y": 229.20483478906385
+          },
+          "nodeIndex": "vw_bridge_opportunity_categories",
+          "nodeLineageTag": "c2288249-52cc-4c75-8baa-70822a201b59",
+          "size": {
+            "height": 200,
+            "width": 234
+          },
+          "zIndex": 2
+        },
+        {
+          "location": {
+            "x": 899.19756320234319,
+            "y": 218.53764271335581
+          },
+          "nodeIndex": "vw_bridge_opportunity_employment_types",
+          "nodeLineageTag": "9134e47f-5ace-416c-aca8-21f604d4e678",
+          "size": {
+            "height": 152,
+            "width": 234
+          },
+          "zIndex": 3
+        },
+        {
+          "location": {
+            "x": 1043.3173040430117,
+            "y": 942.46457469341135
+          },
+          "nodeIndex": "vw_bridge_opportunity_skills",
+          "nodeLineageTag": "82160768-3e85-4e37-88f8-f15c419cd5b1",
+          "size": {
+            "height": 296,
+            "width": 237.5187097475291
+          },
+          "zIndex": 4
+        },
+        {
+          "location": {
+            "x": 1185.0756159457378,
+            "y": 414.43453075654975
+          },
+          "nodeIndex": "vw_bridge_opportunity_work_modes",
+          "nodeLineageTag": "c5420338-62f5-4917-968e-3d1c9d3406b2",
+          "size": {
+            "height": 152,
+            "width": 234
+          },
+          "zIndex": 5
+        },
+        {
+          "location": {
+            "x": 231.77798176360136,
+            "y": 48
+          },
+          "nodeIndex": "vw_dim_categories",
+          "nodeLineageTag": "ff8efa0f-b25b-4a06-9452-76459cc99485",
+          "size": {
+            "height": 224,
+            "width": 234
+          },
+          "zIndex": 6
+        },
+        {
+          "location": {
+            "x": 1992.9752806895585,
+            "y": 809.80759554065685
+          },
+          "nodeIndex": "vw_dim_dates_standard",
+          "nodeLineageTag": "85ec5885-c435-454b-b70d-73ee115f9268",
+          "size": {
+            "height": 300,
+            "width": 234
+          },
+          "zIndex": 7
+        },
+        {
+          "location": {
+            "x": 509.32618762778969,
+            "y": 485.52265939860627
+          },
+          "nodeIndex": "vw_dim_locations_active",
+          "nodeLineageTag": "7d838d88-fb3b-4503-b812-111436a04310",
+          "size": {
+            "height": 300,
+            "width": 234
+          },
+          "zIndex": 8
+        },
+        {
+          "location": {
+            "x": 1335.1620623162116,
+            "y": 803.105298336751
+          },
+          "nodeIndex": "vw_dim_organizations_active",
+          "nodeLineageTag": "6198946a-4857-43f3-a097-f0d98a9cd2df",
+          "size": {
+            "height": 272,
+            "width": 234
+          },
+          "zIndex": 15
+        },
+        {
+          "location": {
+            "x": 1474.9752806895585,
+            "y": 1132.2338029466573
+          },
+          "nodeIndex": "vw_dim_skills",
+          "nodeLineageTag": "e382acd1-5e5e-4ae6-96e0-8480f9488078",
+          "size": {
+            "height": 296,
+            "width": 234
+          },
+          "zIndex": 9
+        },
+        {
+          "location": {
+            "x": 339.87218262729084,
+            "y": 1238.3398068600618
+          },
+          "nodeIndex": "vw_dim_sources",
+          "nodeLineageTag": "1137cfd2-5fdc-4ad0-be6e-02babacc7447",
+          "size": {
+            "height": 300,
+            "width": 234
+          },
+          "zIndex": 10
+        },
+        {
+          "location": {
+            "x": 50,
+            "y": 1569.6151910813137
+          },
+          "nodeIndex": "vw_fct_collection_runs",
+          "nodeLineageTag": "84334356-3168-4f5c-bb95-5fa87574593d",
+          "size": {
+            "height": 300,
+            "width": 234
+          },
+          "zIndex": 11
+        },
+        {
+          "location": {
+            "x": 895.12419734780133,
+            "y": 551.45138043095494
+          },
+          "nodeIndex": "vw_fct_opportunities",
+          "nodeLineageTag": "0374227d-ae7b-4818-acdd-d6ad9f0c650d",
+          "size": {
+            "height": 300,
+            "width": 234
+          },
+          "zIndex": 12
+        },
+        {
+          "location": {
+            "x": 629.793761381464,
+            "y": 908.78288092605158
+          },
+          "nodeIndex": "vw_fct_opportunity_sources",
+          "nodeLineageTag": "49f5d0bd-1ff0-4c99-adf6-c6d49768e504",
+          "size": {
+            "height": 300,
+            "width": 234
+          },
+          "zIndex": 13
+        },
+        {
+          "location": {
+            "x": 2276.9752806895585,
+            "y": 809.80759554065685
+          },
+          "nodeIndex": "vw_kpi_executive_summary",
+          "nodeLineageTag": "ba1ef1dc-be14-4249-bba6-b73cd7da18f7",
+          "size": {
+            "height": 300,
+            "width": 234
+          },
+          "zIndex": 14
+        }
+      ],
+      "name": "All tables",
+      "zoomValue": 30,
+      "pinKeyFieldsToTop": false,
+      "showExtraHeaderInfo": false,
+      "hideKeyFieldsWhenCollapsed": false,
+      "tablesLocked": false
+    }
+  ],
+  "selectedDiagram": "All tables",
+  "defaultDiagram": "All tables"
+}

@@ -1,0 +1,96 @@
+table vw_dim_skills
+	lineageTag: e382acd1-5e5e-4ae6-96e0-8480f9488078
+
+	measure 'Total Unique Skills' = DISTINCTCOUNT(vw_dim_skills[skill_name])
+		formatString: 0
+		lineageTag: a2d75e00-cdd2-49c3-b72a-6f628939e7d8
+
+	column skill_key
+		dataType: string
+		lineageTag: ce01e5f7-63d5-464d-881e-1c4c2df0cabe
+		summarizeBy: none
+		sourceColumn: skill_key
+
+		annotation SummarizationSetBy = Automatic
+
+	column skill_name
+		dataType: string
+		lineageTag: 183147b1-e880-4fd8-94bf-38be75b46f32
+		summarizeBy: none
+		sourceColumn: skill_name
+
+		annotation SummarizationSetBy = Automatic
+
+	column skill_group
+		dataType: string
+		lineageTag: 050de49a-e76a-4ad0-9d99-3a4503b3f0b2
+		summarizeBy: none
+		sourceColumn: skill_group
+
+		annotation SummarizationSetBy = Automatic
+
+	column is_alias_mapped
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		lineageTag: 0ca2e900-13bf-448d-96aa-4449332280a4
+		summarizeBy: none
+		sourceColumn: is_alias_mapped
+
+		annotation SummarizationSetBy = Automatic
+
+	column is_candidate_skill
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		lineageTag: ec132f7e-0609-41bc-8dc4-9c2097e472e0
+		summarizeBy: none
+		sourceColumn: is_candidate_skill
+
+		annotation SummarizationSetBy = Automatic
+
+	column observed_raw_skills
+		dataType: string
+		lineageTag: 47dbab65-ae7d-468f-a99e-8617b0cff9e6
+		summarizeBy: none
+		sourceColumn: observed_raw_skills
+
+		annotation SummarizationSetBy = Automatic
+
+	column source_listing_count
+		dataType: int64
+		formatString: 0
+		lineageTag: 2fcc25e2-e2e3-46b7-bd9c-a4da8606eebc
+		summarizeBy: none
+		sourceColumn: source_listing_count
+
+		annotation SummarizationSetBy = Automatic
+
+	column canonical_opportunity_count
+		dataType: int64
+		formatString: 0
+		lineageTag: a69e2dde-e4cb-4a1e-a37f-99e8f539ccdf
+		summarizeBy: none
+		sourceColumn: canonical_opportunity_count
+
+		annotation SummarizationSetBy = Automatic
+
+	column active_opportunity_count
+		dataType: int64
+		formatString: 0
+		lineageTag: d4b0fd12-d038-4025-9ecd-5b378f67fc86
+		summarizeBy: none
+		sourceColumn: active_opportunity_count
+
+		annotation SummarizationSetBy = Automatic
+
+	partition vw_dim_skills = m
+		mode: import
+		source =
+				let
+				    Source = Odbc.DataSource("dsn=MATCHPOINT_ClickHouse_Acceptance", [HierarchicalNavigation=true]),
+				    matchpoint_analytics_pbi_acceptance_Database = Source{[Name="matchpoint_analytics_pbi_acceptance",Kind="Database"]}[Data],
+				    vw_dim_skills_Table = matchpoint_analytics_pbi_acceptance_Database{[Name="vw_dim_skills",Kind="Table"]}[Data]
+				in
+				    vw_dim_skills_Table
+
+	annotation PBI_ResultType = Table
+

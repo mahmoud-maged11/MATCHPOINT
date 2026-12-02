@@ -288,3 +288,9 @@ Thumbs.db
 # Local recovery artifacts
 /.runtime/
 /backend/publish/
+
+# Power BI Desktop & Project local cache/sensitive files
+*.pbix
+*.abf
+**/localSettings.json
+**/.pbi/localSettings.json

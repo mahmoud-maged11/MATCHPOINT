@@ -1,0 +1,135 @@
+table vw_dim_sources
+	lineageTag: 1137cfd2-5fdc-4ad0-be6e-02babacc7447
+
+	column source_name
+		dataType: string
+		lineageTag: d46c8a15-23a7-4be6-9a40-4fb7344a2106
+		summarizeBy: none
+		sourceColumn: source_name
+
+		annotation SummarizationSetBy = Automatic
+
+	column source_display_name
+		dataType: string
+		lineageTag: 92d85470-94e4-4f96-a407-9e5cc54f877c
+		summarizeBy: none
+		sourceColumn: source_display_name
+
+		annotation SummarizationSetBy = Automatic
+
+	column source_authority_rank
+		dataType: int64
+		formatString: 0
+		lineageTag: bf855408-37ae-4a1e-9158-b076e6cdf414
+		summarizeBy: sum
+		sourceColumn: source_authority_rank
+
+		annotation SummarizationSetBy = Automatic
+
+	column collection_approach
+		dataType: string
+		lineageTag: 9df16d9d-06ea-418e-87b4-9765fba387fd
+		summarizeBy: none
+		sourceColumn: collection_approach
+
+		annotation SummarizationSetBy = Automatic
+
+	column source_listing_count
+		dataType: int64
+		formatString: 0
+		lineageTag: 25ecac9e-6c94-47f4-a366-4c77922ea64c
+		summarizeBy: sum
+		sourceColumn: source_listing_count
+
+		annotation SummarizationSetBy = Automatic
+
+	column canonical_participating_count
+		dataType: int64
+		formatString: 0
+		lineageTag: 29be6fc3-9116-4084-a7a8-40d8f2c2faae
+		summarizeBy: sum
+		sourceColumn: canonical_participating_count
+
+		annotation SummarizationSetBy = Automatic
+
+	column canonical_primary_count
+		dataType: int64
+		formatString: 0
+		lineageTag: 643e9784-b710-4319-a381-27630482ab78
+		summarizeBy: sum
+		sourceColumn: canonical_primary_count
+
+		annotation SummarizationSetBy = Automatic
+
+	column total_collection_runs
+		dataType: int64
+		formatString: 0
+		lineageTag: 0db179c9-28af-4777-9ebb-998b8a32f4cd
+		summarizeBy: sum
+		sourceColumn: total_collection_runs
+
+		annotation SummarizationSetBy = Automatic
+
+	column completed_collection_runs
+		dataType: int64
+		formatString: 0
+		lineageTag: f6f16655-3446-469f-8a04-34f38e3ebb02
+		summarizeBy: sum
+		sourceColumn: completed_collection_runs
+
+		annotation SummarizationSetBy = Automatic
+
+	column earliest_seen_at
+		dataType: dateTime
+		formatString: General Date
+		lineageTag: dc20e017-3ca5-48dc-8d4d-1e00a54d4d69
+		summarizeBy: none
+		sourceColumn: earliest_seen_at
+
+		variation Variation
+			isDefault
+			relationship: 5158bd33-eae4-426b-b103-af4364eb09c0
+			defaultHierarchy: LocalDateTable_d2eaa46c-53b6-4511-8704-61c9da51a40f.'Date Hierarchy'
+
+		annotation SummarizationSetBy = Automatic
+
+	column latest_seen_at
+		dataType: dateTime
+		formatString: General Date
+		lineageTag: a77f550d-7b7f-46a7-a504-a25aaf594a58
+		summarizeBy: none
+		sourceColumn: latest_seen_at
+
+		variation Variation
+			isDefault
+			relationship: 141ffe4d-25d1-4b43-b9a0-46b62d0f5fc7
+			defaultHierarchy: LocalDateTable_67d332ec-fd9e-47b8-a838-ff561d73cf2b.'Date Hierarchy'
+
+		annotation SummarizationSetBy = Automatic
+
+	column latest_run_started_at
+		dataType: dateTime
+		formatString: General Date
+		lineageTag: 09621339-2c4e-47ba-b5fc-32a2ca8da6a3
+		summarizeBy: none
+		sourceColumn: latest_run_started_at
+
+		variation Variation
+			isDefault
+			relationship: 17ef8bbe-0537-4432-8222-2cb314a4cb91
+			defaultHierarchy: LocalDateTable_a2d33972-086d-45d9-bd4f-0f6a30bbad52.'Date Hierarchy'
+
+		annotation SummarizationSetBy = Automatic
+
+	partition vw_dim_sources = m
+		mode: import
+		source =
+				let
+				    Source = Odbc.DataSource("dsn=MATCHPOINT_ClickHouse_Acceptance", [HierarchicalNavigation=true]),
+				    matchpoint_analytics_pbi_acceptance_Database = Source{[Name="matchpoint_analytics_pbi_acceptance",Kind="Database"]}[Data],
+				    vw_dim_sources_Table = matchpoint_analytics_pbi_acceptance_Database{[Name="vw_dim_sources",Kind="Table"]}[Data]
+				in
+				    vw_dim_sources_Table
+
+	annotation PBI_ResultType = Table
+

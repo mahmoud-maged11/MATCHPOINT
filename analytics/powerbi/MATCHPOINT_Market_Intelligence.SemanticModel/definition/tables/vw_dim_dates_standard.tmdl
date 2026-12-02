@@ -1,0 +1,128 @@
+table vw_dim_dates_standard
+	lineageTag: 85ec5885-c435-454b-b70d-73ee115f9268
+
+	column date_key
+		dataType: int64
+		formatString: 0
+		lineageTag: 4bf62557-6d65-49d6-8c44-469fa4585cee
+		summarizeBy: none
+		sourceColumn: date_key
+
+		annotation SummarizationSetBy = Automatic
+
+	column calendar_date
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: 9e578e81-9aab-48f6-8768-1be99dc5eaaf
+		summarizeBy: none
+		sourceColumn: calendar_date
+
+		variation Variation
+			isDefault
+			relationship: aac88235-5a8d-4ee0-8b9f-38b37302bfc1
+			defaultHierarchy: LocalDateTable_d83d26e2-f6b8-4b08-aeec-8de4d0dde2f1.'Date Hierarchy'
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column year
+		dataType: int64
+		formatString: 0
+		lineageTag: e542b3fd-8e50-4873-8d14-602888658b41
+		summarizeBy: sum
+		sourceColumn: year
+
+		annotation SummarizationSetBy = Automatic
+
+	column quarter
+		dataType: int64
+		formatString: 0
+		lineageTag: 8460a5fd-8a80-4860-b485-7737932beced
+		summarizeBy: sum
+		sourceColumn: quarter
+
+		annotation SummarizationSetBy = Automatic
+
+	column month
+		dataType: int64
+		formatString: 0
+		lineageTag: 80e1a7f6-a355-4991-a6d3-2dac36525fb5
+		summarizeBy: sum
+		sourceColumn: month
+
+		annotation SummarizationSetBy = Automatic
+
+	column month_name
+		dataType: string
+		lineageTag: 6f5e964d-4767-42ae-ae3d-f8bba5b9452f
+		summarizeBy: none
+		sourceColumn: month_name
+
+		annotation SummarizationSetBy = Automatic
+
+	column week_of_year
+		dataType: int64
+		formatString: 0
+		lineageTag: 0523d87b-42d3-46d5-b71b-f1ed6ddf635e
+		summarizeBy: sum
+		sourceColumn: week_of_year
+
+		annotation SummarizationSetBy = Automatic
+
+	column day_of_month
+		dataType: int64
+		formatString: 0
+		lineageTag: 41717737-72ce-4de0-be3c-00c4f5ecb3ff
+		summarizeBy: sum
+		sourceColumn: day_of_month
+
+		annotation SummarizationSetBy = Automatic
+
+	column iso_day_of_week
+		dataType: int64
+		formatString: 0
+		lineageTag: 5993069a-42fb-45d5-855b-b748cf6de96d
+		summarizeBy: sum
+		sourceColumn: iso_day_of_week
+
+		annotation SummarizationSetBy = Automatic
+
+	column day_name
+		dataType: string
+		lineageTag: 4b284f84-5b7d-45ce-bdaa-4ad2bc99808b
+		summarizeBy: none
+		sourceColumn: day_name
+
+		annotation SummarizationSetBy = Automatic
+
+	column is_egypt_weekend
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		lineageTag: a2abce1c-614b-4962-9455-d9f5524a22b6
+		summarizeBy: none
+		sourceColumn: is_egypt_weekend
+
+		annotation SummarizationSetBy = Automatic
+
+	column is_within_standard_calendar_range
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		lineageTag: 447a293c-00b5-4607-bcd4-2b0b8131d634
+		summarizeBy: none
+		sourceColumn: is_within_standard_calendar_range
+
+		annotation SummarizationSetBy = Automatic
+
+	partition vw_dim_dates_standard = m
+		mode: import
+		source =
+				let
+				    Source = Odbc.DataSource("dsn=MATCHPOINT_ClickHouse_Acceptance", [HierarchicalNavigation=true]),
+				    matchpoint_analytics_pbi_acceptance_Database = Source{[Name="matchpoint_analytics_pbi_acceptance",Kind="Database"]}[Data],
+				    vw_dim_dates_standard_Table = matchpoint_analytics_pbi_acceptance_Database{[Name="vw_dim_dates_standard",Kind="Table"]}[Data]
+				in
+				    vw_dim_dates_standard_Table
+
+	annotation PBI_ResultType = Table
+

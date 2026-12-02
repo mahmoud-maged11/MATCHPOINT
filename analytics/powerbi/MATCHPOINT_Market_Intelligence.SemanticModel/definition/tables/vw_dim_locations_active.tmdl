@@ -1,0 +1,125 @@
+table vw_dim_locations_active
+	lineageTag: 7d838d88-fb3b-4503-b812-111436a04310
+
+	column location_key
+		dataType: string
+		lineageTag: 43062916-0585-4d54-ba94-e0a083924b92
+		summarizeBy: none
+		sourceColumn: location_key
+
+		annotation SummarizationSetBy = Automatic
+
+	column location_display
+		dataType: string
+		lineageTag: 5924792f-c2b5-436a-871b-37c4be947f0b
+		summarizeBy: none
+		sourceColumn: location_display
+
+		annotation SummarizationSetBy = Automatic
+
+	column standardized_city
+		dataType: string
+		lineageTag: ccad2ed5-17be-4c3d-8bd1-b645d66b13e5
+		summarizeBy: none
+		sourceColumn: standardized_city
+
+		annotation SummarizationSetBy = Automatic
+
+	column standardized_governorate
+		dataType: string
+		lineageTag: 579e2233-df46-4799-8880-ab4ec8993944
+		summarizeBy: none
+		sourceColumn: standardized_governorate
+
+		annotation SummarizationSetBy = Automatic
+
+	column standardized_country
+		dataType: string
+		lineageTag: 53a851a2-3d5d-4a5f-b377-9909a930542b
+		summarizeBy: none
+		sourceColumn: standardized_country
+
+		annotation SummarizationSetBy = Automatic
+
+	column country_code
+		dataType: string
+		lineageTag: e6fb5ce3-2a8f-4482-a2e8-273e9dfd1be9
+		summarizeBy: none
+		sourceColumn: country_code
+
+		annotation SummarizationSetBy = Automatic
+
+	column is_online_location_label
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		lineageTag: 7c671e57-e607-4144-8bdd-1bcfad6ee784
+		summarizeBy: none
+		sourceColumn: is_online_location_label
+
+		annotation SummarizationSetBy = Automatic
+
+	column is_standardized_mapping
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		lineageTag: fd644e22-3fd0-4053-8ec0-67e59f844e50
+		summarizeBy: none
+		sourceColumn: is_standardized_mapping
+
+		annotation SummarizationSetBy = Automatic
+
+	column observed_raw_locations
+		dataType: string
+		lineageTag: fbc9e05a-4543-407c-b915-8e4312a07f5e
+		summarizeBy: none
+		sourceColumn: observed_raw_locations
+
+		annotation SummarizationSetBy = Automatic
+
+	column source_listing_count
+		dataType: int64
+		formatString: 0
+		lineageTag: 39271322-e2a4-4f65-beea-b1716dcd53c1
+		summarizeBy: none
+		sourceColumn: source_listing_count
+
+		annotation SummarizationSetBy = Automatic
+
+	column canonical_opportunity_count
+		dataType: int64
+		formatString: 0
+		lineageTag: 87a5326c-b558-447b-9ca4-e037995dff33
+		summarizeBy: none
+		sourceColumn: canonical_opportunity_count
+
+		annotation SummarizationSetBy = Automatic
+
+	column active_opportunity_count
+		dataType: int64
+		formatString: 0
+		lineageTag: 0dfacadf-aeed-4c90-a16f-b4ba2d68d4b9
+		summarizeBy: none
+		sourceColumn: active_opportunity_count
+
+		annotation SummarizationSetBy = Automatic
+
+	column has_canonical_opportunities
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		lineageTag: b12da3f5-a77f-4b92-9c70-f5d3e8a9246f
+		summarizeBy: none
+		sourceColumn: has_canonical_opportunities
+
+		annotation SummarizationSetBy = Automatic
+
+	partition vw_dim_locations_active = m
+		mode: import
+		source =
+				let
+				    Source = Odbc.DataSource("dsn=MATCHPOINT_ClickHouse_Acceptance", [HierarchicalNavigation=true]),
+				    matchpoint_analytics_pbi_acceptance_Database = Source{[Name="matchpoint_analytics_pbi_acceptance",Kind="Database"]}[Data],
+				    vw_dim_locations_active_Table = matchpoint_analytics_pbi_acceptance_Database{[Name="vw_dim_locations_active",Kind="Table"]}[Data]
+				in
+				    vw_dim_locations_active_Table
+
+	annotation PBI_ResultType = Table
+
