@@ -11,6 +11,8 @@ public sealed class ClickHouseReleaseEvidenceMiddleware(RequestDelegate next)
         context.Response.OnStarting(() =>
         {
             if (context.Response.StatusCode is >= 200 and < 300
+                && !releaseContext.IsInvalid
+                && releaseContext.HasSuccessfulAnalyticalConsumption
                 && releaseContext.ReleaseId is { } releaseId)
             {
                 context.Response.Headers[ClickHouseAnalyticsClient.ReleaseEvidenceHeader] = releaseId;

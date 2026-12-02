@@ -68,7 +68,9 @@ public sealed class ClickHouseAnalyticsClient(
     public async Task<IReadOnlyList<T>> QueryAsync<T>(string sql, CancellationToken cancellationToken)
     {
         var rows = await QueryJsonAsync(sql, cancellationToken);
-        return rows.Select(DeserializeJsonRow<T>).ToList();
+        var result = rows.Select(DeserializeJsonRow<T>).ToList();
+        releaseContext.ConfirmAnalyticalConsumption();
+        return result;
     }
 
     internal static T DeserializeJsonRow<T>(JsonElement row)

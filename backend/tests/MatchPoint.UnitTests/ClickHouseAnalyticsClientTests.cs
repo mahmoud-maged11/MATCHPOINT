@@ -11,7 +11,7 @@ namespace MatchPoint.UnitTests;
 public class ClickHouseAnalyticsClientTests
 {
     [Fact]
-    public async Task GetActiveReleaseAsync_PinsValidatedReleaseInRequestContext()
+    public async Task GetActiveReleaseAsync_ResolvesAndPinsReleaseWithoutConsumptionEvidence()
     {
         var context = new ClickHouseReleaseRequestContext();
         var client = CreateClient(
@@ -24,6 +24,46 @@ public class ClickHouseAnalyticsClientTests
         Assert.Equal("release_expected", release!.ReleaseId);
         Assert.Equal("release_expected", context.ReleaseId);
         Assert.Equal(20, release.TableCount);
+        Assert.False(context.HasSuccessfulAnalyticalConsumption);
+    }
+
+    [Fact]
+    public async Task QueryAsync_ConfirmsSuccessfulAnalyticalConsumption()
+    {
+        var context = new ClickHouseReleaseRequestContext();
+        var client = CreateClient(
+            "{\"release_id\":\"release_expected\",\"published_at\":\"2026-12-01T10:00:00Z\",\"table_count\":20,\"status\":\"published\"}\n",
+            context);
+
+        var release = await client.GetActiveReleaseAsync(CancellationToken.None);
+        var rows = await client.QueryAsync<JsonElement>(
+            client.Table(release!, "fct_opportunities"),
+            CancellationToken.None);
+
+        Assert.Single(rows);
+        Assert.True(context.HasSuccessfulAnalyticalConsumption);
+    }
+
+    [Fact]
+    public async Task FailedAnalyticalQueryDoesNotConfirmConsumption()
+    {
+        var context = new ClickHouseReleaseRequestContext();
+        var client = CreateClient(
+            context,
+            new SequenceResponseHandler(
+                new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("{\"release_id\":\"release_expected\",\"published_at\":\"2026-12-01T10:00:00Z\",\"table_count\":20,\"status\":\"published\"}\n")
+                },
+                new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
+
+        await client.GetActiveReleaseAsync(CancellationToken.None);
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => client.QueryAsync<JsonElement>(
+            "SELECT * FROM `acceptance`.`fct_opportunities__release_release_expected`",
+            CancellationToken.None));
+
+        Assert.False(context.HasSuccessfulAnalyticalConsumption);
     }
 
     [Theory]
@@ -45,6 +85,9 @@ public class ClickHouseAnalyticsClientTests
         context.Pin("release_expected");
 
         Assert.Throws<InvalidOperationException>(() => context.Pin("release_newer"));
+        Assert.True(context.IsInvalid);
+        Assert.False(context.HasSuccessfulAnalyticalConsumption);
+        Assert.Throws<InvalidOperationException>(() => context.ConfirmAnalyticalConsumption());
     }
 
     [Fact]
@@ -137,6 +180,11 @@ public class ClickHouseAnalyticsClientTests
     private static ClickHouseAnalyticsClient CreateClient(
         string body,
         ClickHouseReleaseRequestContext releaseContext)
+        => CreateClient(releaseContext, new FixedResponseHandler(body));
+
+    private static ClickHouseAnalyticsClient CreateClient(
+        ClickHouseReleaseRequestContext releaseContext,
+        HttpMessageHandler handler)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -146,15 +194,15 @@ public class ClickHouseAnalyticsClientTests
             })
             .Build();
         return new ClickHouseAnalyticsClient(
-            new FixedHttpClientFactory(body),
+            new HandlerHttpClientFactory(handler),
             configuration,
             releaseContext);
     }
 
-    private sealed class FixedHttpClientFactory(string body) : IHttpClientFactory
+    private sealed class HandlerHttpClientFactory(HttpMessageHandler handler) : IHttpClientFactory
     {
         public HttpClient CreateClient(string name) =>
-            new(new FixedResponseHandler(body));
+            new(handler);
     }
 
     private sealed class FixedResponseHandler(string body) : HttpMessageHandler
@@ -166,5 +214,15 @@ public class ClickHouseAnalyticsClientTests
             {
                 Content = new StringContent(body)
             });
+    }
+
+    private sealed class SequenceResponseHandler(params HttpResponseMessage[] responses) : HttpMessageHandler
+    {
+        private readonly Queue<HttpResponseMessage> responseQueue = new(responses);
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(responseQueue.Dequeue());
     }
 }

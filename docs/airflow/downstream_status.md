@@ -10,8 +10,10 @@ are intentionally excluded.
 **VERIFIED - Phase 7 backend release-aware acceptance correction (local checkpoint).**
 
 Phase 6 was accepted remotely at `7d6681a236467e7ce6c763f4bf9cd594a247c146`.
-Phase 7 backend release-evidence changes are local and intentionally unpushed
-pending review.
+The Phase 7 backend release-evidence checkpoint was pushed and accepted as
+`fe75b1ad023ca298c86fcfbfaabf0e17c1bc183f`. The current post-review
+consumption-evidence correction is local and intentionally unpushed pending
+review.
 
 The framework-neutral downstream lifecycle, Airflow adapter scaffold, protected
 dbt callback boundary, Bronze readiness gate, loader monitoring, expected active
@@ -112,8 +114,10 @@ final cross-database lock-loss/pointer-exchange window atomic.
   `7f2e7ca85cc52ae4853e57de30363bea6221ddbf`.
 - **VERIFIED:** Phase 6 was pushed and accepted as
   `7d6681a236467e7ce6c763f4bf9cd594a247c146`.
-- **VERIFIED:** The current Phase 7 backend release-evidence correction is
-  local and intentionally unpushed pending review.
+- **VERIFIED:** Phase 7 backend release-evidence integration was pushed and
+  accepted as `fe75b1ad023ca298c86fcfbfaabf0e17c1bc183f`.
+- **VERIFIED:** The current post-review correction is local and intentionally
+  unpushed pending review.
 - **VERIFIED:** No remote upstream Airflow implementation has been independently
   reviewed in this worktree. Abdelrahman's Phase 5 results remain reported,
   uncommitted/unverified until his implementation is pushed.
@@ -197,16 +201,20 @@ final cross-database lock-loss/pointer-exchange window atomic.
 - **VERIFIED:** Backend acceptance can require the expected active release and
   checks the pointer immediately before and after each endpoint request. These
   pointer checks remain supplementary evidence.
-- **VERIFIED:** The ClickHouse client validates one publishable active pointer
-  per request, pins its exact release ID in a scoped request context, and uses
-  that release for the analytical query tables. API middleware emits the
-  release evidence header at the actual successful-response `OnStarting`
-  boundary. The downstream verifier consumes that request-level evidence and
-  rejects missing, duplicate, malformed, ambiguous, or mismatched values.
+- **VERIFIED:** `GetActiveReleaseAsync` validates and pins one publishable
+  active pointer per request, but pointer resolution alone does not authorize
+  release evidence. Analytical `QueryAsync` confirms consumption only after
+  the release-specific request succeeds and its rows are deserialized.
+- **VERIFIED:** The scoped request context permanently becomes invalid after
+  conflicting release evidence, even if the caller handles the exception.
+  Middleware therefore suppresses the evidence header for an otherwise
+  successful response from an invalid request.
 - **VERIFIED:** The real ASP.NET Core TestServer regression covers successful
-  header emission, unchanged status/body, missing and inconsistent evidence,
-  and independent concurrent request evidence. The public response body and
-  API contracts are unchanged.
+  release-specific consumption, pointer resolution without analytical
+  consumption, failed analytical queries, missing/inconsistent evidence,
+  conflicting evidence followed by HTTP 200, and independent concurrent
+  request evidence. The public response body, status, routes, and API
+  contracts are unchanged.
 - **UNVERIFIED:** Live ASP.NET-to-ClickHouse request evidence across all eleven
   analytical endpoints remains pending isolated backend acceptance. Pointer
   checks alone are not treated as proof of release consumption.
@@ -474,14 +482,22 @@ request path.
 - **VERIFIED in this session:** The focused Python downstream orchestration
   verifier passed 33 tests, including all eleven analytical routes and
   missing, duplicate, malformed, ambiguous, and mismatched response evidence.
+- **VERIFIED in this session:** The final affected Python downstream regression
+  suite passed 121 tests in 2.14 seconds at the accepted Phase 7 checkpoint.
+  The correction changes only backend release-evidence code, backend tests,
+  and this status record, so that Python evidence remains applicable. No live
+  database write, transformation, or publication was performed.
 - **VERIFIED in this session:** The API release-evidence TestServer regression
-  passed 3 tests. It exercised the real ASP.NET Core response-start lifecycle,
-  successful pinned-release emission, missing/inconsistent fail-closed
-  behavior, concurrent request isolation, and unchanged response body/status.
+  passed 4 tests after the correction. It exercised the real ASP.NET Core
+  response-start lifecycle, successful release-specific consumption,
+  pointer-only resolution without emission, failed-query behavior,
+  missing/inconsistent fail-closed behavior, handled conflict with HTTP 200,
+  concurrent request isolation, and unchanged response body/status.
 - **VERIFIED in this session:** In the disposable .NET 10 SDK environment,
   all required project assets were present, the API build passed with zero
-  warnings and zero errors, and the complete backend unit suite passed 52/52.
-  No live database or publication was accessed.
+  warnings and zero errors, and the complete backend unit suite passed 54/54.
+  The focused ClickHouse client tests passed 16/16. No live database or
+  publication was accessed.
 - **UNVERIFIED:** No live transformation, publication, database write, Docker
   mutation, or Airflow runtime test was executed during this correction.
 
@@ -511,9 +527,10 @@ request path.
 - **UNMODIFIED:** `AGENTS.md`, Data Contract, backend public contracts, Docker
   services, databases, volumes, and unrelated worktree files.
 
-For the current Phase 7 local checkpoint, the changed files are limited to the
-downstream verifier, its focused tests, the backend release-evidence plumbing,
-its unit/integration tests, and this status record.
+For the current post-review correction, the changed files are limited to the
+backend release-evidence context, client and middleware, their unit and
+integration tests, and this status record. The Python verifier and its tests
+were not changed.
 
 ## Remaining tasks, risks, and blockers
 
@@ -548,7 +565,7 @@ its unit/integration tests, and this status record.
 
 ## Next implementation step
 
-Prepare this local Phase 7 backend release-evidence checkpoint for external
+Prepare this local Phase 7 consumption-evidence correction for external
 review. The current local diff has not been pushed. Then review the pushed
 upstream DAGs, lock implementation, persisted handoff fields, and runtime
 configuration when available; agree the final handoff schema, add only the

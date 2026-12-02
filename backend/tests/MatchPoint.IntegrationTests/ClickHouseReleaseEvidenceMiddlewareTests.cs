@@ -16,9 +16,10 @@ public sealed class ClickHouseReleaseEvidenceMiddlewareTests
     {
         using var server = CreateServer(async context =>
         {
-            context.RequestServices
-                .GetRequiredService<ClickHouseReleaseRequestContext>()
-                .Pin("release_expected");
+            var releaseContext = context.RequestServices
+                .GetRequiredService<ClickHouseReleaseRequestContext>();
+            releaseContext.Pin("release_expected");
+            releaseContext.ConfirmAnalyticalConsumption();
             context.Response.StatusCode = (int)HttpStatusCode.Created;
             await context.Response.WriteAsync("response-body");
         });
@@ -29,6 +30,24 @@ public sealed class ClickHouseReleaseEvidenceMiddlewareTests
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         Assert.Equal("release_expected", response.Headers.GetValues(ClickHouseAnalyticsClient.ReleaseEvidenceHeader).Single());
         Assert.Equal("response-body", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task PointerResolutionWithoutAnalyticalConsumptionDoesNotEmitEvidence()
+    {
+        using var server = CreateServer(async context =>
+        {
+            var releaseContext = context.RequestServices
+                .GetRequiredService<ClickHouseReleaseRequestContext>();
+            releaseContext.Pin("release_expected");
+            await context.Response.WriteAsync("pointer-only");
+        });
+
+        using var response = await server.CreateClient().GetAsync("/");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.False(response.Headers.Contains(ClickHouseAnalyticsClient.ReleaseEvidenceHeader));
+        Assert.Equal("pointer-only", await response.Content.ReadAsStringAsync());
     }
 
     [Fact]
@@ -53,8 +72,8 @@ public sealed class ClickHouseReleaseEvidenceMiddlewareTests
             }
             catch (InvalidOperationException)
             {
-                context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
-                await context.Response.WriteAsync("inconsistent");
+                context.Response.StatusCode = (int)HttpStatusCode.OK;
+                await context.Response.WriteAsync("inconsistent-success");
                 return;
             }
 
@@ -62,7 +81,7 @@ public sealed class ClickHouseReleaseEvidenceMiddlewareTests
         });
         using var inconsistentResponse = await inconsistentServer.CreateClient().GetAsync("/");
 
-        Assert.Equal(HttpStatusCode.InternalServerError, inconsistentResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, inconsistentResponse.StatusCode);
         Assert.False(inconsistentResponse.Headers.Contains(ClickHouseAnalyticsClient.ReleaseEvidenceHeader));
     }
 
@@ -72,9 +91,10 @@ public sealed class ClickHouseReleaseEvidenceMiddlewareTests
         using var server = CreateServer(async context =>
         {
             var release = context.Request.Query["release"].ToString();
-            context.RequestServices
-                .GetRequiredService<ClickHouseReleaseRequestContext>()
-                .Pin(release);
+            var releaseContext = context.RequestServices
+                .GetRequiredService<ClickHouseReleaseRequestContext>();
+            releaseContext.Pin(release);
+            releaseContext.ConfirmAnalyticalConsumption();
             await context.Response.WriteAsync(release);
         });
         using var client = server.CreateClient();
