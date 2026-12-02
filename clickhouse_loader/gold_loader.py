@@ -401,18 +401,51 @@ def _candidate_manifest_name(release: str) -> str:
     return f"__candidate_manifest__{release}"
 
 
-def _candidate_manifest_metadata(ch, database: str, release: str) -> tuple[str, str, str] | None:
+def _candidate_suffix(release: str) -> str:
+    return f"__release_{release}"
+
+
+def _candidate_manifest_metadata(
+    ch,
+    database: str,
+    release: str,
+) -> tuple[str, str, str, tuple[str, ...], bool, str] | None:
     manifest = _candidate_manifest_name(release)
     if not ch.query(f"EXISTS TABLE {q(database)}.{q(manifest)}").first_row[0]:
         return None
     result = ch.query(
-        f"SELECT release_id, owner_token, status FROM {q(database)}.{q(manifest)} "
+        f"SELECT release_id, owner_token, status, validated_tables, "
+        f"publication_eligible, candidate_suffix FROM {q(database)}.{q(manifest)} "
         "ORDER BY created_at DESC LIMIT 1"
     )
     rows = getattr(result, "result_rows", [])
-    if len(rows) != 1 or len(rows[0]) < 3:
+    if len(rows) != 1 or len(rows[0]) < 6:
         return None
-    return str(rows[0][0]), str(rows[0][1]), str(rows[0][2])
+    row = rows[0]
+    if not all(isinstance(row[index], str) and row[index] for index in range(3)):
+        return None
+    try:
+        validated_tables = json.loads(row[3])
+    except (TypeError, json.JSONDecodeError):
+        return None
+    if (
+        not isinstance(validated_tables, list)
+        or any(not isinstance(table, str) or not table for table in validated_tables)
+        or len(set(validated_tables)) != len(validated_tables)
+        or not isinstance(row[4], (bool, int))
+        or row[4] not in (False, True, 0, 1)
+        or not isinstance(row[5], str)
+        or not row[5]
+    ):
+        return None
+    return (
+        row[0],
+        row[1],
+        row[2],
+        tuple(validated_tables),
+        bool(row[4]),
+        row[5],
+    )
 
 
 def _candidate_owner_token(ch, database: str, release: str) -> str | None:
@@ -434,12 +467,29 @@ def _create_candidate_manifest_locked(
     ch.command(
         f"CREATE TABLE {q(database)}.{q(manifest)} "
         "(release_id String, owner_token String, created_at DateTime64(6, 'UTC'), "
-        "status String) ENGINE = MergeTree ORDER BY tuple()"
+        "status String, validated_tables String, publication_eligible UInt8, "
+        "candidate_suffix String) ENGINE = MergeTree ORDER BY tuple()"
     )
     ch.insert(
         manifest,
-        [[release, owner_token, datetime.now(timezone.utc), "loading"]],
-        column_names=["release_id", "owner_token", "created_at", "status"],
+        [[
+            release,
+            owner_token,
+            datetime.now(timezone.utc),
+            "loading",
+            "[]",
+            0,
+            _candidate_suffix(release),
+        ]],
+        column_names=[
+            "release_id",
+            "owner_token",
+            "created_at",
+            "status",
+            "validated_tables",
+            "publication_eligible",
+            "candidate_suffix",
+        ],
         database=database,
     )
 
@@ -468,9 +518,18 @@ def _assert_candidate_validation_locked(
         or metadata[0] != release
         or metadata[1] != owner_token
         or metadata[2] != "validated"
+        or metadata[4] is not True
+        or metadata[5] != _candidate_suffix(release)
     ):
+        if metadata is not None and metadata[2] == "validated" and not metadata[4]:
+            raise RuntimeError("diagnostic-only candidate is not publication eligible")
         raise RuntimeError("candidate validation evidence is missing or stale")
-    if set(tables) != set(GOLD_TABLES):
+    validated_tables = metadata[3]
+    if (
+        len(validated_tables) != len(GOLD_TABLES)
+        or set(validated_tables) != set(GOLD_TABLES)
+        or set(tables) != set(validated_tables)
+    ):
         raise RuntimeError("complete Gold validation evidence is required")
 
 
@@ -487,6 +546,8 @@ def assert_release_artifacts_available(
 
     if pg is None:
         raise RuntimeError("publication lock connection is required")
+    if suffix != _candidate_suffix(release):
+        raise RuntimeError("candidate suffix does not match the release ID")
     _verify_postgres_session(pg, require_publication_lock=True)
     active_release = _pointer_release_id(ch, database, "__active_release")
     if active_release == release:
@@ -651,6 +712,8 @@ def _publish_release_locked(
     _verify_postgres_session(pg, require_publication_lock=True)
     _assert_candidate_owner_locked(ch, database, release, owner_token)
     _assert_candidate_validation_locked(ch, database, release, owner_token, tables)
+    if suffix != _candidate_suffix(release):
+        raise RuntimeError("candidate suffix does not match the release ID")
     assert_expected_active_release(ch, database, expected_active_release)
     if len(tables) != len(GOLD_TABLES) or set(tables) != set(GOLD_TABLES):
         raise RuntimeError(
@@ -740,6 +803,7 @@ def _rollback_release_locked(
     retained = _retained_pointer_for_release(ch, database, release)
     if retained is None:
         raise RuntimeError(f"retained release pointer is missing: {release}")
+    _verify_postgres_session(pg, require_publication_lock=True)
     ch.command(f"EXCHANGE TABLES {q(database)}.{q(current)} AND {q(database)}.{q(retained)}")
     _verify_postgres_session(pg, require_publication_lock=True)
     log.info("Rolled back active release pointer to retained pointer %s", release)
@@ -848,10 +912,14 @@ def validate_release(pg, ch, database: str, schema: str, table: str,
 def load(args: argparse.Namespace) -> int:
     database = env("CH_DATABASE", "CLICKHOUSE_DB", default="matchpoint_analytics")
     release = args.release_id or datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    suffix = f"__release_{release}"
+    suffix = _candidate_suffix(release)
     selected_tables = (
         args.tables.split(",") if args.tables else list(GOLD_TABLES)
     )
+    if args.expect_no_active_release and args.expected_active_release is not None:
+        raise ValueError(
+            "--expect-no-active-release and --expected-active-release are mutually exclusive"
+        )
     tables = validate_table_selection(
         selected_tables,
         allow_publication=not args.no_publish and not args.dry_run,
@@ -905,6 +973,19 @@ def load(args: argparse.Namespace) -> int:
             return 0
         _acquire_publication_lock(pg)
         publication_lock = True
+        if not args.no_publish and not args.dry_run:
+            expected_active_release = (
+                None if args.expect_no_active_release else args.expected_active_release
+            )
+            if expected_active_release is None and not args.expect_no_active_release:
+                _verify_postgres_session(pg, require_publication_lock=True)
+                expected_active_release = _pointer_release_id(
+                    ch,
+                    database,
+                    "__active_release",
+                )
+            _verify_postgres_session(pg, require_publication_lock=True)
+            assert_expected_active_release(ch, database, expected_active_release)
         assert_release_artifacts_available(
             ch,
             database,
@@ -945,31 +1026,41 @@ def load(args: argparse.Namespace) -> int:
                 log.error("Validation failed for %s; continuing diagnostic pass: %s", table, exc)
         if validation_failures:
             raise RuntimeError("validation failures:\n" + "\n".join(validation_failures))
+        validated_tables = [report["table"] for report in reports]
+        publication_eligible = (
+            not args.no_publish
+            and not args.dry_run
+            and len(validated_tables) == len(GOLD_TABLES)
+            and set(validated_tables) == set(GOLD_TABLES)
+        )
         ch.insert(
             _candidate_manifest_name(release),
-            [[release, owner_token, datetime.now(timezone.utc), "validated"]],
-            column_names=["release_id", "owner_token", "created_at", "status"],
+            [[
+                release,
+                owner_token,
+                datetime.now(timezone.utc),
+                "validated",
+                json.dumps(validated_tables, separators=(",", ":")),
+                int(publication_eligible),
+                suffix,
+            ]],
+            column_names=[
+                "release_id",
+                "owner_token",
+                "created_at",
+                "status",
+                "validated_tables",
+                "publication_eligible",
+                "candidate_suffix",
+            ],
             database=database,
         )
         if args.no_publish:
             log.info("Validated release %s; publication skipped", release)
             return 0
-        if args.expect_no_active_release and args.expected_active_release is not None:
-            raise ValueError(
-                "--expect-no-active-release and --expected-active-release are mutually exclusive"
-            )
         expected_active_release = (
             None if args.expect_no_active_release else args.expected_active_release
         )
-        if expected_active_release is None and not args.expect_no_active_release:
-            _verify_postgres_session(pg, require_publication_lock=True)
-            expected_active_release = _pointer_release_id(
-                ch,
-                database,
-                "__active_release",
-            )
-        _verify_postgres_session(pg, require_publication_lock=True)
-        assert_expected_active_release(ch, database, expected_active_release)
         publication_started = True
         _verify_postgres_session(pg, require_publication_lock=True)
         _publish_release_locked(

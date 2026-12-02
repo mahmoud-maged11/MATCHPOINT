@@ -67,6 +67,19 @@ chain test publishes its descendant PID through an atomic readiness-file
 replacement, eliminating a fixture-level partial-read race without changing
 process ownership assertions.
 
+The latest local correction persists the actual validated Gold table set,
+publication eligibility, exact release ID, owner token, and deterministic
+candidate suffix in the candidate manifest. Publication requires that persisted
+evidence to match the requested release, caller ownership, complete Gold table
+set, and expected active-release precondition; diagnostic-only and partial
+no-publish candidates remain non-publishable. The expected active release is
+captured at protected lifecycle entry, while the backward-compatible public
+helper captures it once at lock entry rather than recapturing it after
+validation. Rollback verifies the newly acquired publication-lock session
+again after retained-pointer resolution and immediately before pointer
+exchange. These checks reduce stale-worker risk but do not eliminate the
+documented PostgreSQL-to-ClickHouse cross-database atomicity limitation.
+
 ## Git and worktree
 
 - **VERIFIED:** Accepted integration baseline is
@@ -121,6 +134,16 @@ process ownership assertions.
   before pointer inspection, before ownership checks, before each ClickHouse
   drop, and after each drop. Session or serialization uncertainty prevents
   further destructive cleanup.
+- **VERIFIED:** Candidate manifests persist the actual validated table set and
+  an explicit publication-eligibility flag. Publication rejects partial,
+  diagnostic-only, stale, mismatched-release, mismatched-owner, and
+  mismatched-suffix evidence without changing the active pointer.
+- **VERIFIED:** Candidate suffixes are deterministic and bound to the exact
+  release ID. Cleanup authorizes each artifact from persisted manifest evidence
+  rather than trusting caller-supplied or locally recorded table names.
+- **VERIFIED:** The protected lifecycle captures the expected active release
+  before candidate creation and transformation. The rollback path rechecks
+  lock ownership after retained-pointer resolution before exchange.
 - **VERIFIED:** Every supported loader publication and rollback entry point uses
   the shared publication lock and validates actual lock ownership and release
   metadata before pointer mutation. Ownership verification never reacquires
@@ -361,15 +384,19 @@ request path.
   dbt-runner, and protected-warehouse focused suite passed 78 tests in 1.33
   seconds. The separate PostgreSQL integration test module remains unexecuted;
   an explicitly approved isolated database is still required.
-- **VERIFIED in this session:** The seven Phase 5 loader regressions passed
-  first after correcting valid active/retained pointer fixtures, replacing
-  broad advisory-word counts with semantic acquisition/ownership/unlock checks,
-  and preserving candidates when ownership proof is absent.
+- **VERIFIED in this session:** The five manifest-schema regressions passed first
+  after aligning valid FakeClickHouse fixtures with persisted JSON table sets,
+  explicit eligibility, release identity, owner token, and deterministic
+  suffix metadata. Negative cases for missing, malformed, outdated, and
+  mismatched manifests remain fail-closed.
+- **VERIFIED in this session:** Six new publication-safety regressions passed,
+  covering diagnostic-only and partial validation evidence, mismatched suffix
+  and release identity, expected-release capture, and lock loss after retained
+  pointer resolution. Each asserted no active-pointer exchange.
 - **VERIFIED in this session:** The complete ClickHouse Loader contract suite
-  passed 39 tests after adding explicit publication authorization, validation
-  evidence, cleanup-artifact authorization, lock-loss, and cleanup-exception
-  regressions. The complete affected Phase 5 regression suite then passed 101
-  tests in 1.73 seconds.
+  passed 45 tests. The complete affected downstream regression suite passed
+  107 tests in 1.82 seconds, including the loader, protected dbt, process-tree,
+  concurrency, and downstream orchestration tests.
 - **VERIFIED in this session:** The four connection-reconciliation regressions
   passed first. They now assert one unlock attempt where applicable, rollback
   before exactly one close, close after unlock/rollback failures, preservation
@@ -442,7 +469,9 @@ request path.
 
 ## Next implementation step
 
-Prepare this local Phase 5 correction checkpoint for external review. Then
+Prepare this local Phase 5 correction checkpoint for external review. The
+current local diff is limited to the loader, its regression fixtures, and this
+status record; it has not been pushed. Then
 review the pushed upstream DAGs, lock implementation, persisted handoff fields,
 and runtime configuration when available; agree the final handoff schema, add
 only the required adapter validation, and perform Airflow 3.3.2 DAG import and
