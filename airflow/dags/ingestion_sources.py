@@ -1,0 +1,102 @@
+"""MATCHPOINT ingestion: run the 8 collectors into Bronze, then gate on a clean state.
+
+- Manual trigger only (schedule=None): the proposed cadences in loading_strategies.json are not approved
+  (scheduler_enabled=false there).
+- One TaskGroup per source, generated from the registry (no per-source code). egyincs has one task per endpoint.
+- Collector tasks never auto-retry a run: only a busy source lock is retryable (see matchpoint_ingestion.runner).
+- The final gate fails unless every selected source completed AND no run is left in 'running'.
+  `ready_for_dbt` is true only for a NON-bounded run that completed all 8 sources (9 units); bounded or partial-coverage
+  runs return a payload with `ready_for_dbt: false` and the reasons. The gate does not trigger dbt or any downstream DAG.
+- An egyincs endpoint without a checkpoint is never bootstrapped (full history load) unless allow_bootstrap=true.
+- Default parameters are the small ACCEPTANCE limits (bounded, 5 listings, 1 page).
+"""
+from __future__ import annotations
+
+import os
+from datetime import timedelta
+
+import pendulum
+from airflow.sdk import DAG, Param, TaskGroup, get_current_context, task
+from airflow.sdk.exceptions import AirflowFailException, AirflowSkipException
+
+from matchpoint_ingestion import gate as gate_logic, registry, runner
+
+SOURCE_IDS = list(registry.SOURCES)
+
+with DAG(
+    dag_id="ingestion_sources",
+    description="Collect all sources into Bronze with bounded or full loads, then gate.",
+    schedule=None,
+    start_date=pendulum.datetime(2026, 1, 1, tz="UTC"),
+    catchup=False,
+    max_active_runs=1,
+    dagrun_timeout=timedelta(hours=14),
+    tags=["matchpoint", "ingestion"],
+    default_args={"owner": "data-engineering"},
+    params={
+        "sources": Param(SOURCE_IDS, type="array", items={"type": "string", "enum": SOURCE_IDS},
+                         description="Sources to collect in this run."),
+        "load_strategy": Param("bounded", type="string", enum=["bounded", "recurring", "full"],
+                               description="bounded = small test limits; recurring = per-source policy "
+                                           "(egyincs incremental, others full); full = unbounded full load."),
+        "endpoints": Param(["jobs", "lp_course"], type="array",
+                           items={"type": "string", "enum": ["jobs", "lp_course"]},
+                           description="egyincs endpoints to collect (ignored for other sources). Note: "
+                                       "'recurring' on an endpoint with no checkpoint runs --bootstrap = a FULL history load."),
+        "max_jobs": Param(5, type="integer", minimum=1, maximum=200),
+        "max_pages": Param(1, type="integer", minimum=1, maximum=20),
+        "allow_bootstrap": Param(False, type="boolean",
+                                description="Approve --bootstrap (FULL history load) for an egyincs endpoint that has no "
+                                            "checkpoint. Off by default; a missing checkpoint then fails the task."),
+    },
+) as dag:
+
+    @task(retries=2, retry_delay=timedelta(minutes=2), pool=registry.POOL)
+    def collect(source_id: str, endpoint: str | None = None) -> dict:
+        ctx = get_current_context()
+        p = ctx["params"]
+        if source_id not in p["sources"]:
+            raise AirflowSkipException(f"{source_id} not selected for this run")
+        if endpoint is not None and endpoint not in p["endpoints"]:
+            raise AirflowSkipException(f"{source_id}.{endpoint} not selected for this run")
+        src = registry.SOURCES[source_id]
+        strategy = p["load_strategy"]
+        if strategy == "recurring":
+            strategy = src.recurring_strategy
+        try:
+            return runner.collect(
+                source_id, src.mode, endpoint, strategy, p["max_jobs"], p["max_pages"],
+                registry.BOUNDED_TIMEOUT_MINUTES, src.full_timeout_minutes,
+                allow_bootstrap=bool(p.get("allow_bootstrap", False)),
+            )
+        except runner.CollectorRetryable as exc:
+            raise RuntimeError(str(exc))          # ordinary exception -> Airflow retries
+        except runner.CollectorFailure as exc:
+            raise AirflowFailException(str(exc))  # final: never re-collect automatically
+
+    @task(trigger_rule="all_done")
+    def gate() -> dict:
+        ctx = get_current_context()
+        ti, p, dag_run = ctx["ti"], ctx["params"], ctx["dag_run"]
+        results = {u.key: ti.xcom_pull(task_ids=u.full_task_id) for u in gate_logic.selected_units(p)}
+        still_running = runner.running_runs()
+        try:
+            return gate_logic.build_gate_result(
+                params=p, results=results, still_running=still_running,
+                workflow_run_id=dag_run.run_id,
+                logical_date=getattr(dag_run, "logical_date", None) or getattr(dag_run, "run_after", None),
+                git_sha=os.environ.get("MATCHPOINT_GIT_SHA", "unknown"),
+            )
+        except gate_logic.GateClosed as exc:
+            raise AirflowFailException(str(exc))
+
+    collectors = []
+    for source in registry.SOURCES.values():
+        with TaskGroup(group_id=source.id):
+            for unit in source.units():
+                t = collect.override(
+                    task_id=unit.task_id,
+                    execution_timeout=timedelta(minutes=source.full_timeout_minutes),
+                )(source.id, unit.endpoint)
+                collectors.append(t)
+    collectors >> gate()
