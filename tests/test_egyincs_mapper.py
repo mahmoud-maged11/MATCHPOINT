@@ -625,3 +625,40 @@ def test_requirements_placeholder_regression(names, expected):
     )
 
     assert [term["name"] for term in raw_majors] == names
+
+
+@pytest.mark.parametrize(
+    "label, value",
+    [
+        ("Requirements", "Egyptian students; GPA 3.5."),
+        ("Eligibility", "طلاب مصريون؛ سجل أكاديمي متميز."),
+    ],
+)
+def test_explicit_requirements_sections_are_extracted(label, value):
+
+    record = make_record()
+    record["content"] = {
+        "rendered": (
+            f"<p>Scholarship overview. {label}: {value} "
+            "How to apply: submit the application form.</p>"
+        )
+    }
+
+    result = EgyincsMapper.map_record(record)
+
+    assert result.requirements == value
+
+
+def test_unlabeled_description_does_not_become_requirements():
+
+    record = make_record()
+    record["content"] = {
+        "rendered": (
+            "<p>This scholarship welcomes students and describes the "
+            "application process without a requirements section.</p>"
+        )
+    }
+
+    result = EgyincsMapper.map_record(record)
+
+    assert result.requirements is None

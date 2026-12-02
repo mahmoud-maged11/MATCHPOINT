@@ -16,6 +16,29 @@ from scrapers.utils.dates import (
 
 
 class EgyincsMapper:
+    REQUIREMENTS_LABEL_PATTERN = re.compile(
+        r"(?<!\w)(?:requirements?|eligibility|qualifications?|"
+        r"prerequisites?|who can apply|"
+        r"\u0634\u0631\u0648\u0637\s+\u0627\u0644\u062a\u0642\u062f\u064a\u0645|"
+        r"\u0627\u0644\u0634\u0631\u0648\u0637|"
+        r"\u0627\u0644\u0645\u062a\u0637\u0644\u0628\u0627\u062a|"
+        r"\u0627\u0644\u0623\u0647\u0644\u064a\u0629|"
+        r"\u0645\u0624\u0647\u0644\u0627\u062a)"
+        r"\s*[:\-]\s*(?P<value>.+)",
+        re.IGNORECASE,
+    )
+
+    REQUIREMENTS_SECTION_END_PATTERN = re.compile(
+        r"\s+(?:how to apply|application process|application steps|"
+        r"deadline|benefits|program details|what you will learn|"
+        r"\u0637\u0631\u064a\u0642\u0629\s+\u0627\u0644\u062a\u0642\u062f\u064a\u0645|"
+        r"\u0627\u0644\u0645\u0648\u0639\u062f\s+\u0627\u0644\u0646\u0647\u0627\u0626\u064a|"
+        r"\u0645\u0645\u064a\u0632\u0627\u062a|"
+        r"\u062a\u0641\u0627\u0635\u064a\u0644\s+\u0627\u0644\u0628\u0631\u0646\u0627\u0645\u062c)"
+        r"\s*[:\-]",
+        re.IGNORECASE,
+    )
+
     TYPE_MAPPING = {
         "job": "job",
         "internship": "internship",
@@ -158,6 +181,33 @@ class EgyincsMapper:
             for term in terms.get(taxonomy, [])
             if term["name"]
         ])
+
+    @classmethod
+    def extract_requirements(cls, terms, description):
+
+        match = cls.REQUIREMENTS_LABEL_PATTERN.search(
+            description or ""
+        )
+
+        if match:
+            value = match.group("value").strip()
+            section_end = cls.REQUIREMENTS_SECTION_END_PATTERN.search(
+                value
+            )
+
+            if section_end:
+                value = value[:section_end.start()].strip()
+
+            if value:
+                return value
+
+        majors = cls.term_names(terms, "jobs-major")
+
+        return " | ".join(
+            major
+            for major in majors
+            if major.strip() != "\u063a\u064a\u0631 \u0645\u062d\u062f\u062f"
+        ) or None
 
     @classmethod
     def map_values(cls, values, mapping):
@@ -750,15 +800,10 @@ class EgyincsMapper:
             terms, "jobs-qualification"
         )
 
-        majors = cls.term_names(
-            terms, "jobs-major"
+        requirements = cls.extract_requirements(
+            terms,
+            description,
         )
-
-        requirements = " | ".join(
-            major
-            for major in majors
-            if major.strip() != "\u063a\u064a\u0631 \u0645\u062d\u062f\u062f"
-        ) or None
 
         application_url = cls.extract_application_url(
             record
