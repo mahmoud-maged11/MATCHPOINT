@@ -5,6 +5,7 @@ import sys
 import threading
 import time
 import subprocess
+import math
 
 from pathlib import Path
 
@@ -17,6 +18,8 @@ from scrapers.storage.concurrency import (
     ConcurrencyManager,
     LockUnavailableError,
     LockConnectionLostError,
+    WAREHOUSE_KEY,
+    verify_advisory_lock_ownership,
 )
 from matchpoint_process_tree import (
     spawn_owned_process,
@@ -36,6 +39,11 @@ def verify_session(connection):
     try:
 
         connection.execute("SELECT 1").fetchone()
+        verify_advisory_lock_ownership(
+            connection,
+            WAREHOUSE_KEY,
+            shared=False,
+        )
 
     except Exception as error:
 
@@ -151,19 +159,14 @@ def _terminate_owned_process(process):
 
 
 def run_stage(stage, connection):
-
-    dbt = ROOT / ".venv312" / "Scripts" / "dbt.exe"
-
-    if not dbt.is_file():
-        raise FileNotFoundError(dbt)
-
     target = os.environ.get(
         "MATCHPOINT_DBT_TARGET",
         "test",
     )
 
     command = [
-        str(dbt),
+        sys.executable,
+        str(ROOT / "dbt" / "run_dbt.py"),
         stage,
         "--target", target,
         "--profiles-dir", ".",
@@ -176,7 +179,7 @@ def run_stage(stage, connection):
             str(DEFAULT_SUBPROCESS_TIMEOUT_SECONDS),
         )
     )
-    if timeout_seconds <= 0:
+    if not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
         raise ValueError("Subprocess timeout must be positive")
 
     print(

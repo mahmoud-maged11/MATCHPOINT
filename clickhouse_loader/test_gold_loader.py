@@ -34,6 +34,7 @@ class FakeClickHouse:
         self.pointer_rows = list(pointer_rows or [])
         self.pointer_values = dict(pointer_values or {})
         self.manifest_owner_tokens = {}
+        self.manifest_metadata = {}
         self.commands = []
         self.queries = []
         self.inserts = []
@@ -58,6 +59,13 @@ class FakeClickHouse:
                 result.result_rows = [(self.manifest_owner_tokens[name],)]
             else:
                 result.result_rows = []
+            return result
+        if "SELECT release_id, owner_token, status" in sql:
+            name = sql.split("`.`")[-1].split("`")[0]
+            result = Result(0)
+            metadata = self.manifest_metadata.get(name)
+            if metadata is not None:
+                result.result_rows = [metadata]
             return result
         if "SELECT release_id" in sql:
             result = Result(0)
@@ -104,6 +112,11 @@ class FakeClickHouse:
         self.inserts.append((table, rows, column_names, database))
         if table.startswith("__candidate_manifest__"):
             self.manifest_owner_tokens[table] = str(rows[0][1])
+            self.manifest_metadata[table] = (
+                str(rows[0][0]),
+                str(rows[0][1]),
+                str(rows[0][3]),
+            )
         elif table.startswith("__active_release"):
             self.pointer_values[table] = [(rows[0][0],)]
 
@@ -112,6 +125,19 @@ class FakePostgres:
     def __init__(self):
         self.calls = []
         self.closed = 0
+        self.backend_pid = 1001
+        self.lock_owned = True
+        self.lock_database = 4242
+        self.lock_type = "advisory"
+        self.lock_mode = "ExclusiveLock"
+        self.lock_granted = True
+        self.lock_classid = 1
+        self.lock_objid = 2
+        self.lock_objsubid = 1
+        self.last_sql = ""
+        self.rollback_error = None
+        self.close_error = None
+        self.unlock_error = None
 
     class Cursor:
         def __init__(self, owner):
@@ -123,10 +149,32 @@ class FakePostgres:
         def __exit__(self, *args):
             return False
 
-        def execute(self, sql, params):
+        def execute(self, sql, params=None):
+            self.owner.last_sql = sql
             self.owner.calls.append((sql, params))
+            if "pg_advisory_unlock(" in sql and self.owner.unlock_error is not None:
+                raise self.owner.unlock_error
 
         def fetchone(self):
+            if "FROM pg_locks" in self.owner.last_sql:
+                if not self.owner.lock_owned:
+                    return None
+                return (
+                    self.owner.backend_pid,
+                    "matchpoint",
+                    self.owner.backend_pid,
+                    self.owner.lock_database,
+                    self.owner.lock_type,
+                    self.owner.lock_mode,
+                    self.owner.lock_granted,
+                    self.owner.lock_classid,
+                    self.owner.lock_objid,
+                    self.owner.lock_objsubid,
+                )
+            if "pg_try_advisory_lock" in self.owner.last_sql:
+                return (True,)
+            if "pg_advisory_unlock" in self.owner.last_sql:
+                return (True,)
             return (True,)
 
     def cursor(self):
@@ -134,25 +182,164 @@ class FakePostgres:
 
     def rollback(self):
         self.calls.append(("ROLLBACK", None))
+        if self.rollback_error is not None:
+            raise self.rollback_error
 
     def close(self):
+        self.calls.append(("CLOSE", None))
         self.closed = 1
+        if self.close_error is not None:
+            raise self.close_error
 
 
 class LoaderContractTests(unittest.TestCase):
+    @staticmethod
+    def _seed_manifest(ch, release, owner="owner-a", status="validated"):
+        manifest = _candidate_manifest_name(release)
+        ch.tables.add(manifest)
+        ch.manifest_owner_tokens[manifest] = owner
+        ch.manifest_metadata[manifest] = (release, owner, status)
+
+    @staticmethod
+    def _assert_publication_lock_protocol(testcase, pg):
+        acquisitions = [
+            call for call in pg.calls
+            if "pg_try_advisory_lock(" in call[0]
+        ]
+        ownership_checks = [
+            call for call in pg.calls
+            if "FROM pg_locks" in call[0]
+        ]
+        unlocks = [
+            call for call in pg.calls
+            if "pg_advisory_unlock(" in call[0]
+        ]
+
+        testcase.assertEqual(len(acquisitions), 1)
+        testcase.assertGreaterEqual(len(ownership_checks), 1)
+        testcase.assertEqual(len(unlocks), 1)
+        for sql, params in ownership_checks:
+            testcase.assertEqual(
+                params,
+                (
+                    gold_loader.PUBLICATION_LOCK_NAME,
+                    gold_loader.PUBLICATION_LOCK_NAME,
+                ),
+            )
+            testcase.assertIn("locks.pid = pg_backend_pid()", sql)
+            testcase.assertIn("locks.database = (", sql)
+            testcase.assertIn("WHERE datname = current_database()", sql)
+            testcase.assertIn("locks.mode = 'ExclusiveLock'", sql)
+            testcase.assertIn("locks.granted", sql)
+            testcase.assertIn(
+                "locks.classid = ((hashtext(%s)::bigint >> 32) & 4294967295)",
+                sql,
+            )
+            testcase.assertIn(
+                "locks.objid = ((hashtext(%s)::bigint) & 4294967295)",
+                sql,
+            )
+            testcase.assertIn("locks.objsubid = 1", sql)
+
+    @staticmethod
+    def _assert_connection_cleanup(testcase, pg):
+        operations = [call[0] for call in pg.calls]
+        testcase.assertEqual(operations.count("CLOSE"), 1)
+        testcase.assertIn("ROLLBACK", operations)
+        testcase.assertLess(operations.index("ROLLBACK"), operations.index("CLOSE"))
+        testcase.assertEqual(
+            sum("pg_advisory_unlock(" in operation for operation in operations),
+            1,
+        )
+        testcase.assertEqual(pg.closed, 1)
+
+    def test_healthy_postgres_session_without_required_lock_fails_closed(self):
+        pg = FakePostgres()
+        pg.lock_owned = False
+
+        with self.assertRaises(PublicationSessionLostError):
+            gold_loader._verify_postgres_session(
+                pg,
+                require_publication_lock=True,
+            )
+
+        self.assertFalse(any("pg_try_advisory_lock(" in sql for sql, _ in pg.calls))
+
     def test_publication_swaps_only_one_active_pointer(self):
         tables = set(GOLD_TABLES)
         tables.update(f"{table}__release_r1" for table in GOLD_TABLES)
         tables.add("__active_release")
-        ch = FakeClickHouse(tables)
+        ch = FakeClickHouse(
+            tables,
+            pointer_values={"__active_release": [("r0",)]},
+        )
         pg = FakePostgres()
-        publish_release(ch, "acceptance", list(GOLD_TABLES), "__release_r1", "r1", pg=pg)
+        self._seed_manifest(ch, "r1")
+        publish_release(
+            ch,
+            "acceptance",
+            list(GOLD_TABLES),
+            "__release_r1",
+            "r1",
+            pg=pg,
+            owner_token="owner-a",
+            validated_tables=list(GOLD_TABLES),
+        )
         self.assertEqual(len([c for c in ch.commands if c.startswith("EXCHANGE TABLES")]), 1)
         self.assertIn("__active_release__r1", ch.tables)
-        self.assertEqual(
-            len([call for call in pg.calls if "advisory" in call[0]]),
-            2,
+        self._assert_publication_lock_protocol(self, pg)
+
+    def test_publication_requires_explicit_owner_and_validation_evidence(self):
+        tables = set(GOLD_TABLES)
+        tables.update(f"{table}__release_r1" for table in GOLD_TABLES)
+        tables.add("__active_release")
+        ch = FakeClickHouse(
+            tables,
+            pointer_values={"__active_release": [("r0",)]},
         )
+        pg = FakePostgres()
+        self._seed_manifest(ch, "r1")
+
+        with self.assertRaisesRegex(RuntimeError, "explicit candidate ownership"):
+            publish_release(
+                ch,
+                "acceptance",
+                list(GOLD_TABLES),
+                "__release_r1",
+                "r1",
+                pg=pg,
+                expected_active_release="r0",
+            )
+
+        self.assertFalse(any(command.startswith("EXCHANGE TABLES") for command in ch.commands))
+        self.assertEqual(ch.pointer_values["__active_release"], [("r0",)])
+
+    def test_publication_rejects_unvalidated_candidate(self):
+        tables = set(GOLD_TABLES)
+        tables.update(f"{table}__release_r1" for table in GOLD_TABLES)
+        tables.add("__active_release")
+        ch = FakeClickHouse(
+            tables,
+            pointer_values={"__active_release": [("r0",)]},
+        )
+        pg = FakePostgres()
+        self._seed_manifest(ch, "r1", status="loading")
+
+        with self.assertRaisesRegex(RuntimeError, "validation evidence"):
+            publish_release(
+                ch,
+                "acceptance",
+                list(GOLD_TABLES),
+                "__release_r1",
+                "r1",
+                pg=pg,
+                owner_token="owner-a",
+                validated_tables=list(GOLD_TABLES),
+                expected_active_release="r0",
+            )
+
+        self.assertFalse(any(command.startswith("EXCHANGE TABLES") for command in ch.commands))
+        self.assertEqual(ch.pointer_values["__active_release"], [("r0",)])
 
     def test_partial_selection_is_allowed_only_for_diagnostic_workflows(self):
         self.assertEqual(
@@ -164,6 +351,7 @@ class LoaderContractTests(unittest.TestCase):
 
     def test_active_release_id_collision_fails_without_mutation(self):
         ch = FakeClickHouse({"__active_release"}, pointer_rows=[("r1",)])
+        pg = FakePostgres()
 
         with self.assertRaisesRegex(RuntimeError, "already the active"):
             assert_release_artifacts_available(
@@ -172,6 +360,7 @@ class LoaderContractTests(unittest.TestCase):
                 ["fct_opportunities"],
                 "__release_r1",
                 "r1",
+                pg=pg,
             )
 
         self.assertEqual(ch.commands, [])
@@ -181,6 +370,7 @@ class LoaderContractTests(unittest.TestCase):
             {"__active_release__r1"},
             pointer_values={"__active_release__r1": [("r1",)]},
         )
+        pg = FakePostgres()
 
         with self.assertRaisesRegex(RuntimeError, "already retained"):
             assert_release_artifacts_available(
@@ -189,12 +379,14 @@ class LoaderContractTests(unittest.TestCase):
                 ["fct_opportunities"],
                 "__release_r1",
                 "r1",
+                pg=pg,
             )
 
         self.assertEqual(ch.commands, [])
 
     def test_duplicate_workflow_candidate_collision_fails_without_mutation(self):
         ch = FakeClickHouse({"fct_opportunities__release_r1"})
+        pg = FakePostgres()
 
         with self.assertRaisesRegex(RuntimeError, "candidate table artifacts"):
             assert_release_artifacts_available(
@@ -203,6 +395,7 @@ class LoaderContractTests(unittest.TestCase):
                 ["fct_opportunities"],
                 "__release_r1",
                 "r1",
+                pg=pg,
             )
 
         self.assertEqual(ch.commands, [])
@@ -210,6 +403,7 @@ class LoaderContractTests(unittest.TestCase):
     def test_duplicate_workflow_manifest_collision_fails_without_mutation(self):
         manifest = _candidate_manifest_name("r1")
         ch = FakeClickHouse({manifest})
+        pg = FakePostgres()
 
         with self.assertRaisesRegex(RuntimeError, "candidate ownership metadata"):
             assert_release_artifacts_available(
@@ -218,41 +412,108 @@ class LoaderContractTests(unittest.TestCase):
                 ["fct_opportunities"],
                 "__release_r1",
                 "r1",
+                pg=pg,
             )
 
         self.assertEqual(ch.commands, [])
 
     def test_candidate_cleanup_cannot_remove_unowned_or_retained_artifacts(self):
         ch = FakeClickHouse({
-            "candidate__release_r1",
+            "fct_opportunities__release_r1",
             "other__release_r1",
             "__active_release",
             "__active_release__previous",
+        }, pointer_values={
+            "__active_release": [("previous",)],
+            "__active_release__previous": [("previous",)],
         })
+        pg = FakePostgres()
+        self._seed_manifest(ch, "r1")
 
         cleanup_candidate_artifacts(
             ch,
             "acceptance",
-            {"candidate__release_r1"},
+            {"fct_opportunities__release_r1"},
+            pg=pg,
+            release="r1",
+            owner_token="owner-a",
         )
 
-        self.assertNotIn("candidate__release_r1", ch.tables)
+        self.assertNotIn("fct_opportunities__release_r1", ch.tables)
         self.assertIn("other__release_r1", ch.tables)
         self.assertIn("__active_release", ch.tables)
         self.assertIn("__active_release__previous", ch.tables)
 
+    def test_candidate_cleanup_rejects_unrelated_artifact_even_with_matching_manifest(self):
+        candidate = "fct_opportunities__release_r1"
+        unrelated = "unrelated_table__release_r1"
+        manifest = _candidate_manifest_name("r1")
+        ch = FakeClickHouse(
+            {candidate, unrelated, manifest, "__active_release"},
+            pointer_values={"__active_release": [("r0",)]},
+        )
+        pg = FakePostgres()
+        self._seed_manifest(ch, "r1")
+
+        with self.assertRaisesRegex(RuntimeError, "not authorized"):
+            cleanup_candidate_artifacts(
+                ch,
+                "acceptance",
+                {unrelated},
+                pg=pg,
+                release="r1",
+                owner_token="owner-a",
+            )
+
+        self.assertIn(candidate, ch.tables)
+        self.assertIn(unrelated, ch.tables)
+        self.assertIn(manifest, ch.tables)
+
+    def test_cleanup_lock_loss_stops_before_destructive_action(self):
+        class LossBeforeCleanup(FakePostgres):
+            def __init__(self):
+                super().__init__()
+                self.lock_checks = 0
+
+            class Cursor(FakePostgres.Cursor):
+                def fetchone(self):
+                    if "FROM pg_locks" in self.owner.last_sql:
+                        self.owner.lock_checks += 1
+                        if self.owner.lock_checks >= 2:
+                            return None
+                    return super().fetchone()
+
+        candidate = "fct_opportunities__release_r1"
+        ch = FakeClickHouse(
+            {candidate, _candidate_manifest_name("r1"), "__active_release"},
+            pointer_values={"__active_release": [("r0",)]},
+        )
+        self._seed_manifest(ch, "r1")
+        pg = LossBeforeCleanup()
+
+        with self.assertRaises(PublicationSessionLostError):
+            cleanup_candidate_artifacts(
+                ch,
+                "acceptance",
+                {candidate},
+                pg=pg,
+                release="r1",
+                owner_token="owner-a",
+            )
+
+        self.assertIn(candidate, ch.tables)
+        self.assertFalse(any(command.startswith("DROP TABLE") for command in ch.commands))
+
     def test_rollback_uses_the_shared_publication_lock(self):
         ch = FakeClickHouse(
             {"__active_release", "__active_release__r0"},
+            pointer_rows=[("r1",)],
             pointer_values={"__active_release__r0": [("r0",)]},
         )
         pg = FakePostgres()
         rollback_release(ch, "acceptance", "r0", pg=pg)
         self.assertEqual(len([c for c in ch.commands if c.startswith("EXCHANGE TABLES")]), 1)
-        self.assertEqual(
-            len([call for call in pg.calls if "advisory" in call[0]]),
-            2,
-        )
+        self._assert_publication_lock_protocol(self, pg)
 
     def test_publication_session_loss_during_candidate_creation_cleans_only_owned_artifact(self):
         class LossyPostgres(FakePostgres):
@@ -283,8 +544,9 @@ class LoaderContractTests(unittest.TestCase):
                 "CREATE TABLE `acceptance`.`fct_opportunities__release_r1` (x UInt8)",
             )
 
-        cleanup_candidate_artifacts(ch, "acceptance", owned)
-        self.assertNotIn("fct_opportunities__release_r1", ch.tables)
+        with self.assertRaisesRegex(RuntimeError, "ownership manifest"):
+            cleanup_candidate_artifacts(ch, "acceptance", owned)
+        self.assertIn("fct_opportunities__release_r1", ch.tables)
         self.assertIn("other__release_r1", ch.tables)
         self.assertIn("__active_release", ch.tables)
         self.assertIn("__active_release__previous", ch.tables)
@@ -295,6 +557,7 @@ class LoaderContractTests(unittest.TestCase):
         candidate = "fct_opportunities__release_r1"
         ch = FakeClickHouse({candidate, manifest})
         ch.manifest_owner_tokens[manifest] = "owner-a"
+        ch.manifest_metadata[manifest] = (release, "owner-a", "loading")
         pg = FakePostgres()
 
         with patch.object(gold_loader, "_connect", return_value=(pg, ch)):
@@ -307,13 +570,9 @@ class LoaderContractTests(unittest.TestCase):
 
         self.assertNotIn(candidate, ch.tables)
         self.assertNotIn(manifest, ch.tables)
-        self.assertTrue(any("SELECT owner_token" in query for query in ch.queries))
-        self.assertEqual(
-            len([call for call in pg.calls if "advisory" in call[0]]),
-            2,
-        )
-        self.assertEqual(pg.calls[-1][0], "ROLLBACK")
-        self.assertEqual(pg.closed, 1)
+        self.assertTrue(any("SELECT release_id, owner_token, status" in query for query in ch.queries))
+        self._assert_publication_lock_protocol(self, pg)
+        self._assert_connection_cleanup(self, pg)
 
     def test_publication_session_loss_preserves_unverified_candidate(self):
         release = "r1"
@@ -321,6 +580,7 @@ class LoaderContractTests(unittest.TestCase):
         candidate = "fct_opportunities__release_r1"
         ch = FakeClickHouse({candidate, manifest})
         ch.manifest_owner_tokens[manifest] = "owner-a"
+        ch.manifest_metadata[manifest] = (release, "owner-a", "loading")
         pg = FakePostgres()
 
         with patch.object(gold_loader, "_connect", return_value=(pg, ch)):
@@ -334,9 +594,8 @@ class LoaderContractTests(unittest.TestCase):
 
         self.assertIn(candidate, ch.tables)
         self.assertIn(manifest, ch.tables)
-        self.assertEqual(len([call for call in pg.calls if "advisory" in call[0]]), 2)
-        self.assertEqual(pg.calls[-1][0], "ROLLBACK")
-        self.assertEqual(pg.closed, 1)
+        self._assert_publication_lock_protocol(self, pg)
+        self._assert_connection_cleanup(self, pg)
 
     def test_publication_session_loss_preserves_candidate_already_published(self):
         release = "r1"
@@ -344,6 +603,7 @@ class LoaderContractTests(unittest.TestCase):
         candidate = "fct_opportunities__release_r1"
         ch = FakeClickHouse({candidate, manifest, "__active_release"}, pointer_rows=[(release,)])
         ch.manifest_owner_tokens[manifest] = "owner-a"
+        ch.manifest_metadata[manifest] = (release, "owner-a", "loading")
         pg = FakePostgres()
 
         with patch.object(gold_loader, "_connect", return_value=(pg, ch)):
@@ -356,9 +616,8 @@ class LoaderContractTests(unittest.TestCase):
 
         self.assertIn(candidate, ch.tables)
         self.assertIn(manifest, ch.tables)
-        self.assertEqual(len([call for call in pg.calls if "advisory" in call[0]]), 2)
-        self.assertEqual(pg.calls[-1][0], "ROLLBACK")
-        self.assertEqual(pg.closed, 1)
+        self._assert_publication_lock_protocol(self, pg)
+        self._assert_connection_cleanup(self, pg)
 
     def test_publication_session_loss_preserves_candidate_for_retained_release(self):
         release = "r1"
@@ -370,6 +629,7 @@ class LoaderContractTests(unittest.TestCase):
             pointer_values={retained: [(release,)]},
         )
         ch.manifest_owner_tokens[manifest] = "owner-a"
+        ch.manifest_metadata[manifest] = (release, "owner-a", "loading")
         pg = FakePostgres()
 
         with patch.object(gold_loader, "_connect", return_value=(pg, ch)):
@@ -382,8 +642,8 @@ class LoaderContractTests(unittest.TestCase):
 
         self.assertIn(candidate, ch.tables)
         self.assertIn(manifest, ch.tables)
-        self.assertEqual(pg.calls[-1][0], "ROLLBACK")
-        self.assertEqual(pg.closed, 1)
+        self._assert_publication_lock_protocol(self, pg)
+        self._assert_connection_cleanup(self, pg)
 
     def test_retained_release_collision_uses_stored_id_not_pointer_name(self):
         retained = "__active_release__previous_name"
@@ -391,6 +651,7 @@ class LoaderContractTests(unittest.TestCase):
             {retained},
             pointer_values={retained: [("r1",)]},
         )
+        pg = FakePostgres()
 
         with self.assertRaisesRegex(RuntimeError, "already retained"):
             assert_release_artifacts_available(
@@ -399,6 +660,7 @@ class LoaderContractTests(unittest.TestCase):
                 ["fct_opportunities"],
                 "__release_r1",
                 "r1",
+                pg=pg,
             )
 
         self.assertEqual(ch.commands, [])
@@ -432,6 +694,49 @@ class LoaderContractTests(unittest.TestCase):
                 )
 
         reconcile.assert_called_once()
+
+    def test_reconciliation_attempts_close_when_rollback_fails(self):
+        release = "r1"
+        manifest = _candidate_manifest_name(release)
+        candidate = "fct_opportunities__release_r1"
+        ch = FakeClickHouse({candidate, manifest})
+        ch.manifest_metadata[manifest] = (release, "owner-a", "loading")
+        pg = FakePostgres()
+        pg.rollback_error = RuntimeError("rollback cleanup failed")
+        pg.close_error = RuntimeError("close cleanup failed")
+
+        with patch.object(gold_loader, "_connect", return_value=(pg, ch)):
+            with self.assertRaisesRegex(RuntimeError, "ownership could not be verified"):
+                _reconcile_orphaned_candidates(
+                    "acceptance",
+                    release,
+                    {candidate},
+                    "owner-b",
+                )
+
+        self._assert_publication_lock_protocol(self, pg)
+        self._assert_connection_cleanup(self, pg)
+
+    def test_reconciliation_attempts_close_when_unlock_fails(self):
+        release = "r1"
+        manifest = _candidate_manifest_name(release)
+        candidate = "fct_opportunities__release_r1"
+        ch = FakeClickHouse({candidate, manifest})
+        ch.manifest_metadata[manifest] = (release, "owner-a", "loading")
+        pg = FakePostgres()
+        pg.unlock_error = RuntimeError("unlock cleanup failed")
+
+        with patch.object(gold_loader, "_connect", return_value=(pg, ch)):
+            with self.assertRaisesRegex(RuntimeError, "ownership could not be verified"):
+                _reconcile_orphaned_candidates(
+                    "acceptance",
+                    release,
+                    {candidate},
+                    "owner-b",
+                )
+
+        self._assert_publication_lock_protocol(self, pg)
+        self._assert_connection_cleanup(self, pg)
 
     def test_expected_active_release_rejects_stale_worker_without_pointer_change(self):
         ch = FakeClickHouse({"__active_release"}, pointer_rows=[("r2",)])

@@ -7,7 +7,7 @@ are intentionally excluded.
 
 ## Current phase
 
-**VERIFIED - Phase 4 data-quality gate and cross-platform ownership hardening (local checkpoint).**
+**VERIFIED - Phase 5 loader integration and publication-safety correction (local checkpoint).**
 
 The framework-neutral downstream lifecycle, Airflow adapter scaffold, protected
 dbt callback boundary, Bronze readiness gate, loader monitoring, expected active
@@ -47,6 +47,25 @@ lock sessions are verified before and after every reconciliation cleanup
 action; failed proof preserves artifacts. The existing dbt seed/run/test gate
 and loader row-count, fingerprint, key, and publication validation remain the
 production quality gates; historical test-count snapshots are not thresholds.
+
+Phase 5 corrects advisory-lock verification and its test contract. PostgreSQL
+checks now verify the current backend PID, current database identity, advisory
+lock type, requested ExclusiveLock or ShareLock mode, granted status, and
+signed bigint classid/objid encoding without reacquiring the lock. Loader
+pointer fixtures distinguish valid published metadata from empty, malformed,
+duplicated, and unreadable negative cases. Candidate cleanup preserves
+artifacts whenever a manifest, owner token, active/retained pointer, or fresh
+lock session cannot prove authorized ownership.
+
+The current correction additionally requires explicit persisted candidate
+ownership and validation evidence before publication, rejects unauthorized
+cleanup artifact names, and rechecks the lock immediately before cleanup,
+publication, and rollback mutations. Reconciliation and loader finalization
+accumulate unlock/rollback/close cleanup failures so the connection is always
+closed and the original lifecycle exception remains primary. The real wrapper
+chain test publishes its descendant PID through an atomic readiness-file
+replacement, eliminating a fixture-level partial-read race without changing
+process ownership assertions.
 
 ## Git and worktree
 
@@ -102,6 +121,10 @@ production quality gates; historical test-count snapshots are not thresholds.
   before pointer inspection, before ownership checks, before each ClickHouse
   drop, and after each drop. Session or serialization uncertainty prevents
   further destructive cleanup.
+- **VERIFIED:** Every supported loader publication and rollback entry point uses
+  the shared publication lock and validates actual lock ownership and release
+  metadata before pointer mutation. Ownership verification never reacquires
+  the advisory lock.
 - **VERIFIED:** Fresh reconciliation connections roll back and close on both
   success and failure. Cleanup or reconciliation errors do not replace the
   original ownership or session-loss failure.
@@ -336,8 +359,31 @@ request path.
   malformed, multi-row, and unreadable active-pointer metadata.
 - **VERIFIED in this session:** The applicable downstream, loader, process-tree,
   dbt-runner, and protected-warehouse focused suite passed 78 tests in 1.33
-  seconds. The separate PostgreSQL integration test module remains dependency
-  gated because `psycopg` is not installed in the dedicated test environment.
+  seconds. The separate PostgreSQL integration test module remains unexecuted;
+  an explicitly approved isolated database is still required.
+- **VERIFIED in this session:** The seven Phase 5 loader regressions passed
+  first after correcting valid active/retained pointer fixtures, replacing
+  broad advisory-word counts with semantic acquisition/ownership/unlock checks,
+  and preserving candidates when ownership proof is absent.
+- **VERIFIED in this session:** The complete ClickHouse Loader contract suite
+  passed 39 tests after adding explicit publication authorization, validation
+  evidence, cleanup-artifact authorization, lock-loss, and cleanup-exception
+  regressions. The complete affected Phase 5 regression suite then passed 101
+  tests in 1.73 seconds.
+- **VERIFIED in this session:** The four connection-reconciliation regressions
+  passed first. They now assert one unlock attempt where applicable, rollback
+  before exactly one close, close after unlock/rollback failures, preservation
+  of the original ownership exception, and protection of active, retained,
+  and unverified candidates.
+- **VERIFIED in this session:** The real stubborn wrapper-to-dbt chain test
+  passed first after the readiness signal was made atomic; the complete
+  process/dbt/loader/protected-warehouse/concurrency focused suite passed
+  101 tests. No arbitrary sleep, assertion removal, live transformation, or
+  publication was introduced.
+- **VERIFIED in this session:** The dedicated Python 3.12 test environment
+  passed `pip check`; pinned scraper imports and
+  `tests.test_final_concurrency_contract` imported successfully, and pytest
+  collected all 80 tests before the additional ownership regressions.
 - **VERIFIED:** The lifecycle reconciliation regression asserts initial release
   capture, exactly one loader invocation, lock-loss detection, one
   post-failure reconciliation, no retry/rollback argument, and refusal to
@@ -352,6 +398,7 @@ request path.
 - **VERIFIED:** `airflow/tests/test_downstream_orchestration.py`
 - **VERIFIED:** `dbt/run_protected.py`
 - **VERIFIED:** `tests/test_protected_warehouse.py`
+- **VERIFIED:** `scrapers/storage/concurrency.py`
 - **VERIFIED:** `clickhouse_loader/gold_loader.py`
 - **VERIFIED:** `clickhouse_loader/test_gold_loader.py`
 - **VERIFIED:** `tests/test_run_dbt.py`
@@ -395,7 +442,7 @@ request path.
 
 ## Next implementation step
 
-Prepare this local Phase 4 correction checkpoint for external review. Then
+Prepare this local Phase 5 correction checkpoint for external review. Then
 review the pushed upstream DAGs, lock implementation, persisted handoff fields,
 and runtime configuration when available; agree the final handoff schema, add
 only the required adapter validation, and perform Airflow 3.3.2 DAG import and

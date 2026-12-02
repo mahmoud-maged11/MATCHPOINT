@@ -59,6 +59,12 @@ def _windows_kernel32() -> Any:
     kernel32.SetInformationJobObject.restype = wintypes.BOOL
     kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
     kernel32.AssignProcessToJobObject.restype = wintypes.BOOL
+    kernel32.IsProcessInJob.argtypes = [
+        wintypes.HANDLE,
+        wintypes.HANDLE,
+        ctypes.POINTER(wintypes.BOOL),
+    ]
+    kernel32.IsProcessInJob.restype = wintypes.BOOL
     kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
     kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
     kernel32.Thread32First.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
@@ -156,6 +162,30 @@ def _windows_job_handle(process: Any) -> Any | None:
     return handle
 
 
+def _verify_inherited_windows_job(process: Any) -> None:
+    """Verify that a nested child inherited a Windows Job Object boundary."""
+
+    if os.name != "nt" or not isinstance(process, _REAL_POPEN_TYPE):
+        return
+
+    process_handle = getattr(process, "_handle", None)
+    if not process_handle:
+        raise ProcessOwnershipError(
+            "Nested child has no verifiable Windows process handle"
+        )
+
+    kernel32 = _windows_kernel32()
+    in_job = wintypes.BOOL()
+    if not kernel32.IsProcessInJob(process_handle, None, ctypes.byref(in_job)):
+        raise _windows_ownership_error(
+            "Unable to verify inherited Windows Job Object ownership"
+        )
+    if not in_job.value:
+        raise ProcessOwnershipError(
+            "Nested child did not inherit a Windows Job Object boundary"
+        )
+
+
 def _resume_suspended_windows_process(process: Any) -> None:
     """Resume a root only after its Job Object ownership is established."""
 
@@ -228,6 +258,8 @@ def spawn_owned_process(command: list[str] | tuple[str, ...], **kwargs: Any) -> 
         if job_handle is not None:
             setattr(process, "_matchpoint_job_handle", job_handle)
             _resume_suspended_windows_process(process)
+        elif os.name == "nt" and not root_boundary:
+            _verify_inherited_windows_job(process)
     except ProcessOwnershipError:
         # The process is ours, but it is not yet safely owned. Stop it before
         # surfacing the failure; never continue with an unverifiable child.

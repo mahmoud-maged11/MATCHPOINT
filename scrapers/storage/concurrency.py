@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import time
 
@@ -32,6 +33,9 @@ class LockUnavailableError(ConcurrencyError):
 
 class LockConnectionLostError(ConcurrencyError):
     """The connection protecting a lock was lost."""
+
+
+logger = logging.getLogger(__name__)
 
 
 def lock_key(namespace, *parts):
@@ -98,7 +102,7 @@ class ConcurrencyManager:
     @staticmethod
     def ensure_connection(connection):
 
-        if connection.closed or connection.broken:
+        if getattr(connection, "closed", 0) or getattr(connection, "broken", False):
 
             raise LockConnectionLostError(
                 "Lock connection is unavailable"
@@ -176,14 +180,31 @@ class ConcurrencyManager:
                 )
             )
 
+        verify_advisory_lock_ownership(
+            connection,
+            key,
+            shared=shared,
+        )
+
+        body_error = None
         try:
 
             yield connection
 
+        except BaseException as error:
+
+            body_error = error
+            raise
+
         finally:
+            try:
 
-            if not connection.closed and not connection.broken:
-
+                self.ensure_connection(connection)
+                verify_advisory_lock_ownership(
+                    connection,
+                    key,
+                    shared=shared,
+                )
                 released = connection.execute(
                     release_sql,
                     (key,),
@@ -194,6 +215,16 @@ class ConcurrencyManager:
                     raise ConcurrencyError(
                         f"Lock ownership lost: {label}"
                     )
+
+            except BaseException:
+
+                if body_error is None:
+                    raise
+
+                logger.exception(
+                    "Failed to release %s after the protected operation failed",
+                    label,
+                )
 
     @staticmethod
     def validate_scope(source, scope):
@@ -309,3 +340,58 @@ class ConcurrencyManager:
             ):
 
                 yield connection
+
+
+def verify_advisory_lock_ownership(connection, key, *, shared=False):
+    """Verify an existing advisory lock without reacquiring it."""
+
+    ConcurrencyManager.ensure_connection(connection)
+    mode = "ShareLock" if shared else "ExclusiveLock"
+    unsigned_key = key & ((1 << 64) - 1)
+    expected_classid = (unsigned_key >> 32) & 0xFFFFFFFF
+    expected_objid = unsigned_key & 0xFFFFFFFF
+    try:
+        row = connection.execute(
+            """
+            SELECT pg_backend_pid(), current_database(), locks.pid,
+                   locks.database, locks.locktype, locks.mode,
+                   locks.granted, locks.classid, locks.objid, locks.objsubid
+            FROM pg_locks AS locks
+            WHERE locks.pid = pg_backend_pid()
+              AND locks.database = (
+                    SELECT oid FROM pg_database
+                    WHERE datname = current_database()
+              )
+              AND locks.locktype = 'advisory'
+              AND locks.mode = %s
+              AND locks.granted
+              AND locks.classid = ((%s::bigint >> 32) & 4294967295)
+              AND locks.objid = (%s::bigint & 4294967295)
+              AND locks.objsubid = 1
+            """,
+            (mode, key, key),
+        ).fetchone()
+    except Exception as error:
+        raise LockConnectionLostError(
+            "Unable to verify PostgreSQL advisory-lock ownership"
+        ) from error
+
+    if (
+        not row
+        or len(row) < 10
+        or row[0] != row[2]
+        or not isinstance(row[1], str)
+        or not row[1]
+        or row[3] in (None, 0)
+        or row[4] != "advisory"
+        or row[5] != mode
+        or row[6] is not True
+        or row[7] != expected_classid
+        or row[8] != expected_objid
+        or row[9] != 1
+    ):
+        raise LockConnectionLostError(
+            "PostgreSQL advisory-lock ownership was lost"
+        )
+
+    return row[0]

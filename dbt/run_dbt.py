@@ -11,6 +11,7 @@ or evaluating larger workloads.
 from __future__ import annotations
 
 import os
+import math
 import subprocess
 import sys
 from typing import Any
@@ -116,7 +117,7 @@ def main(arguments: list[str] | None = None) -> int:
                 str(DEFAULT_TIMEOUT_SECONDS),
             )
         )
-        if timeout_seconds <= 0:
+        if not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
             raise ValueError("MATCHPOINT_SUBPROCESS_TIMEOUT_SECONDS must be positive")
 
         process = spawn_owned_process(

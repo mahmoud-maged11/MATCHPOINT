@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import math
 import os
 import re
 import signal
@@ -301,11 +302,14 @@ def validate_environment(config: EnvironmentConfig) -> EnvironmentConfig:
         raise ConfigurationError("ClickHouse port is invalid")
     if not config.clickhouse_database.strip():
         raise ConfigurationError("ClickHouse database is required")
-    if config.lock_timeout_seconds <= 0:
+    if not math.isfinite(config.lock_timeout_seconds) or config.lock_timeout_seconds <= 0:
         raise ConfigurationError("Warehouse lock timeout must be positive")
     if config.loader_batch_size <= 0:
         raise ConfigurationError("Loader batch size must be positive")
-    if config.subprocess_timeout_seconds <= 0:
+    if (
+        not math.isfinite(config.subprocess_timeout_seconds)
+        or config.subprocess_timeout_seconds <= 0
+    ):
         raise ConfigurationError("Subprocess timeout must be positive")
 
     required_paths = (
@@ -489,9 +493,12 @@ def _run_owned_process(
     poll_interval_seconds: float = 0.5,
     cancel_event: threading.Event | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    if timeout_seconds <= 0:
+    if not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
         raise ConfigurationError("Subprocess timeout must be positive")
-    if poll_interval_seconds < 0:
+    if (
+        not math.isfinite(poll_interval_seconds)
+        or poll_interval_seconds < 0
+    ):
         raise ConfigurationError("Subprocess poll interval cannot be negative")
 
     process = spawn_owned_process(

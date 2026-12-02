@@ -34,6 +34,8 @@ GOLD_TABLES = (
     "mart_opportunities_by_work_mode", "mart_opportunity_lifecycle_trends",
     "mart_skill_demand",
 )
+PUBLICATION_LOCK_NAME = "matchpoint.clickhouse.gold.publication"
+_CAPTURE_ACTIVE_RELEASE = object()
 
 
 class PublicationSessionLostError(RuntimeError):
@@ -258,14 +260,14 @@ def _acquire_publication_lock(pg) -> None:
     _verify_postgres_session(pg)
     with pg.cursor() as cur:
         cur.execute("SELECT pg_try_advisory_lock(hashtext(%s))",
-                    ("matchpoint.clickhouse.gold.publication",))
+                    (PUBLICATION_LOCK_NAME,))
         if not cur.fetchone()[0]:
             raise RuntimeError("another ClickHouse publication is already running")
-    _verify_postgres_session(pg)
+    _verify_postgres_session(pg, require_publication_lock=True)
 
 
-def _verify_postgres_session(pg) -> None:
-    """Fail closed when the publication lock-owning session is unavailable."""
+def _verify_postgres_session(pg, *, require_publication_lock=False) -> None:
+    """Verify connectivity and, when requested, actual publication-lock ownership."""
 
     if getattr(pg, "closed", 0):
         raise PublicationSessionLostError("PostgreSQL publication session is unavailable")
@@ -273,6 +275,46 @@ def _verify_postgres_session(pg) -> None:
         with pg.cursor() as cur:
             cur.execute("SELECT 1", ())
             row = cur.fetchone()
+            if row and row[0] == 1 and require_publication_lock:
+                cur.execute(
+                    """
+                    SELECT pg_backend_pid(), current_database(), locks.pid,
+                           locks.database, locks.locktype, locks.mode,
+                           locks.granted, locks.classid, locks.objid,
+                           locks.objsubid
+                    FROM pg_locks AS locks
+                    WHERE locks.pid = pg_backend_pid()
+                      AND locks.database = (
+                            SELECT oid FROM pg_database
+                            WHERE datname = current_database()
+                      )
+                      AND locks.locktype = 'advisory'
+                      AND locks.mode = 'ExclusiveLock'
+                      AND locks.granted
+                      AND locks.classid = ((hashtext(%s)::bigint >> 32) & 4294967295)
+                      AND locks.objid = ((hashtext(%s)::bigint) & 4294967295)
+                      AND locks.objsubid = 1
+                    """,
+                    (PUBLICATION_LOCK_NAME, PUBLICATION_LOCK_NAME),
+                )
+                lock_row = cur.fetchone()
+                if (
+                    not lock_row
+                    or len(lock_row) < 10
+                    or lock_row[0] != lock_row[2]
+                    or not isinstance(lock_row[1], str)
+                    or not lock_row[1]
+                    or lock_row[3] in (None, 0)
+                    or lock_row[4] != "advisory"
+                    or lock_row[5] != "ExclusiveLock"
+                    or lock_row[6] is not True
+                    or lock_row[7] is None
+                    or lock_row[8] is None
+                    or lock_row[9] != 1
+                ):
+                    raise PublicationSessionLostError(
+                        "PostgreSQL publication lock ownership was lost"
+                    )
     except Exception as error:
         raise PublicationSessionLostError("PostgreSQL publication session was lost") from error
     if not row or row[0] != 1:
@@ -282,7 +324,7 @@ def _verify_postgres_session(pg) -> None:
 def _release_publication_lock(pg) -> None:
     with pg.cursor() as cur:
         cur.execute("SELECT pg_advisory_unlock(hashtext(%s))",
-                    ("matchpoint.clickhouse.gold.publication",))
+                    (PUBLICATION_LOCK_NAME,))
 
 
 @contextmanager
@@ -290,10 +332,22 @@ def _publication_lock(pg):
     """Serialize every active-pointer mutation on one PostgreSQL lock."""
 
     _acquire_publication_lock(pg)
+    body_error = None
     try:
         yield
+    except BaseException as error:
+        body_error = error
+        raise
     finally:
-        _release_publication_lock(pg)
+        try:
+            _verify_postgres_session(pg, require_publication_lock=True)
+            _release_publication_lock(pg)
+        except BaseException:
+            if body_error is None:
+                raise
+            log.exception(
+                "Failed to release the publication lock after a protected operation failed"
+            )
 
 
 def assert_expected_active_release(ch, database: str, expected: str | None) -> None:
@@ -347,15 +401,25 @@ def _candidate_manifest_name(release: str) -> str:
     return f"__candidate_manifest__{release}"
 
 
-def _candidate_owner_token(ch, database: str, release: str) -> str | None:
+def _candidate_manifest_metadata(ch, database: str, release: str) -> tuple[str, str, str] | None:
     manifest = _candidate_manifest_name(release)
     if not ch.query(f"EXISTS TABLE {q(database)}.{q(manifest)}").first_row[0]:
         return None
     result = ch.query(
-        f"SELECT owner_token FROM {q(database)}.{q(manifest)} LIMIT 1"
+        f"SELECT release_id, owner_token, status FROM {q(database)}.{q(manifest)} "
+        "ORDER BY created_at DESC LIMIT 1"
     )
     rows = getattr(result, "result_rows", [])
-    return str(rows[0][0]) if rows else None
+    if len(rows) != 1 or len(rows[0]) < 3:
+        return None
+    return str(rows[0][0]), str(rows[0][1]), str(rows[0][2])
+
+
+def _candidate_owner_token(ch, database: str, release: str) -> str | None:
+    metadata = _candidate_manifest_metadata(ch, database, release)
+    if metadata is None or metadata[0] != release:
+        return None
+    return metadata[1]
 
 
 def _create_candidate_manifest_locked(
@@ -386,9 +450,28 @@ def _assert_candidate_owner_locked(
     release: str,
     owner_token: str,
 ) -> None:
-    actual = _candidate_owner_token(ch, database, release)
-    if actual != owner_token:
+    metadata = _candidate_manifest_metadata(ch, database, release)
+    if metadata is None or metadata[0] != release or metadata[1] != owner_token:
         raise RuntimeError("candidate ownership could not be verified")
+
+
+def _assert_candidate_validation_locked(
+    ch,
+    database: str,
+    release: str,
+    owner_token: str,
+    tables: Iterable[str],
+) -> None:
+    metadata = _candidate_manifest_metadata(ch, database, release)
+    if (
+        metadata is None
+        or metadata[0] != release
+        or metadata[1] != owner_token
+        or metadata[2] != "validated"
+    ):
+        raise RuntimeError("candidate validation evidence is missing or stale")
+    if set(tables) != set(GOLD_TABLES):
+        raise RuntimeError("complete Gold validation evidence is required")
 
 
 def assert_release_artifacts_available(
@@ -397,9 +480,14 @@ def assert_release_artifacts_available(
     tables: Iterable[str],
     suffix: str,
     release: str,
+    *,
+    pg=None,
 ) -> None:
     """Reject any release-id reuse before candidate-table mutation."""
 
+    if pg is None:
+        raise RuntimeError("publication lock connection is required")
+    _verify_postgres_session(pg, require_publication_lock=True)
     active_release = _pointer_release_id(ch, database, "__active_release")
     if active_release == release:
         raise RuntimeError("release ID is already the active release")
@@ -412,17 +500,32 @@ def assert_release_artifacts_available(
         candidate = table + suffix
         if ch.query(f"EXISTS TABLE {q(database)}.{q(candidate)}").first_row[0]:
             raise RuntimeError("release ID already has candidate table artifacts")
+    _verify_postgres_session(pg, require_publication_lock=True)
 
 
 def cleanup_candidate_artifacts(
     ch,
     database: str,
     owned_artifacts: Iterable[str],
+    *,
+    pg=None,
+    release=None,
+    owner_token=None,
 ) -> None:
-    """Remove only artifacts created by this loader execution."""
+    """Safely clean owned candidates under a verified publication lock."""
 
-    for artifact in sorted(set(owned_artifacts)):
-        ch.command(f"DROP TABLE IF EXISTS {q(database)}.{q(artifact)}")
+    if pg is None or release is None or owner_token is None:
+        raise RuntimeError(
+            "candidate ownership manifest and publication lock are required"
+        )
+    _cleanup_verified_candidate_artifacts_locked(
+        pg,
+        ch,
+        database,
+        release,
+        owned_artifacts,
+        owner_token,
+    )
 
 
 def _cleanup_verified_candidate_artifacts_locked(
@@ -435,23 +538,30 @@ def _cleanup_verified_candidate_artifacts_locked(
 ) -> None:
     """Clean candidates only after fresh, serialized ownership verification."""
 
-    _verify_postgres_session(pg)
+    _verify_postgres_session(pg, require_publication_lock=True)
     if _pointer_release_id(ch, database, "__active_release") == release:
         return
-    _verify_postgres_session(pg)
+    _verify_postgres_session(pg, require_publication_lock=True)
     if _retained_pointer_for_release(ch, database, release) is not None:
         return
-    _verify_postgres_session(pg)
+    _verify_postgres_session(pg, require_publication_lock=True)
     _assert_candidate_owner_locked(ch, database, release, owner_token)
+    allowed = {table + f"__release_{release}" for table in GOLD_TABLES}
+    requested = set(owned_artifacts)
+    if not requested or not requested.issubset(allowed):
+        raise RuntimeError("candidate cleanup artifact is not authorized")
     for artifact in sorted(set(owned_artifacts)):
-        _verify_postgres_session(pg)
+        _verify_postgres_session(pg, require_publication_lock=True)
+        _assert_candidate_owner_locked(ch, database, release, owner_token)
         ch.command(f"DROP TABLE IF EXISTS {q(database)}.{q(artifact)}")
-        _verify_postgres_session(pg)
-    _verify_postgres_session(pg)
+        _verify_postgres_session(pg, require_publication_lock=True)
+        _assert_candidate_owner_locked(ch, database, release, owner_token)
+    _verify_postgres_session(pg, require_publication_lock=True)
+    _assert_candidate_owner_locked(ch, database, release, owner_token)
     ch.command(
         f"DROP TABLE IF EXISTS {q(database)}.{q(_candidate_manifest_name(release))}"
     )
-    _verify_postgres_session(pg)
+    _verify_postgres_session(pg, require_publication_lock=True)
 
 
 def _reconcile_orphaned_candidates(
@@ -469,6 +579,8 @@ def _reconcile_orphaned_candidates(
     """
 
     fresh_pg, fresh_ch = _connect()
+    failure = None
+    cleanup_error = None
     try:
         with _publication_lock(fresh_pg):
             _cleanup_verified_candidate_artifacts_locked(
@@ -479,11 +591,27 @@ def _reconcile_orphaned_candidates(
                 owned_artifacts,
                 owner_token,
             )
+    except BaseException as error:
+        failure = error
+        raise
     finally:
         try:
             fresh_pg.rollback()
-        finally:
+        except BaseException as error:
+            cleanup_error = error
+            log.exception(
+                "Fresh reconciliation rollback failed; preserving the original error"
+            )
+        try:
             fresh_pg.close()
+        except BaseException as error:
+            if cleanup_error is None:
+                cleanup_error = error
+            log.exception(
+                "Fresh reconciliation connection close failed; preserving the original error"
+            )
+        if failure is None and cleanup_error is not None:
+            raise cleanup_error
 
 
 def _run_failure_cleanup_preserving_original(
@@ -503,20 +631,27 @@ def _run_failure_cleanup_preserving_original(
 def _create_candidate_table(pg, ch, statement: str) -> None:
     """Create one candidate only while the original publication session lives."""
 
-    _verify_postgres_session(pg)
+    _verify_postgres_session(pg, require_publication_lock=True)
     ch.command(statement)
-    _verify_postgres_session(pg)
+    _verify_postgres_session(pg, require_publication_lock=True)
 
 
 def _publish_release_locked(
+    pg,
     ch,
     database: str,
     tables: list[str],
     suffix: str,
     release: str,
+    expected_active_release: str | None,
+    owner_token: str,
 ) -> None:
     """Publish a complete validated release while the lock is already held."""
 
+    _verify_postgres_session(pg, require_publication_lock=True)
+    _assert_candidate_owner_locked(ch, database, release, owner_token)
+    _assert_candidate_validation_locked(ch, database, release, owner_token, tables)
+    assert_expected_active_release(ch, database, expected_active_release)
     if len(tables) != len(GOLD_TABLES) or set(tables) != set(GOLD_TABLES):
         raise RuntimeError(
             "partial Gold table selections cannot become an active release"
@@ -538,10 +673,14 @@ def _publish_release_locked(
     ch.insert(pointer_next, [[release, datetime.now(timezone.utc), len(tables), "published"]],
               column_names=["release_id", "published_at", "table_count", "status"],
               database=database)
+    _verify_postgres_session(pg, require_publication_lock=True)
+    _assert_candidate_owner_locked(ch, database, release, owner_token)
+    assert_expected_active_release(ch, database, expected_active_release)
     if ch.query(f"EXISTS TABLE {q(database)}.{q(pointer)}").first_row[0]:
         ch.command(f"EXCHANGE TABLES {q(database)}.{q(pointer)} AND {q(database)}.{q(pointer_next)}")
     else:
         ch.command(f"RENAME TABLE {q(database)}.{q(pointer_next)} TO {q(database)}.{q(pointer)}")
+    _verify_postgres_session(pg, require_publication_lock=True)
     log.info("Atomically activated release pointer %s", release)
 
 
@@ -553,15 +692,48 @@ def publish_release(
     release: str,
     *,
     pg,
+    owner_token=None,
+    validated_tables=None,
+    expected_active_release=_CAPTURE_ACTIVE_RELEASE,
 ) -> None:
     """Publish a complete release under the shared publication advisory lock."""
 
     with _publication_lock(pg):
-        _publish_release_locked(ch, database, tables, suffix, release)
+        _verify_postgres_session(pg, require_publication_lock=True)
+        if owner_token is None or validated_tables is None:
+            raise RuntimeError(
+                "explicit candidate ownership and validation evidence are required"
+            )
+        if set(validated_tables) != set(GOLD_TABLES):
+            raise RuntimeError("complete Gold validation evidence is required")
+        if expected_active_release is _CAPTURE_ACTIVE_RELEASE:
+            expected_active_release = _pointer_release_id(
+                ch,
+                database,
+                "__active_release",
+            )
+        _publish_release_locked(
+            pg,
+            ch,
+            database,
+            tables,
+            suffix,
+            release,
+            expected_active_release,
+            owner_token,
+        )
 
 
-def _rollback_release_locked(ch, database: str, release: str) -> None:
+def _rollback_release_locked(
+    pg,
+    ch,
+    database: str,
+    release: str,
+    expected_active_release: str | None,
+) -> None:
     """Roll back to a retained pointer while the lock is already held."""
+    _verify_postgres_session(pg, require_publication_lock=True)
+    assert_expected_active_release(ch, database, expected_active_release)
     current = "__active_release"
     if not ch.query(f"EXISTS TABLE {q(database)}.{q(current)}").first_row[0]:
         raise RuntimeError("active-release pointer is missing")
@@ -569,14 +741,34 @@ def _rollback_release_locked(ch, database: str, release: str) -> None:
     if retained is None:
         raise RuntimeError(f"retained release pointer is missing: {release}")
     ch.command(f"EXCHANGE TABLES {q(database)}.{q(current)} AND {q(database)}.{q(retained)}")
+    _verify_postgres_session(pg, require_publication_lock=True)
     log.info("Rolled back active release pointer to retained pointer %s", release)
 
 
-def rollback_release(ch, database: str, release: str, *, pg) -> None:
+def rollback_release(
+    ch,
+    database: str,
+    release: str,
+    *,
+    pg,
+    expected_active_release=_CAPTURE_ACTIVE_RELEASE,
+) -> None:
     """Roll back a pointer under the same lock used by publication."""
 
     with _publication_lock(pg):
-        _rollback_release_locked(ch, database, release)
+        if expected_active_release is _CAPTURE_ACTIVE_RELEASE:
+            expected_active_release = _pointer_release_id(
+                ch,
+                database,
+                "__active_release",
+            )
+        _rollback_release_locked(
+            pg,
+            ch,
+            database,
+            release,
+            expected_active_release,
+        )
 
 
 def validate_table_selection(
@@ -672,12 +864,13 @@ def load(args: argparse.Namespace) -> int:
     owned_shadows: set[str] = set()
     owner_token = uuid.uuid4().hex
     candidate_manifest_created = False
+    primary_error = None
 
     def cleanup_failed_shadows() -> None:
         if not owned_shadows:
             return
         if candidate_manifest_created:
-            _verify_postgres_session(pg)
+            _verify_postgres_session(pg, require_publication_lock=True)
             _cleanup_verified_candidate_artifacts_locked(
                 pg,
                 ch,
@@ -687,7 +880,9 @@ def load(args: argparse.Namespace) -> int:
                 owner_token,
             )
             return
-        cleanup_candidate_artifacts(ch, database, owned_shadows)
+        raise RuntimeError(
+            "candidate ownership manifest was not established; preserving artifacts"
+        )
 
     try:
         with pg.cursor() as cur:
@@ -716,13 +911,14 @@ def load(args: argparse.Namespace) -> int:
             tables,
             suffix,
             release,
+            pg=pg,
         )
-        _verify_postgres_session(pg)
-        if not args.no_publish:
-            _verify_postgres_session(pg)
-            _create_candidate_manifest_locked(ch, database, release, owner_token)
-            _verify_postgres_session(pg)
-            candidate_manifest_created = True
+        _verify_postgres_session(pg, require_publication_lock=True)
+        # Mark this before the create attempt. If the connection is lost after
+        # ClickHouse creates the manifest, cleanup must still use verification.
+        candidate_manifest_created = True
+        _create_candidate_manifest_locked(ch, database, release, owner_token)
+        _verify_postgres_session(pg, require_publication_lock=True)
         reports = []
         validation_failures = []
         collect_failures = env("COLLECT_VALIDATION_FAILURES", default="") == "1"
@@ -735,11 +931,11 @@ def load(args: argparse.Namespace) -> int:
                 cur.itersize = args.batch_size
                 cur.execute(f"SELECT {', '.join(qpg(n) for n in names)} FROM {qpg(schema)}.{qpg(table)}")
                 while rows := cur.fetchmany(args.batch_size):
-                    _verify_postgres_session(pg)
+                    _verify_postgres_session(pg, require_publication_lock=True)
                     values = [[convert(v, raw[1], raw[2], raw[0]) for v, raw in zip(row, raw_plans[table])] for row in rows]
                     ch.insert(shadow, values, column_names=names, database=database)
-                    _verify_postgres_session(pg)
-            _verify_postgres_session(pg)
+                    _verify_postgres_session(pg, require_publication_lock=True)
+            _verify_postgres_session(pg, require_publication_lock=True)
             try:
                 reports.append(validate_release(pg, ch, database, schema, table, columns, raw_plans[table], shadow, args.batch_size))
             except Exception as exc:
@@ -749,6 +945,12 @@ def load(args: argparse.Namespace) -> int:
                 log.error("Validation failed for %s; continuing diagnostic pass: %s", table, exc)
         if validation_failures:
             raise RuntimeError("validation failures:\n" + "\n".join(validation_failures))
+        ch.insert(
+            _candidate_manifest_name(release),
+            [[release, owner_token, datetime.now(timezone.utc), "validated"]],
+            column_names=["release_id", "owner_token", "created_at", "status"],
+            database=database,
+        )
         if args.no_publish:
             log.info("Validated release %s; publication skipped", release)
             return 0
@@ -756,21 +958,36 @@ def load(args: argparse.Namespace) -> int:
             raise ValueError(
                 "--expect-no-active-release and --expected-active-release are mutually exclusive"
             )
-        if args.expect_no_active_release or args.expected_active_release is not None:
-            _verify_postgres_session(pg)
-            assert_expected_active_release(
+        expected_active_release = (
+            None if args.expect_no_active_release else args.expected_active_release
+        )
+        if expected_active_release is None and not args.expect_no_active_release:
+            _verify_postgres_session(pg, require_publication_lock=True)
+            expected_active_release = _pointer_release_id(
                 ch,
                 database,
-                None if args.expect_no_active_release else args.expected_active_release,
+                "__active_release",
             )
+        _verify_postgres_session(pg, require_publication_lock=True)
+        assert_expected_active_release(ch, database, expected_active_release)
         publication_started = True
-        _verify_postgres_session(pg)
-        _publish_release_locked(ch, database, tables, suffix, release)
-        _verify_postgres_session(pg)
+        _verify_postgres_session(pg, require_publication_lock=True)
+        _publish_release_locked(
+            pg,
+            ch,
+            database,
+            tables,
+            suffix,
+            release,
+            expected_active_release,
+            owner_token,
+        )
+        _verify_postgres_session(pg, require_publication_lock=True)
         ch.command("CREATE TABLE IF NOT EXISTS " + q(database) + ".__publication_manifest (release_id String, published_at DateTime64(3, 'UTC'), table_count UInt32, status String) ENGINE=MergeTree ORDER BY (release_id, published_at)")
         ch.insert("__publication_manifest", [[release, datetime.now(timezone.utc), len(reports), "published"]], column_names=["release_id", "published_at", "table_count", "status"], database=database)
         return 0
-    except Exception as error:
+    except BaseException as error:
+        primary_error = error
         if not publication_started:
             if env("PRESERVE_FAILED_SHADOWS", default="") == "1":
                 log.warning("Preserving failed release shadows for forensic inspection")
@@ -807,12 +1024,28 @@ def load(args: argparse.Namespace) -> int:
             )
         raise
     finally:
+        cleanup_error = None
         if publication_lock:
             try:
+                _verify_postgres_session(pg, require_publication_lock=True)
                 _release_publication_lock(pg)
-            except Exception:
+            except BaseException as error:
+                cleanup_error = error
                 log.exception("Failed to release PostgreSQL publication advisory lock")
-        pg.rollback(); pg.close()
+        try:
+            pg.rollback()
+        except BaseException as error:
+            if cleanup_error is None:
+                cleanup_error = error
+            log.exception("PostgreSQL rollback failed; preserving the original loader error")
+        try:
+            pg.close()
+        except BaseException as error:
+            if cleanup_error is None:
+                cleanup_error = error
+            log.exception("PostgreSQL close failed; preserving the original loader error")
+        if primary_error is None and cleanup_error is not None:
+            raise cleanup_error
 
 
 def main() -> int:
