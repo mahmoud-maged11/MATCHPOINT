@@ -35,6 +35,73 @@ SELECT
     (SELECT count() FROM matchpoint_analytics.bridge_opportunity_categories WHERE opportunity_id NOT IN (SELECT opportunity_id FROM matchpoint_analytics.fct_opportunities)) AS orphan_cat_opps,
     (SELECT count() FROM matchpoint_analytics.bridge_opportunity_categories WHERE category_key NOT IN (SELECT category_key FROM matchpoint_analytics.dim_categories)) AS orphan_cat_keys;
 
+-- Required release table inventory: every release table must exist before the
+-- supplementary evidence is accepted. The loader remains the authoritative
+-- publication gate and performs the stronger release-scoped validation.
+SELECT
+    required_table,
+    if(isNull(t.name), 0, 1) AS table_present,
+    coalesce(t.total_rows, 0) AS row_count
+FROM
+(
+    SELECT arrayJoin([
+        'dim_sources', 'dim_organizations', 'dim_locations', 'dim_skills',
+        'dim_categories', 'dim_dates', 'fct_collection_runs',
+        'fct_opportunities', 'fct_opportunity_sources',
+        'bridge_opportunity_categories', 'bridge_opportunity_employment_types',
+        'bridge_opportunity_skills', 'bridge_opportunity_work_modes',
+        'mart_opportunities_by_category', 'mart_opportunities_by_employment_type',
+        'mart_opportunities_by_location', 'mart_opportunities_by_source',
+        'mart_opportunities_by_work_mode', 'mart_opportunity_lifecycle_trends',
+        'mart_skill_demand'
+    ]) AS required_table
+) required
+LEFT JOIN system.tables t
+    ON t.database = 'matchpoint_analytics'
+   AND t.name = required.required_table
+ORDER BY required_table;
+
+-- Complete bridge relationship evidence across every Gold bridge.
+SELECT relationship, orphan_count
+FROM
+(
+    SELECT 'source_opportunity' AS relationship,
+        count() AS orphan_count
+    FROM matchpoint_analytics.fct_opportunity_sources
+    WHERE opportunity_id NOT IN (SELECT opportunity_id FROM matchpoint_analytics.fct_opportunities)
+    UNION ALL
+    SELECT 'category_opportunity' AS relationship,
+        count() AS orphan_count
+    FROM matchpoint_analytics.bridge_opportunity_categories
+    WHERE opportunity_id NOT IN (SELECT opportunity_id FROM matchpoint_analytics.fct_opportunities)
+    UNION ALL
+    SELECT 'category_dimension' AS relationship,
+        count() AS orphan_count
+    FROM matchpoint_analytics.bridge_opportunity_categories
+    WHERE category_key NOT IN (SELECT category_key FROM matchpoint_analytics.dim_categories)
+    UNION ALL
+    SELECT 'employment_opportunity' AS relationship,
+        count() AS orphan_count
+    FROM matchpoint_analytics.bridge_opportunity_employment_types
+    WHERE opportunity_id NOT IN (SELECT opportunity_id FROM matchpoint_analytics.fct_opportunities)
+    UNION ALL
+    SELECT 'skill_opportunity' AS relationship,
+        count() AS orphan_count
+    FROM matchpoint_analytics.bridge_opportunity_skills
+    WHERE opportunity_id NOT IN (SELECT opportunity_id FROM matchpoint_analytics.fct_opportunities)
+    UNION ALL
+    SELECT 'skill_dimension' AS relationship,
+        count() AS orphan_count
+    FROM matchpoint_analytics.bridge_opportunity_skills
+    WHERE skill_key NOT IN (SELECT skill_key FROM matchpoint_analytics.dim_skills)
+    UNION ALL
+    SELECT 'work_mode_opportunity' AS relationship,
+        count() AS orphan_count
+    FROM matchpoint_analytics.bridge_opportunity_work_modes
+    WHERE opportunity_id NOT IN (SELECT opportunity_id FROM matchpoint_analytics.fct_opportunities)
+)
+WHERE orphan_count <> 0;
+
 -- CHECK 5: JSON Array NULL vs '[]' Contract Preservation (ADR-011)
 SELECT
     countIf(work_modes IS NULL)     AS null_work_modes,

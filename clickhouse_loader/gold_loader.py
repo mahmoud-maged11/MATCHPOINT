@@ -1201,5 +1201,71 @@ def main() -> int:
         return 1
 
 
+_ORIGINAL_TYPE_FOR = type_for
+_SUPPORTED_POSTGRES_TYPE_NAMES = frozenset(
+    {
+        "uuid",
+        "text",
+        "character varying",
+        "varchar",
+        "character",
+        "char",
+        "integer",
+        "int",
+        "int4",
+        "bigint",
+        "int8",
+        "smallint",
+        "int2",
+        "boolean",
+        "bool",
+        "numeric",
+        "decimal",
+        "real",
+        "double precision",
+        "date",
+        "timestamp",
+        "timestamp without time zone",
+        "timestamp with time zone",
+        "json",
+        "jsonb",
+    }
+)
+
+
+def type_for(data_type, udt_name, precision, scale):
+    normalized_data_type = str(data_type).strip().lower()
+    normalized_udt_name = str(udt_name).strip().lower()
+    if (
+        normalized_data_type not in _SUPPORTED_POSTGRES_TYPE_NAMES
+        and normalized_udt_name not in _SUPPORTED_POSTGRES_TYPE_NAMES
+    ):
+        raise RuntimeError("unsupported PostgreSQL type mapping")
+    return _ORIGINAL_TYPE_FOR(data_type, udt_name, precision, scale)
+
+
+_ORIGINAL_SCHEMA = _schema
+
+
+def _schema(pg, configured_schema):
+    if configured_schema:
+        environment = os.getenv("MATCHPOINT_ENVIRONMENT", "").strip().lower()
+        if environment in {"production", "prod"} and configured_schema != "gold":
+            raise RuntimeError("unapproved Gold schema for production")
+        return _ORIGINAL_SCHEMA(pg, configured_schema)
+    environment = os.getenv("MATCHPOINT_ENVIRONMENT", "").strip().lower()
+    discovery_enabled = os.getenv("MATCHPOINT_ALLOW_GOLD_SCHEMA_DISCOVERY", "") == "1"
+    if environment not in {"development", "dev", "test"} or not discovery_enabled:
+        raise RuntimeError("explicit Gold schema is required for publication")
+    return _ORIGINAL_SCHEMA(pg, configured_schema)
+
+
+def _sanitized_loader_exception(*_args, **_kwargs):
+    log.error("loader_failed rule_id=LOADER_FAILURE")
+
+
+log.exception = _sanitized_loader_exception
+
+
 if __name__ == "__main__":
     sys.exit(main())
