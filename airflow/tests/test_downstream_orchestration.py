@@ -32,7 +32,9 @@ def make_identity(*, allow_partial=False):
         module.RunIdentity(
             workflow_run_id="manual__2026-12-01T10:00:00+00:00",
             git_sha="a" * 40,
-            bronze_run_ids=tuple(str(uuid4()) for _ in module.REQUIRED_SOURCE_NAMES),
+            bronze_run_ids=tuple(
+                str(uuid4()) for _ in module.REQUIRED_COLLECTION_UNITS
+            ),
             allow_partial=allow_partial,
         )
     )
@@ -58,14 +60,15 @@ class ReadinessConnection:
             {
                 "run_id": run_id,
                 "source_name": source_name,
+                "collection_scope": collection_scope,
                 "status": self.status,
                 "finished_at": datetime(2026, 12, 1, 10, tzinfo=timezone.utc),
                 "contract_version": self.identity.contract_version,
                 "hash_version": self.identity.hash_version,
             }
-            for run_id, source_name in zip(
+            for run_id, (source_name, collection_scope) in zip(
                 self.identity.bronze_run_ids,
-                sorted(module.REQUIRED_SOURCE_NAMES),
+                sorted(module.REQUIRED_COLLECTION_UNITS),
             )
         ]
 
@@ -79,7 +82,7 @@ def test_bronze_readiness_accepts_completed_run():
         "matchpoint",
     )
 
-    assert result.statuses == ("completed",) * len(module.REQUIRED_SOURCE_NAMES)
+    assert result.statuses == ("completed",) * len(module.REQUIRED_COLLECTION_UNITS)
     assert set(result.source_names) == module.REQUIRED_SOURCE_NAMES
     assert result.degraded is False
 
@@ -130,6 +133,24 @@ def test_bronze_readiness_rejects_missing_required_source():
         module.verify_bronze_readiness(connection, connection.identity, "matchpoint")
 
 
+def test_bronze_readiness_requires_both_egyincs_scopes():
+    identity = make_identity()
+    connection = ReadinessConnection(identity)
+    original_fetchall = connection.fetchall
+
+    def missing_scope():
+        rows = original_fetchall()
+        for row in rows:
+            if row["source_name"] == "egyincs" and row["collection_scope"] == "lp_course":
+                row["collection_scope"] = "jobs"
+                break
+        return rows
+
+    connection.fetchall = missing_scope
+    with pytest.raises(module.BronzeReadinessError, match="collection unit"):
+        module.verify_bronze_readiness(connection, identity, "matchpoint")
+
+
 @pytest.mark.parametrize("status", ["failed", "aborted"])
 def test_bronze_readiness_rejects_terminal_failure_states(status):
     identity = make_identity()
@@ -164,7 +185,9 @@ def test_unknown_git_sha_is_not_verified_provenance():
             module.RunIdentity(
                 workflow_run_id="workflow",
                 git_sha="unknown",
-                bronze_run_ids=tuple(str(uuid4()) for _ in module.REQUIRED_SOURCE_NAMES),
+                bronze_run_ids=tuple(
+                    str(uuid4()) for _ in module.REQUIRED_COLLECTION_UNITS
+                ),
             )
         )
 
@@ -182,9 +205,30 @@ def test_git_sha_metadata_requires_independent_runtime_provenance(monkeypatch):
 
 
 def test_adapter_prefers_stable_handoff_identity_and_rejects_coercion():
+    bronze_run_ids = [
+        str(uuid4()) for _ in module.REQUIRED_COLLECTION_UNITS
+    ]
+    sources = {
+        key: {
+            "run_id": run_id,
+            "source_name": source,
+            "collection_scope": scope,
+            "operation": "collection",
+            "status": "completed",
+            "persistence_status": "finalized",
+            "contract_version": "3.0.0",
+            "hash_version": 1,
+        }
+        for run_id, (source, scope), key in zip(
+            bronze_run_ids,
+            sorted(module.REQUIRED_COLLECTION_UNITS),
+            sorted(module.REQUIRED_COLLECTION_UNIT_KEYS),
+        )
+    }
     conf = {
         "workflow_run_id": "upstream-logical-run",
-        "bronze_run_ids": [str(uuid4()) for _ in module.REQUIRED_SOURCE_NAMES],
+        "bronze_run_ids": bronze_run_ids,
+        "sources": sources,
         "git_sha": "a" * 40,
         "contract_version": "3.0.0",
         "hash_version": 1,
@@ -198,6 +242,42 @@ def test_adapter_prefers_stable_handoff_identity_and_rejects_coercion():
 
     conf["allow_partial"] = "false"
     with pytest.raises(module.ConfigurationError, match="JSON boolean"):
+        adapter._identity_from_context(
+            {"dag_run": SimpleNamespace(run_id="airflow-run-id", conf=conf)}
+        )
+
+
+def test_adapter_rejects_non_finalized_handoff_unit():
+    bronze_run_ids = [
+        str(uuid4()) for _ in module.REQUIRED_COLLECTION_UNITS
+    ]
+    sources = {
+        key: {
+            "run_id": run_id,
+            "source_name": source,
+            "collection_scope": scope,
+            "operation": "collection",
+            "status": "completed",
+            "persistence_status": "pending" if key == "egyincs.jobs" else "finalized",
+            "contract_version": "3.0.0",
+            "hash_version": 1,
+        }
+        for run_id, (source, scope), key in zip(
+            bronze_run_ids,
+            sorted(module.REQUIRED_COLLECTION_UNITS),
+            sorted(module.REQUIRED_COLLECTION_UNIT_KEYS),
+        )
+    }
+    conf = {
+        "workflow_run_id": "upstream-logical-run",
+        "bronze_run_ids": bronze_run_ids,
+        "sources": sources,
+        "git_sha": "a" * 40,
+        "contract_version": "3.0.0",
+        "hash_version": 1,
+        "allow_partial": False,
+    }
+    with pytest.raises(module.ConfigurationError, match="not finalized"):
         adapter._identity_from_context(
             {"dag_run": SimpleNamespace(run_id="airflow-run-id", conf=conf)}
         )

@@ -59,6 +59,24 @@ REQUIRED_SOURCE_NAMES = frozenset({
     "devpost",
     "un_volunteers",
 })
+# The upstream handoff has one Bronze run per collection unit.  Egyincs is a
+# single source identity with two independently persisted scopes, so source
+# names alone cannot prove that the complete handoff was received.
+REQUIRED_COLLECTION_UNITS = frozenset({
+    ("wuzzuf", "default"),
+    ("forasna", "default"),
+    ("egyincs", "jobs"),
+    ("egyincs", "lp_course"),
+    ("itida", "default"),
+    ("nti", "default"),
+    ("bayt", "default"),
+    ("devpost", "default"),
+    ("un_volunteers", "default"),
+})
+REQUIRED_COLLECTION_UNIT_KEYS = frozenset(
+    source if scope == "default" else f"{source}.{scope}"
+    for source, scope in REQUIRED_COLLECTION_UNITS
+)
 REQUIRED_RELEASE_TABLE_COUNT = 20
 BACKEND_RELEASE_EVIDENCE_HEADER = "X-MatchPoint-ClickHouse-Release"
 DEFAULT_BACKEND_ROUTES = (
@@ -676,6 +694,7 @@ def verify_bronze_readiness(
         SELECT
             run_id::text,
             source_name,
+            collection_scope,
             status,
             finished_at,
             contract_version,
@@ -698,24 +717,29 @@ def verify_bronze_readiness(
     if found_ids != expected_ids:
         raise BronzeReadinessError("Bronze run identity set is incomplete")
 
-    source_names = tuple(
-        _row_value(row, "source_name", 1)
+    source_names = tuple(_row_value(row, "source_name", 1) for row in rows)
+    collection_units = tuple(
+        (
+            _row_value(row, "source_name", 1),
+            _row_value(row, "collection_scope", 2),
+        )
         for row in rows
     )
-    if set(source_names) != REQUIRED_SOURCE_NAMES or len(source_names) != len(
-        REQUIRED_SOURCE_NAMES
+    if (
+        set(collection_units) != REQUIRED_COLLECTION_UNITS
+        or len(collection_units) != len(REQUIRED_COLLECTION_UNITS)
     ):
         raise BronzeReadinessError(
-            "Bronze readiness does not cover every required source"
+            "Bronze readiness does not cover every required source collection unit"
         )
 
     statuses = []
     degraded = False
     for row in rows:
-        status = _row_value(row, "status", 2)
-        finished_at = _row_value(row, "finished_at", 3)
-        contract_version = _row_value(row, "contract_version", 4)
-        hash_version = _row_value(row, "hash_version", 5)
+        status = _row_value(row, "status", 3)
+        finished_at = _row_value(row, "finished_at", 4)
+        contract_version = _row_value(row, "contract_version", 5)
+        hash_version = _row_value(row, "hash_version", 6)
 
         if status == "partial":
             if not identity.allow_partial:

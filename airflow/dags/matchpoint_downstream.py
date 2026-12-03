@@ -10,10 +10,13 @@ from __future__ import annotations
 import os
 
 from datetime import datetime, timedelta, timezone
+from uuid import UUID
 
 from downstream_orchestration import (
     ConfigurationError,
     EnvironmentConfig,
+    REQUIRED_COLLECTION_UNIT_KEYS,
+    REQUIRED_COLLECTION_UNITS,
     RunIdentity,
     execute_protected_lifecycle,
     validate_environment,
@@ -43,6 +46,71 @@ except ImportError:  # Airflow 2 compatibility.
 
 
 DAG_ID = "matchpoint_downstream"
+
+
+def _validate_handoff_units(conf: dict, identity: RunIdentity) -> None:
+    """Validate the upstream gate's nine finalized collection-unit records."""
+
+    raw_sources = conf.get("sources")
+    if not isinstance(raw_sources, dict):
+        raise ConfigurationError("sources must be a JSON object")
+    if set(raw_sources) != REQUIRED_COLLECTION_UNIT_KEYS:
+        raise ConfigurationError(
+            "sources must contain exactly the nine required collection units"
+        )
+    if len(identity.bronze_run_ids) != len(REQUIRED_COLLECTION_UNITS):
+        raise ConfigurationError("bronze_run_ids must contain exactly nine UUIDs")
+
+    expected_by_key = {
+        source if scope == "default" else f"{source}.{scope}": (source, scope)
+        for source, scope in REQUIRED_COLLECTION_UNITS
+    }
+    observed_ids: set[str] = set()
+    for unit_key, (expected_source, expected_scope) in expected_by_key.items():
+        metadata = raw_sources[unit_key]
+        if not isinstance(metadata, dict):
+            raise ConfigurationError(f"handoff metadata for {unit_key} is invalid")
+        try:
+            run_id = str(UUID(str(metadata.get("run_id"))))
+        except (ValueError, AttributeError, TypeError) as error:
+            raise ConfigurationError(
+                f"handoff metadata for {unit_key} has an invalid run ID"
+            ) from error
+        if run_id not in identity.bronze_run_ids or run_id in observed_ids:
+            raise ConfigurationError(
+                f"handoff metadata for {unit_key} does not match a unique Bronze run"
+            )
+        if (
+            metadata.get("source_name") != expected_source
+            or metadata.get("collection_scope") != expected_scope
+        ):
+            raise ConfigurationError(
+                f"handoff metadata for {unit_key} has incompatible collection identity"
+            )
+        if metadata.get("operation") != "collection":
+            raise ConfigurationError(
+                f"handoff metadata for {unit_key} is not a collection run"
+            )
+        if metadata.get("status") != "completed":
+            raise ConfigurationError(
+                f"handoff metadata for {unit_key} is not completed"
+            )
+        if metadata.get("persistence_status") != "finalized":
+            raise ConfigurationError(
+                f"handoff metadata for {unit_key} is not finalized"
+            )
+        if metadata.get("contract_version") != identity.contract_version:
+            raise ConfigurationError(
+                f"handoff metadata for {unit_key} has an incompatible Contract version"
+            )
+        if metadata.get("hash_version") != identity.hash_version:
+            raise ConfigurationError(
+                f"handoff metadata for {unit_key} has an incompatible hash version"
+            )
+        observed_ids.add(run_id)
+
+    if observed_ids != set(identity.bronze_run_ids):
+        raise ConfigurationError("handoff unit IDs do not match bronze_run_ids")
 
 
 def _run_conf(context: dict) -> dict:
@@ -96,7 +164,7 @@ def _identity_from_context(context: dict) -> RunIdentity:
         raise ConfigurationError("git_sha must be text")
     if not isinstance(contract_version, str):
         raise ConfigurationError("contract_version must be text")
-    return validate_run_identity(
+    identity = validate_run_identity(
         RunIdentity(
             workflow_run_id=workflow_run_id,
             git_sha=git_sha,
@@ -106,6 +174,8 @@ def _identity_from_context(context: dict) -> RunIdentity:
             allow_partial=allow_partial,
         )
     )
+    _validate_handoff_units(conf, identity)
+    return identity
 
 
 def _connect_postgres(config: EnvironmentConfig):
