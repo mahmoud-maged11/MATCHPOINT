@@ -2,12 +2,14 @@ using MatchPoint.Application.Common;
 using MatchPoint.Application.DTOs.Insights;
 using MatchPoint.Application.Interfaces;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace MatchPoint.Api.Controllers;
 
 [ApiController]
 [Route("api/v1/insights")]
 [Produces("application/json")]
+[EnableRateLimiting("public-read")]
 public class InsightsController : ControllerBase
 {
     private readonly IInsightsRepository _insightsRepository;

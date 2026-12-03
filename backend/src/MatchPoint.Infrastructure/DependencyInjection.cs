@@ -11,6 +11,8 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 
 namespace MatchPoint.Infrastructure;
 
@@ -18,7 +20,8 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddInfrastructure(
         this IServiceCollection services,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        IHostEnvironment environment)
     {
         var appConnStr = configuration.GetConnectionString("ApplicationDatabase")
             ?? throw new InvalidOperationException("Connection string 'ApplicationDatabase' is not configured.");
@@ -27,6 +30,9 @@ public static class DependencyInjection
 
         services.Configure<JwtOptions>(configuration.GetSection(JwtOptions.SectionName));
         services.Configure<CorsOptions>(configuration.GetSection(CorsOptions.SectionName));
+        var clickHouseOptions = ClickHouseOptions.FromConfiguration(configuration);
+        clickHouseOptions.Validate(environment);
+        services.AddSingleton<IOptions<ClickHouseOptions>>(Options.Create(clickHouseOptions));
 
         services.AddDbContext<ApplicationDbContext>(options =>
             options.UseNpgsql(appConnStr, npgsqlOptions =>
@@ -53,9 +59,11 @@ public static class DependencyInjection
         services.AddScoped<IWarehouseHealthService, WarehouseHealthService>();
         services.AddScoped<IOpportunityRepository, WarehouseOpportunityRepository>();
         services.AddScoped<ITaxonomyRepository, WarehouseTaxonomyRepository>();
-        var clickHouseEnabled = configuration.GetValue("ClickHouse:Enabled", false)
-            || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CLICKHOUSE_HOST"));
-        services.AddHttpClient("clickhouse");
+        var clickHouseEnabled = clickHouseOptions.Enabled;
+        services.AddHttpClient("clickhouse", client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(clickHouseOptions.HttpTimeoutSeconds);
+        });
         services.AddScoped<ClickHouseAnalyticsClient>();
         if (clickHouseEnabled)
         {
@@ -80,4 +88,5 @@ public static class DependencyInjection
 
         return services;
     }
+
 }

@@ -4,11 +4,12 @@ using MatchPoint.Api.Middleware;
 using MatchPoint.Application;
 using MatchPoint.Infrastructure;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddApplication();
-builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
 builder.Services.AddApiServices(builder.Configuration);
 
 var app = builder.Build();
@@ -49,7 +50,7 @@ app.MapHealthChecks("/health", new HealthCheckOptions
                 {
                     status = e.Value.Status.ToString().ToLowerInvariant(),
                     duration_ms = Math.Round(e.Value.Duration.TotalMilliseconds, 2),
-                    description = e.Value.Description
+                    error_code = e.Value.Status == HealthStatus.Healthy ? null : "DEPENDENCY_UNAVAILABLE"
                 })
         };
         await context.Response.WriteAsync(JsonSerializer.Serialize(payload));

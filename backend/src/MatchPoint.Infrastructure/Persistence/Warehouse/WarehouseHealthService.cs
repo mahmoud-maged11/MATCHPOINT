@@ -1,6 +1,7 @@
 using Dapper;
 using MatchPoint.Application.Interfaces;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 
 namespace MatchPoint.Infrastructure.Persistence.Warehouse;
 
@@ -39,9 +40,21 @@ public class WarehouseHealthService : IWarehouseHealthService
                 CanonicalOpportunityCount: result.CanonicalOpportunityCount,
                 ErrorMessage: null);
         }
-        catch (Exception ex)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            _logger.LogWarning(ex, "Unable to query Warehouse freshness from gold.fct_opportunities");
+            throw;
+        }
+        catch (Exception exception)
+        {
+            var category = exception switch
+            {
+                NpgsqlException => "database",
+                TimeoutException => "timeout",
+                _ => "unexpected"
+            };
+            _logger.LogWarning(
+                "Warehouse freshness query failed. Category={Category} Dependency=warehouse_gold",
+                category);
             return new WarehouseFreshnessDto(
                 IsReachable: false,
                 LatestLifecycleEvaluatedAt: null,

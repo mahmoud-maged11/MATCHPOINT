@@ -53,3 +53,9 @@ public class ConflictException : AppException
     public ConflictException(string message, string errorCode = "CONFLICT")
         : base(message, 409, errorCode) { }
 }
+
+public class ServiceUnavailableException : AppException
+{
+    public ServiceUnavailableException(string message, string errorCode = "SERVICE_UNAVAILABLE")
+        : base(message, 503, errorCode) { }
+}

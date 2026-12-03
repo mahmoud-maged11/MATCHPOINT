@@ -25,6 +25,11 @@ public static class ServiceCollectionExtensions
                 options.JsonSerializerOptions.DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.Never;
             });
 
+        var protectionOptions = configuration.GetSection(ApiProtectionOptions.SectionName).Get<ApiProtectionOptions>()
+            ?? new ApiProtectionOptions();
+        protectionOptions.Validate();
+        services.AddSingleton(protectionOptions);
+
         services.AddEndpointsApiExplorer();
         services.AddSwaggerGen(options =>
         {
@@ -45,6 +50,7 @@ public static class ServiceCollectionExtensions
                 Description = "Enter your JWT access token."
             });
         });
+
 
         var corsOptions = configuration.GetSection(CorsOptions.SectionName).Get<CorsOptions>() ?? new CorsOptions();
         services.AddCors(options =>
@@ -123,13 +129,34 @@ public static class ServiceCollectionExtensions
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.OnRejected = async (context, cancellationToken) =>
+            {
+                context.HttpContext.Response.ContentType = "application/json";
+                var response = ApiResponse<object>.Fail(
+                    "RATE_LIMITED",
+                    "Too many requests. Please try again later.");
+                var json = JsonSerializer.Serialize(response, new JsonSerializerOptions
+                {
+                    PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower
+                });
+                await context.HttpContext.Response.WriteAsync(json, cancellationToken);
+            };
             options.AddPolicy("auth", context =>
                 RateLimitPartition.GetFixedWindowLimiter(
                     partitionKey: context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                     factory: _ => new FixedWindowRateLimiterOptions
                     {
-                        PermitLimit = 15,
-                        Window = TimeSpan.FromMinutes(1),
+                        PermitLimit = protectionOptions.AuthPermitLimit,
+                        Window = TimeSpan.FromSeconds(protectionOptions.AuthWindowSeconds),
+                        QueueLimit = 0
+                    }));
+            options.AddPolicy("public-read", context =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey: context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    factory: _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = protectionOptions.PublicReadPermitLimit,
+                        Window = TimeSpan.FromSeconds(protectionOptions.PublicReadWindowSeconds),
                         QueueLimit = 0
                     }));
         });

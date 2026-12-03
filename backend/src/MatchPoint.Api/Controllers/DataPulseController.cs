@@ -2,12 +2,14 @@ using MatchPoint.Application.Common;
 using MatchPoint.Application.DTOs.DataPulse;
 using MatchPoint.Application.Interfaces;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace MatchPoint.Api.Controllers;
 
 [ApiController]
 [Route("api/v1/data-pulse")]
 [Produces("application/json")]
+[EnableRateLimiting("public-read")]
 public class DataPulseController : ControllerBase
 {
     private readonly IDataPulseRepository _dataPulseRepository;

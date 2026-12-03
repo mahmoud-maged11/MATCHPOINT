@@ -4,7 +4,9 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
-using Microsoft.Extensions.Configuration;
+using MatchPoint.Infrastructure.Configuration;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 
 namespace MatchPoint.Infrastructure.Persistence.ClickHouse;
 
@@ -12,9 +14,12 @@ public sealed record ClickHouseRelease(string ReleaseId, DateTimeOffset Publishe
 
 public sealed class ClickHouseAnalyticsClient(
     IHttpClientFactory httpClientFactory,
-    IConfiguration configuration)
+    IOptions<ClickHouseOptions> options,
+    IHostEnvironment environment)
 {
     private static readonly Regex SafeRelease = new("^[A-Za-z0-9_]+$", RegexOptions.Compiled);
+    private readonly ClickHouseOptions _options = options.Value;
+    private readonly IHostEnvironment _environment = environment;
 
     public async Task<ClickHouseRelease?> GetActiveReleaseAsync(CancellationToken cancellationToken)
     {
@@ -63,16 +68,22 @@ public sealed class ClickHouseAnalyticsClient(
         return JsonSerializer.Deserialize<T>(row.GetRawText(), options)!;
     }
 
-    private string Database => configuration["ClickHouse:Database"] ?? Environment.GetEnvironmentVariable("CLICKHOUSE_DATABASE") ?? throw new InvalidOperationException("ClickHouse database is not configured.");
+    private string Database => _options.Database
+        ?? throw new InvalidOperationException("ClickHouse database is not configured.");
 
     private async Task<IReadOnlyList<JsonElement>> QueryJsonAsync(string sql, CancellationToken cancellationToken)
     {
-        var host = configuration["ClickHouse:Host"] ?? Environment.GetEnvironmentVariable("CLICKHOUSE_HOST") ?? throw new InvalidOperationException("ClickHouse host is not configured.");
-        var port = configuration.GetValue("ClickHouse:Port", 8123);
-        var username = configuration["ClickHouse:Username"] ?? Environment.GetEnvironmentVariable("CLICKHOUSE_USER") ?? string.Empty;
-        var password = configuration["ClickHouse:Password"] ?? Environment.GetEnvironmentVariable("CLICKHOUSE_PASSWORD") ?? string.Empty;
+        _options.Validate(_environment);
+        var endpoint = _options.ToEndpointUri(_environment);
+        var username = _options.Username ?? string.Empty;
+        var password = _options.Password ?? string.Empty;
         var formattedSql = EnsureJsonEachRowFormat(sql);
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"{host.TrimEnd('/')}:{port}/?database={Uri.EscapeDataString(Database)}")
+        var endpointBuilder = new UriBuilder(endpoint)
+        {
+            Path = "/",
+            Query = $"database={Uri.EscapeDataString(Database)}"
+        };
+        using var request = new HttpRequestMessage(HttpMethod.Post, endpointBuilder.Uri)
         { Content = new StringContent(formattedSql, Encoding.UTF8, "text/plain") };
         if (!string.IsNullOrEmpty(username))
             request.Headers.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{username}:{password}")));

@@ -2,12 +2,14 @@ using MatchPoint.Application.Common;
 using MatchPoint.Application.DTOs.Users;
 using MatchPoint.Application.Interfaces;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace MatchPoint.Api.Controllers;
 
 [ApiController]
 [Route("api/v1")]
 [Produces("application/json")]
+[EnableRateLimiting("public-read")]
 public class TaxonomyController : ControllerBase
 {
     private readonly ITaxonomyRepository _taxonomyRepository;

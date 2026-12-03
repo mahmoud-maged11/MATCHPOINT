@@ -5,6 +5,7 @@ using MatchPoint.Domain.Entities;
 using MatchPoint.Domain.Exceptions;
 using MatchPoint.Infrastructure.Persistence.Application;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace MatchPoint.Infrastructure.Services;
 
@@ -118,15 +119,27 @@ public class UserProfileService : IUserProfileService
     {
         var input = request.SkillKeyOrName.Trim();
 
-        // Attempt to map to standardized Warehouse skill
-        SkillCatalogDto? warehouseSkill = null;
+        // A missing taxonomy row is a valid custom skill; infrastructure failures are not.
+        SkillCatalogDto? warehouseSkill;
         try
         {
             warehouseSkill = await _taxonomyRepository.FindSkillByKeyOrNameAsync(input, cancellationToken);
         }
-        catch
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            // If Warehouse is temporarily unreachable, fall back to normalized custom key
+            throw;
+        }
+        catch (NpgsqlException)
+        {
+            throw new ServiceUnavailableException(
+                "Skill taxonomy is temporarily unavailable.",
+                "TAXONOMY_UNAVAILABLE");
+        }
+        catch (TimeoutException)
+        {
+            throw new ServiceUnavailableException(
+                "Skill taxonomy is temporarily unavailable.",
+                "TAXONOMY_UNAVAILABLE");
         }
 
         var skillKey = warehouseSkill?.SkillKey ?? $"custom:{input.ToLowerInvariant()}";

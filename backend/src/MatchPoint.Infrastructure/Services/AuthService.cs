@@ -34,15 +34,42 @@ public class AuthService : IAuthService
     public async Task<AuthResponseDto> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken = default)
     {
         var normalizedEmail = request.Email.Trim().ToLowerInvariant();
-        var existingUser = await _userManager.FindByEmailAsync(normalizedEmail);
+        var existingUser = await _userManager.Users
+            .AsNoTracking()
+            .FirstOrDefaultAsync(
+                user => user.NormalizedEmail == normalizedEmail.ToUpperInvariant(),
+                cancellationToken);
         if (existingUser is not null)
         {
             throw new ConflictException("An account with this email already exists.", "EMAIL_ALREADY_EXISTS");
         }
 
+        if (!_dbContext.Database.IsRelational())
+            return await RegisterCoreAsync(normalizedEmail, request, cancellationToken);
+
+        var strategy = _dbContext.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(
+            async () => await RegisterCoreAsync(normalizedEmail, request, cancellationToken));
+    }
+
+    private async Task<AuthResponseDto> RegisterCoreAsync(
+        string normalizedEmail,
+        RegisterRequest request,
+        CancellationToken cancellationToken)
+    {
+        await using var transaction = _dbContext.Database.IsRelational()
+            ? await _dbContext.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+
+        var existingUser = await _userManager.Users
+            .FirstOrDefaultAsync(
+                user => user.NormalizedEmail == normalizedEmail.ToUpperInvariant(),
+                cancellationToken);
+        if (existingUser is not null)
+            throw new ConflictException("An account with this email already exists.", "EMAIL_ALREADY_EXISTS");
+
         var now = DateTimeOffset.UtcNow;
         var fullName = request.FullName.Trim();
-
         var user = new ApplicationUser
         {
             Id = Guid.NewGuid(),
@@ -62,30 +89,26 @@ public class AuthService : IAuthService
             throw new ValidationException(errors);
         }
 
-        var profile = new UserProfile
+        _dbContext.UserProfiles.Add(new UserProfile
         {
             UserId = user.Id,
             FullName = fullName,
             CreatedAt = now,
             UpdatedAt = now
-        };
-
-        var preference = new UserPreference
+        });
+        _dbContext.UserPreferences.Add(new UserPreference
         {
             UserId = user.Id,
             UpdatedAt = now
-        };
+        });
 
         var refreshTokenValue = _jwtTokenService.GenerateRefreshToken();
-        var refreshToken = CreateRefreshToken(user.Id, refreshTokenValue, now);
-
-        _dbContext.UserProfiles.Add(profile);
-        _dbContext.UserPreferences.Add(preference);
-        _dbContext.RefreshTokens.Add(refreshToken);
+        _dbContext.RefreshTokens.Add(CreateRefreshToken(user.Id, refreshTokenValue, now));
         await _dbContext.SaveChangesAsync(cancellationToken);
+        if (transaction is not null)
+            await transaction.CommitAsync(cancellationToken);
 
         var (accessToken, expiresAt) = _jwtTokenService.GenerateAccessToken(user, fullName);
-
         return new AuthResponseDto
         {
             AccessToken = accessToken,

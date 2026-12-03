@@ -1,4 +1,5 @@
 using MatchPoint.Api.Extensions;
+using FluentValidation;
 using MatchPoint.Application.Common;
 using MatchPoint.Application.DTOs.Recommendations;
 using MatchPoint.Application.Interfaces;
@@ -14,10 +15,14 @@ namespace MatchPoint.Api.Controllers;
 public class RecommendationsController : ControllerBase
 {
     private readonly IRecommendationService _recommendationService;
+    private readonly IValidator<RecommendationQueryRequest> _validator;
 
-    public RecommendationsController(IRecommendationService recommendationService)
+    public RecommendationsController(
+        IRecommendationService recommendationService,
+        IValidator<RecommendationQueryRequest> validator)
     {
         _recommendationService = recommendationService;
+        _validator = validator;
     }
 
     /// <summary>
@@ -45,6 +50,7 @@ public class RecommendationsController : ControllerBase
             PageSize = pageSize
         };
 
+        await _validator.ValidateAndThrowAsync(request, cancellationToken);
         var feed = await _recommendationService.GetRecommendationsAsync(userId, request, cancellationToken);
         return Ok(ApiResponse<RecommendationFeedDto>.Ok(feed));
     }

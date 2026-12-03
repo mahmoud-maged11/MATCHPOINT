@@ -7,6 +7,7 @@ using MatchPoint.Application.Interfaces;
 using MatchPoint.Domain.Exceptions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace MatchPoint.Api.Controllers;
 
@@ -33,6 +34,7 @@ public class OpportunitiesController : ControllerBase
     /// Searches, filters, sorts, and paginates canonical opportunities from the Data Warehouse Gold layer.
     /// </summary>
     [HttpGet]
+    [EnableRateLimiting("public-read")]
     [ProducesResponseType(typeof(ApiResponse<PagedResult<OpportunitySummaryDto>>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Search(
@@ -92,6 +94,7 @@ public class OpportunitiesController : ControllerBase
     /// Returns available filter options and counts derived from the Gold layer.
     /// </summary>
     [HttpGet("filters")]
+    [EnableRateLimiting("public-read")]
     [ProducesResponseType(typeof(ApiResponse<OpportunityFiltersMetadataDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetFilters(CancellationToken cancellationToken)
     {
@@ -103,6 +106,7 @@ public class OpportunitiesController : ControllerBase
     /// Returns detailed information for a single canonical opportunity.
     /// </summary>
     [HttpGet("{id:guid}")]
+    [EnableRateLimiting("public-read")]
     [ProducesResponseType(typeof(ApiResponse<OpportunityDetailDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetById(Guid id, CancellationToken cancellationToken)
@@ -117,6 +121,7 @@ public class OpportunitiesController : ControllerBase
     /// Returns all original source listings and application URLs backing a canonical opportunity.
     /// </summary>
     [HttpGet("{id:guid}/sources")]
+    [EnableRateLimiting("public-read")]
     [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<OpportunitySourceDetailDto>>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetSources(Guid id, CancellationToken cancellationToken)
