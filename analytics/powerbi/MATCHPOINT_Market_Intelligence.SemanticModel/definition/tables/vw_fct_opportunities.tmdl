@@ -1,7 +1,7 @@
 table vw_fct_opportunities
 	lineageTag: 0374227d-ae7b-4818-acdd-d6ad9f0c650d
 
-	measure 'Total Opportunities' = COUNTROWS('vw_fct_opportunities')
+	measure 'Total Opportunities' = DISTINCTCOUNT('vw_fct_opportunities'[opportunity_id])
 		formatString: 0
 		lineageTag: a7ed52f2-8f6e-48db-b30c-9bc4e53b00ff
 
@@ -9,7 +9,7 @@ table vw_fct_opportunities
 		formatString: 0
 		lineageTag: 978656f0-9471-45f3-a557-25d10e02f749
 
-	measure 'Active Opportunity Rate' = DIVIDE([Active Opportunities], [Total Opportunities], 0)
+	measure 'Active Opportunity Rate' = DIVIDE([Active Opportunities], [Total Opportunities])
 		lineageTag: 6fc7ee8b-a803-4ab5-b3e3-625fff3f6a23
 
 		annotation PBI_FormatHint = {"isGeneralNumber":true}
@@ -22,17 +22,27 @@ table vw_fct_opportunities
 		formatString: 0
 		lineageTag: d1099a9a-3b72-45cb-b730-1a5ed70c6761
 
-	measure 'Salary Disclosure Rate' = DIVIDE([Disclosed Salary Opportunities], [Total Opportunities], 0)
+	measure 'Salary Disclosure Rate' = DIVIDE([Disclosed Salary Opportunities], [Total Opportunities])
 		formatString: 0.00%;-0.00%;0.00%
 		lineageTag: b85b513c-ea07-4d86-853c-193ea017fc67
 
-	measure 'Median Disclosed Salary' = IF(HASONEVALUE('vw_fct_opportunities'[currency]) && HASONEVALUE('vw_fct_opportunities'[salary_period]), CALCULATE(MEDIAN('vw_fct_opportunities'[salary_midpoint]), 'vw_fct_opportunities'[has_disclosed_salary] = TRUE()), BLANK())
+	measure 'Salary Midpoint Sample Count' = CALCULATE(DISTINCTCOUNT('vw_fct_opportunities'[opportunity_id]), FILTER('vw_fct_opportunities', 'vw_fct_opportunities'[has_disclosed_salary] = TRUE() && NOT ISBLANK('vw_fct_opportunities'[salary_midpoint])))
+		formatString: 0
+		lineageTag: 6b3db7ce-5cc2-4fa8-95fa-7c13d66c0dc5
+
+	measure 'Salary Midpoint Data State' = VAR HasOneCurrency = HASONEVALUE('vw_fct_opportunities'[currency]) VAR HasOneSalaryPeriod = HASONEVALUE('vw_fct_opportunities'[salary_period]) VAR SampleCount = [Salary Midpoint Sample Count] RETURN SWITCH(TRUE(), NOT HasOneCurrency || NOT HasOneSalaryPeriod, "Select one currency and salary period", ISBLANK(SampleCount), "No valid salary midpoint sample", "Available")
+		lineageTag: 7e22fba7-3f54-4f92-b0d4-5e7d0d48c0e5
+
+	measure 'Median Disclosed Salary' = IF(HASONEVALUE('vw_fct_opportunities'[currency]) && HASONEVALUE('vw_fct_opportunities'[salary_period]), CALCULATE(MEDIAN('vw_fct_opportunities'[salary_midpoint]), FILTER('vw_fct_opportunities', 'vw_fct_opportunities'[has_disclosed_salary] = TRUE() && NOT ISBLANK('vw_fct_opportunities'[salary_midpoint]))), BLANK())
 		lineageTag: 2988c288-b679-43d6-98d8-80480b8fe4d1
 
 		annotation PBI_FormatHint = {"isGeneralNumber":true}
 
 	measure 'Active Release Banner' = "Release: " & SELECTEDVALUE('vw_active_release_info'[release_id], "Unknown")
 		lineageTag: b4595659-a157-42a4-9ed3-45ab5913fa87
+
+	measure 'Active Release Validation Status' = VAR ReleaseRows = COUNTROWS('vw_active_release_info') VAR ReleaseStatus = SELECTEDVALUE('vw_active_release_info'[status], "Unknown") VAR ReleaseTableCount = SELECTEDVALUE('vw_active_release_info'[table_count], -1) RETURN SWITCH(TRUE(), ReleaseRows <> 1, "Release validation unavailable", ReleaseStatus <> "published", "Release is not published", ReleaseTableCount <> 20, "Release table count mismatch", "Release metadata valid")
+		lineageTag: f3bde1a4-26ef-4c15-bfc0-3c7a4f7a5b91
 
 	column opportunity_id
 		dataType: string

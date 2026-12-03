@@ -61,9 +61,11 @@ table vw_active_release_info
 				let
 				    Source = Odbc.DataSource("dsn=MATCHPOINT_ClickHouse_Acceptance", [HierarchicalNavigation=true]),
 				    matchpoint_analytics_pbi_acceptance_Database = Source{[Name="matchpoint_analytics_pbi_acceptance",Kind="Database"]}[Data],
-				    vw_active_release_info_Table = matchpoint_analytics_pbi_acceptance_Database{[Name="vw_active_release_info",Kind="Table"]}[Data]
+				    vw_active_release_info_Table = matchpoint_analytics_pbi_acceptance_Database{[Name="vw_active_release_info",Kind="Table"]}[Data],
+				    ValidReleaseRows = Table.SelectRows(vw_active_release_info_Table, each [release_id] <> null and Text.Trim(Text.From([release_id])) <> "" and [status] = "published" and Number.From([table_count]) = 20),
+				    ValidatedRelease = if Table.RowCount(ValidReleaseRows) <> 1 then error "Power BI refresh blocked: active release is unavailable or invalid." else Table.Buffer(ValidReleaseRows)
 				in
-				    vw_active_release_info_Table
+				    ValidatedRelease
 
 	annotation PBI_ResultType = Table
 

@@ -38,13 +38,16 @@ This directory contains the Git-compatible Power BI Project (`.pbip`) for the **
 | :--- | :--- | :--- |
 | Total Opportunities | `vw_fct_opportunities` | `COUNTROWS('vw_fct_opportunities')` |
 | Active Opportunities | `vw_fct_opportunities` | `CALCULATE([Total Opportunities], 'vw_fct_opportunities'[is_active] = TRUE())` |
-| Active Opportunity Rate | `vw_fct_opportunities` | `DIVIDE([Active Opportunities], [Total Opportunities], 0)` |
+| Active Opportunity Rate | `vw_fct_opportunities` | `DIVIDE([Active Opportunities], [Total Opportunities])`; blank when the canonical denominator is zero or unavailable |
 | Multi-Source Opportunities | `vw_fct_opportunities` | `CALCULATE([Total Opportunities], 'vw_fct_opportunities'[is_multi_source] = TRUE())` |
 | Disclosed Salary Opportunities | `vw_fct_opportunities` | `CALCULATE([Total Opportunities], 'vw_fct_opportunities'[has_disclosed_salary] = TRUE())` |
-| Salary Disclosure Rate | `vw_fct_opportunities` | `DIVIDE([Disclosed Salary Opportunities], [Total Opportunities], 0)` |
+| Salary Disclosure Rate | `vw_fct_opportunities` | `DIVIDE([Disclosed Salary Opportunities], [Total Opportunities])`; blank when the canonical denominator is zero or unavailable |
 | Median Disclosed Salary | `vw_fct_opportunities` | `IF(HASONEVALUE('vw_fct_opportunities'[currency]) && HASONEVALUE('vw_fct_opportunities'[salary_period]), CALCULATE(MEDIAN('vw_fct_opportunities'[salary_midpoint]), 'vw_fct_opportunities'[has_disclosed_salary] = TRUE()), BLANK())` |
 | Active Release Banner | `vw_fct_opportunities` | `"Release: " & SELECTEDVALUE('vw_active_release_info'[release_id], "Unknown")` |
 | Total Unique Skills | `vw_dim_skills` | `DISTINCTCOUNT(vw_dim_skills[skill_name])` |
+| Salary Midpoint Sample Count | `vw_fct_opportunities` | `DISTINCTCOUNT(opportunity_id)` where `has_disclosed_salary = TRUE()` and `salary_midpoint` is non-null |
+| Salary Midpoint Data State | `vw_fct_opportunities` | Requires one currency and salary period; returns an explicit selection, unavailable-sample, or available state |
+| Active Release Validation Status | `vw_active_release_info` | Requires exactly one published release row with `table_count = 20` |
 
 ---
 
@@ -52,12 +55,25 @@ This directory contains the Git-compatible Power BI Project (`.pbip`) for the **
 - **Fact & Summary Views:** `vw_fct_opportunities`, `vw_fct_collection_runs`, `vw_fct_opportunity_sources`, `vw_kpi_executive_summary`, `vw_active_release_info`
 - **Dimension Views:** `vw_dim_categories`, `vw_dim_dates_standard`, `vw_dim_locations_active`, `vw_dim_organizations_active`, `vw_dim_skills`, `vw_dim_sources`
 - **Bridge Views (Many-to-Many):** `vw_bridge_opportunity_categories`, `vw_bridge_opportunity_employment_types`, `vw_bridge_opportunity_skills`, `vw_bridge_opportunity_work_modes`
-- **Public-Safe Privacy & Copyright Hardening:** Raw scraped text columns (`description`, `requirements`, `source_title`, `source_organization`, `source_location_display`), external direct links (`primary_source_url`, `all_source_urls`, `source_url`, `external_application_url_raw`), internal error logs (`error_message`), and raw observed arrays (`observed_raw_*`) were removed at the Power Query ingestion layer so only aggregated market statistics are retained in the Semantic Model.
+- **Privacy & Copyright Hardening:** Raw scraped text columns (`description`, `requirements`, `source_title`, `source_organization`, `source_location_display`), external direct links (`primary_source_url`, `all_source_urls`, `source_url`, `external_application_url_raw`), internal error logs (`error_message`), and raw observed arrays (`observed_raw_*`) were removed at the Power Query ingestion layer.
+- **Security boundary clarification:** The retained model still includes row-level identifiers, titles, organization/location fields, eligibility, salary/status fields, source identity, and association keys. Summarized export settings and hidden fields do not establish an aggregate-only security boundary. This PBIP is a standalone analytical deliverable; the public website must use authorized backend aggregates and must not depend on Power BI licensing, embedding, or authentication.
+
+## Multi-Source KPI Reconciliation
+
+The model contains the `Multi-Source Opportunities` measure, calculated from the canonical opportunity fact using `is_multi_source = TRUE()`. The tracked visual inventory is authoritative for placement; this document does not imply that a visible Market Overview card exists unless the inventory proves it. Any future placement must use the canonical fact and must not count bridge or source-listing rows. The accepted reference value is 38 for the documented acceptance population and remains subject to runtime parity validation.
+
+The standalone report now includes a Market Overview card for this measure using the existing KPI-card styling. Its static placement is verified in the tracked visual definition; runtime visual rendering and value parity remain open.
+
+## Relationship and canonical-grain remediation
+
+`Total Opportunities` now uses `DISTINCTCOUNT(opportunity_id)` so canonical KPIs remain protected if a bridge filter reaches the fact table. The salary midpoint sample count and median apply the same canonical key and exclude null midpoints.
+
+The four auto-detected bridge relationships remain bidirectional in the PBIP definition. A static direction change cannot be accepted without Power BI Desktop validation of category, skill, employment, and work-mode slicers. This remains an explicit runtime blocker; no claim is made that the current relationship graph is ambiguity-free.
 
 ---
 
-## KPI Reconciliation (ClickHouse Release `pbi_acceptance_20261130`)
-Verified exact parity between `matchpoint_analytics_pbi_acceptance` in ClickHouse and the Power BI Semantic Model after column sanitization and full refresh:
+## KPI Reconciliation (Historical Reference Evidence)
+The values below are historical parity evidence from the documented `pbi_acceptance_20261130` acceptance population. They are not a current-release guarantee or a hardcoded production threshold. The latest accepted downstream checkpoint uses the release `final_20261130_pointer`; runtime Power BI connectivity was not exercised there.
 
 | KPI Metric | ClickHouse Certified Value |
 | :--- | :--- |
@@ -72,8 +88,9 @@ Verified exact parity between `matchpoint_analytics_pbi_acceptance` in ClickHous
 ---
 
 ## Data Refresh & Publishing Governance
-1. Ensure the ClickHouse Docker container is running and populated with the target release dataset.
-2. Open `MATCHPOINT_Market_Intelligence.pbip` in **Power BI Desktop** (with sequential evaluation configured to prevent local ODBC timeouts).
-3. Click **Refresh** on the Home ribbon to import updated records locally (no On-Premises Data Gateway required).
-4. Save (`Ctrl + S`) to update `.Report` and `.SemanticModel` definitions before committing to Git.
-5. **Publishing Status:** Tenant settings inspection in Power BI Service (`Faculty Of Science` organizational tenant) confirmed that the current standard user license lacks Tenant Administrator privileges (`Tenant settings` / `Embed codes` restricted to admins) and requires a Power BI Pro license or admin enablement for `Publish to web`. No public embed link was generated.
+1. Resolve the ClickHouse active release once and validate `status=published` and `table_count=20` before refresh.
+2. Bind the complete refresh to that one release identifier; do not combine unsuffixed or cross-release tables.
+3. Open `MATCHPOINT_Market_Intelligence.pbip` in **Power BI Desktop** (with sequential evaluation configured to prevent local ODBC timeouts).
+4. Click **Refresh** on the Home ribbon to import the validated release locally (no On-Premises Data Gateway is required for the documented local workflow).
+5. Save (`Ctrl + S`) to update `.Report` and `.SemanticModel` definitions only when an approved standalone Power BI change is intended.
+6. **Publishing Status:** Public publication remains disabled. No public embed link is generated, and the website has no Power BI licensing, embedding, or authentication dependency.
