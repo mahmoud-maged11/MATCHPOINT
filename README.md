@@ -1,5 +1,32 @@
 # MATCHPOINT
 
+## Current Warehouse Validation
+
+The latest warehouse technical review was completed on
+2026-11-27.
+
+Current acceptance baseline:
+
+- 44 dbt models.
+- 483 passing dbt data tests.
+- 41 baseline listings and 33 canonical opportunities.
+- 52 expanded listings and 44 canonical opportunities.
+- All 52 expanded source mappings preserved.
+- Silver mapping idempotency passed.
+- All 20 Gold snapshot comparisons passed.
+- All eight supported sources represented.
+
+Earlier results of 461 tests, 32 baseline opportunities
+and 43 expanded opportunities are historical unless
+explicitly identified otherwise.
+
+See `dbt/docs/warehouse_review_2026_11_27.md` from the
+repository root for the complete technical review,
+current acceptance results and remaining limitations.
+
+Synthetic acceptance does not establish real-data ingestion
+or production readiness.
+
 *Your Next Opportunity Starts Here.*
 
 ## Project Overview
@@ -14,7 +41,7 @@ MATCHPOINT is a youth opportunity discovery and recommendation platform designed
 - Support saved opportunities, deadline notifications and application tracking.
 - Analyze market trends and in-demand skills.
 
-Target users include university students, fresh graduates, job seekers, professionals seeking career development and career changers. User-facing features remain planned.
+Target users include university students, fresh graduates, job seekers, professionals seeking career development and career changers. Backend MVP routes are implemented; frontend integration remains pending.
 
 ## Final Data Collection Scope
 
@@ -37,11 +64,11 @@ All eight adapters have been implemented and tested with bounded live samples. T
 |---|---|---|
 | Data collection and validation | Python, Requests, Beautiful Soup, Pydantic | Implemented |
 | Automated testing | pytest, PostgreSQL SQL tests | Collection and physical Bronze tests implemented |
-| Data storage | PostgreSQL 16 | Physical Bronze schema implemented and locally tested; Python ingestion pending |
+| Data storage | PostgreSQL 16 | Independent `matchpoint_app` OLTP and `matchpoint` Bronze/Silver/Gold OLAP databases; collection and warehouse ingestion completed, scheduled orchestration pending |
 | Data transformation | Python, SQL, dbt | Silver and Gold schemas created; transformation models pending |
 | Workflow orchestration | Apache Airflow | Planned |
 | Analytics database | ClickHouse 25.8 | Infrastructure configured and tested; analytical loading pending |
-| Backend | Python, FastAPI | Planned |
+| Backend | ASP.NET Core 10, PostgreSQL 16, EF Core, Dapper | Implemented and acceptance-tested in isolation |
 | Frontend | React, Vite | Planned |
 | Processing and matching | pandas, spaCy, scikit-learn | Proposed |
 | Visualization | Power BI | Planned |
@@ -56,11 +83,16 @@ Eight opportunity sources
     -> PostgreSQL Bronze (persistent ingestion and source history)
     -> Silver (cleaning, enrichment, deduplication, canonical identity)
     -> Gold (business-ready datasets)
-         -> FastAPI -> React
+         -> PostgreSQL matchpoint (OLAP: Bronze/Silver/Gold)
+              -> ASP.NET Core API (read-only warehouse access)
+         PostgreSQL matchpoint_app (OLTP: users/auth/profiles/saved opportunities)
+              -> ASP.NET Core API -> React (frontend integration pending)
          -> ClickHouse -> Power BI
 ```
 
-Airflow is planned to orchestrate collection, ingestion, dbt transformations and analytical loading. Collection, mapping, validation, shared content hashing and the physical Bronze schema are implemented. Persistent Python ingestion and downstream integration remain pending. Bronze must preserve permitted source evidence and ingestion metadata. Silver must preserve source attribution while identifying canonical opportunities.
+The API uses separate `ConnectionStrings__ApplicationDatabase` and `ConnectionStrings__WarehouseDatabase` values. Application migrations and runtime writes target only the OLTP database; discovery, recommendations, taxonomy, insights and Data Pulse read from the warehouse. The databases have no cross-database foreign keys or distributed transactions.
+
+Airflow is planned to orchestrate collection, ingestion, dbt transformations and analytical loading. Collection, mapping, validation, shared content hashing, the physical Bronze schema, and the isolated ASP.NET Core backend are implemented. Persistent Python ingestion and downstream integration remain pending. Bronze must preserve permitted source evidence and ingestion metadata. Silver must preserve source attribution while identifying canonical opportunities.
 
 ## Current Project Status
 
@@ -92,6 +124,13 @@ As of 2026-11-26, on the `feature/data-warehouse` branch:
 - Primary keys, foreign keys, unique constraints, check constraints and indexes implemented.
 - Fresh database reconstruction successfully verified.
 
+### Backend Application Database
+
+- `matchpoint_app` is the independent PostgreSQL OLTP database for users, authentication, profiles, preferences, skills and saved opportunities.
+- The isolated acceptance pair is `matchpoint_app_acceptance` plus the existing `matchpoint_backend_acceptance` warehouse database.
+- Runtime and migration roles are separate; warehouse access is read-only and cross-database data access is denied.
+- Backend acceptance: **44/44 API checks passed**; .NET tests: **43 passed, 0 failed, 0 skipped**.
+
 | Bronze table | Columns |
 |---|---:|
 | collection_runs | 18 |
@@ -116,18 +155,11 @@ SQL checks are reported separately from the Python regression baseline.
 
 ### Remaining Implementation
 
-- PostgreSQL Python storage module and persistent ingestion.
-- Application-level transaction management and idempotency.
-- Persistent collection run and invalid-record integration.
-- Observation and rejection hashing.
-- Lifecycle reconciliation.
-- Incremental collection and checkpoint integration.
-- Silver and Gold transformation models.
-- Airflow orchestration and ClickHouse analytical loading.
-- Backend, matching, frontend and analytics.
+- Scheduled Airflow orchestration and ClickHouse analytical loading.
+- Frontend and analytics integration.
 - Production authorization, privacy review and operational readiness.
 
-The physical database schema is implemented, but end-to-end ingestion has not yet been demonstrated.
+Data collection and warehouse ingestion are completed for the current validated baseline. Scheduled Airflow execution and whole-platform integration remain pending.
 
 These statements describe the warehouse feature branch, not a completed application or a merged release on `main`.
 
@@ -286,12 +318,7 @@ Expected results:
 The scripts use synthetic records and transaction
 rollback to avoid retaining test data.
 
-These tests validate selected physical database
-constraints. They do not establish complete Python
-ingestion correctness or concurrent processing safety.
-
-Persistent ingestion is not yet available through
-the collection CLI.
+These tests validate selected physical database constraints. They do not establish scheduled Airflow execution or whole-platform integration.
 
 
 ### 6. Install collection dependencies
@@ -416,17 +443,10 @@ Use only permitted collection methods and respect applicable terms, access restr
 
 ## Next Development Milestones
 
-1. Implement PostgreSQL Python connectivity and transaction management.
-2. Implement persistent collection runs and source listing identity.
-3. Implement content history, observation hashing and idempotent ingestion.
-4. Integrate persistent invalid-record handling.
-5. Validate persistent ingestion using the 40-record handover sample.
-6. Integrate all eight source adapters with Bronze.
-7. Implement Silver and Gold transformation models.
-8. Implement lifecycle reconciliation and validated incremental strategies.
-9. Integrate Airflow orchestration and ClickHouse analytical loading.
-10. Implement backend, matching, frontend and dashboards.
-11. Complete integration tests, deployment documentation and end-to-end validation.
+1. Integrate scheduled Airflow orchestration and operational monitoring.
+2. Complete ClickHouse analytical loading and Power BI integration.
+3. Complete React frontend integration with the implemented API.
+4. Complete production authorization, deployment, and whole-platform end-to-end validation.
 
 Future hash migration and reconciliation infrastructure
 remain intentionally deferred.

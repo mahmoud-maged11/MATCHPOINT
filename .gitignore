@@ -151,6 +151,7 @@ activemq-data/
 .env
 .envrc
 .venv
+.venv-airflow-test/
 env/
 venv/
 ENV/
@@ -281,3 +282,10 @@ Thumbs.db
 /data/devpost/
 
 /data/un_volunteers/
+
+# Local dbt Python environment
+/.venv312/
+
+# Local recovery artifacts
+/.runtime/
+/backend/publish/

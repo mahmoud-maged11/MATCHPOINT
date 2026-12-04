@@ -1,5 +1,7 @@
 # MATCHPOINT Architecture Decisions
 
+> Historical planning note: earlier documents refer to a proposed FastAPI backend and a separate SQL Server application store. Those references are superseded for the implemented backend by ASP.NET Core 10 with PostgreSQL 16. The historical decisions remain preserved in their original documents; current backend setup, endpoints, and evidence are documented under `backend/docs/`.
+
 **Related Data Contract:** v3.0.0 (proposed; pending team approval)
 
 **Purpose:** Document architectural decisions, their rationale, and implementation requirements.
@@ -2038,3 +2040,50 @@ unchanged.
 
 Future breaking contract changes must follow the
 established contract versioning policy.
+
+## ADR-054: Separate OLTP Application Database from OLAP Warehouse
+
+**Status:** Accepted and implemented in the backend integration worktree.
+
+The backend uses PostgreSQL for two independent databases: `matchpoint_app` stores transactional application state, while `matchpoint` remains the Bronze/Silver/Gold analytical warehouse. Acceptance uses `matchpoint_app_acceptance` and the existing `matchpoint_backend_acceptance` warehouse database. `ConnectionStrings__ApplicationDatabase` and `ConnectionStrings__WarehouseDatabase` are mandatory and intentionally separate.
+
+The API runtime role has read/write access only to the application `app` schema. A separate migration identity owns application schema changes. The warehouse identity is read-only for required Silver/Gold objects. No cross-database foreign keys, distributed transactions, warehouse writes, or Data Contract changes are introduced. Backups, restores, and migrations are performed independently for OLTP and OLAP.
+
+This supersedes the earlier acceptance arrangement that placed application tables in the warehouse acceptance database. Historical decisions remain preserved above; the backend acceptance report and setup guide record the verified separation evidence.
+
+## Warehouse Transformation Review Addendum
+
+**Date:** 2026-11-27
+
+**Status:** Implemented and synthetic-tested.
+
+The warehouse technical review hardened normalization,
+URL matching, source reference extraction, cluster
+consistency, canonical attribute selection, evidence
+preservation and analytical bridge construction.
+
+Derived surrogate keys now use structured JSON-array
+serialization to avoid ambiguous concatenation.
+
+Downstream derived-key tables must be rebuilt consistently.
+
+Canonical identities remain deterministic for unchanged
+matching inputs, not permanently stable across cluster
+membership changes.
+
+Conservative matching must prefer separate opportunities
+over unsupported merges.
+
+The current warehouse baseline is 44 dbt models and
+483 passing data tests, with 52 expanded source listings
+mapped to 44 canonical opportunities.
+
+The Bronze physical schema and approved Data Contract
+v3.0.0 remain unchanged.
+
+Persistent ingestion, real-data integration, lifecycle
+reconciliation and production acceptance remain pending.
+
+Detailed evidence and integration limitations:
+
+dbt/docs/warehouse_review_2026_11_27.md

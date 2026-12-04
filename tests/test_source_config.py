@@ -76,7 +76,6 @@ EXPECTED_SOURCES = {
     "egyincs",
     "itida",
     "nti",
-    "bayt",
     "devpost",
     "un_volunteers"
 }
@@ -97,6 +96,15 @@ def test_model_and_config_consistency():
     assert set(get_args(SourceName)) == set(SOURCE_CONFIGS)
 
 
+def test_supported_source_inventory_is_seven_sources_and_eight_units():
+    from scrapers.main import EGYINCS_SCOPES, SOURCES
+
+    assert set(SOURCES) == EXPECTED_SOURCES
+    assert len(SOURCES) == 7
+    assert EGYINCS_SCOPES == ("jobs", "lp_course")
+    assert len(SOURCES) - 1 + len(EGYINCS_SCOPES) == 8
+
+
 @pytest.mark.parametrize("source", sorted(EXPECTED_SOURCES))
 def test_final_sources_enabled(source):
 
@@ -105,7 +113,7 @@ def test_final_sources_enabled(source):
 
 @pytest.mark.parametrize(
     "source",
-    ["amideast", "linkedin", "tanqeeb"]
+    ["bayt", "amideast", "linkedin", "tanqeeb"]
 )
 def test_out_of_scope_sources_rejected(source):
 

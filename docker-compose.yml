@@ -50,6 +50,35 @@ services:
     networks:
       - matchpoint_network
 
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: matchpoint_backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      ConnectionStrings__ApplicationDatabase: "Host=${POSTGRES_HOST:-postgres};Port=5432;Database=${BACKEND_APPLICATION_DB:-matchpoint_app};Username=${BACKEND_APPLICATION_USER:-matchpoint_app};Password=${BACKEND_APPLICATION_PASSWORD};Search Path=app;"
+      ConnectionStrings__WarehouseDatabase: "Host=${POSTGRES_HOST:-postgres};Port=5432;Database=${POSTGRES_DB:-matchpoint};Username=${BACKEND_WAREHOUSE_USER:-matchpoint_backend_warehouse};Password=${BACKEND_WAREHOUSE_PASSWORD};"
+      Jwt__SecretKey: ${JWT_SECRET_KEY}
+      Jwt__Issuer: ${JWT_ISSUER:-MatchPoint.Api}
+      Jwt__Audience: ${JWT_AUDIENCE:-MatchPoint.Client}
+      Jwt__AccessTokenExpirationMinutes: ${ACCESS_TOKEN_EXPIRE_MINUTES:-30}
+      Jwt__RefreshTokenExpirationDays: ${REFRESH_TOKEN_EXPIRE_DAYS:-7}
+      Cors__AllowedOrigins__0: ${CORS_ORIGIN_1:-http://localhost:5173}
+      Cors__AllowedOrigins__1: ${CORS_ORIGIN_2:-http://localhost:3000}
+      TZ: ${TZ}
+
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8080}:8080"
+
+    networks:
+      - matchpoint_network
+
 volumes:
   postgres_data:
   clickhouse_data:

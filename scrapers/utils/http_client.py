@@ -1,6 +1,7 @@
 import requests
 
 from requests.adapters import HTTPAdapter
+from urllib.parse import urlsplit
 from urllib3.util.retry import Retry
 
 from scrapers.config import (
@@ -12,6 +13,39 @@ from scrapers.config import (
 from scrapers.source_config import SourceConfig
 from scrapers.utils.logger import get_logger
 from scrapers.utils.rate_limiter import RateLimiter
+
+
+def sanitize_url_for_log(url: str) -> str:
+    """Return allowlisted URL metadata without user-controlled URL values."""
+    try:
+        parsed = urlsplit(url)
+    except (TypeError, ValueError):
+        return "http-url-invalid"
+
+    scheme = parsed.scheme.lower()
+    if scheme not in {"http", "https"} or not parsed.hostname:
+        return "http-url-invalid"
+    return f"http-url scheme={scheme} host=redacted path=redacted"
+
+
+def _sanitize_log_value(value):
+    if isinstance(value, BaseException):
+        return type(value).__name__
+    if isinstance(value, str) and value.lower().startswith(("http://", "https://")):
+        return sanitize_url_for_log(value)
+    return value
+
+
+class _HttpLogSanitizer:
+    def filter(self, record):
+        if isinstance(record.args, tuple):
+            record.args = tuple(_sanitize_log_value(value) for value in record.args)
+        elif isinstance(record.args, dict):
+            record.args = {
+                key: _sanitize_log_value(value)
+                for key, value in record.args.items()
+            }
+        return True
 
 
 class HTTPClient:
@@ -41,6 +75,7 @@ class HTTPClient:
         self.rate_limiter = RateLimiter(self.request_delay)
 
         self.logger = get_logger("http_client")
+        self.logger.addFilter(_HttpLogSanitizer())
 
         self.session = requests.Session()
 
@@ -51,6 +86,7 @@ class HTTPClient:
         retry_strategy = Retry(
             total=self.max_retries,
             connect=0,
+            read=0,
             other=0,
             backoff_factor=2,
             status_forcelist=[429, 500, 502, 503, 504],
@@ -65,7 +101,13 @@ class HTTPClient:
         self.session.mount("http://", adapter)
         self.session.mount("https://", adapter)
 
-    def get(self, url: str, params: dict | None = None):
+    def get(
+        self,
+        url: str,
+        params: dict | None = None,
+        *,
+        allow_redirects: bool = True,
+    ):
 
         if (
             self.source_config is not None
@@ -84,7 +126,8 @@ class HTTPClient:
             response = self.session.get(
                 url,
                 params=params,
-                timeout=self.request_timeout
+                timeout=self.request_timeout,
+                allow_redirects=allow_redirects
             )
 
             response.raise_for_status()
