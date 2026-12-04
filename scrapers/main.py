@@ -14,6 +14,7 @@ from scrapers.sources.itida import ITIDAScraper
 from scrapers.sources.nti import NTIScraper
 from scrapers.sources.devpost import DevpostScraper
 from scrapers.sources.un_volunteers import UNVolunteersScraper
+from scrapers.coverage_reporting import build_coverage_report
 
 
 SOURCES = (
@@ -111,6 +112,12 @@ def build_parser():
     parser.add_argument("--html-path", type=Path)
     parser.add_argument("--details-dir", type=Path)
     parser.add_argument("--output", type=Path)
+    parser.add_argument(
+        "--coverage-report",
+        action="store_true",
+        default=None,
+        help="Emit allowlisted coverage counters without persistent storage",
+    )
 
     parser.add_argument(
         "--max-jobs",
@@ -167,6 +174,7 @@ def validate_recovery_arguments(parser, args):
         "--endpoint": args.endpoint,
         "--load-strategy": args.load_strategy,
         "--bootstrap": args.bootstrap,
+        "--coverage-report": args.coverage_report,
     }
 
     for option, value in unsupported.items():
@@ -199,6 +207,14 @@ def validate_arguments(parser, args):
     args.storage = args.storage or "json"
 
     args.load_strategy = args.load_strategy or "bounded"
+
+    if args.coverage_report and (
+        args.storage in {"postgres", "both"}
+        or args.output is not None
+    ):
+        parser.error(
+            "--coverage-report requires non-persistent collection without record export"
+        )
 
     if args.bootstrap and args.load_strategy != "incremental":
 
@@ -655,6 +671,7 @@ def print_summary(
     already_finalized=None,
     snapshot_available=None,
     checkpoint=None,
+    coverage=None,
 ):
 
     summary = {
@@ -683,6 +700,10 @@ def print_summary(
     if checkpoint is not None:
 
         summary["checkpoint"] = checkpoint
+
+    if coverage is not None:
+
+        summary["coverage"] = coverage
 
     print(
         json.dumps(
@@ -931,6 +952,22 @@ def _execute_validated(args, mode):
             persistence_status=persistence_status,
             operation=operation,
             checkpoint=checkpoint,
+            coverage=(
+                build_coverage_report(
+                    args.source,
+                    getattr(scraper, "stats", {}),
+                    limits={
+                        "max_jobs": args.max_jobs,
+                        "max_pages": args.max_pages,
+                        "page_size": args.page_size,
+                        "endpoint": args.endpoint,
+                        "mode": mode,
+                    },
+                    stop_reason=result.stop_reason.value,
+                )
+                if args.coverage_report
+                else None
+            ),
         )
 
         if (

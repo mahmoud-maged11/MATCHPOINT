@@ -1,6 +1,6 @@
 # WS01 Phase 2 — Source Coverage Evidence
 
-Status: **PARTIAL**. This record distinguishes supported-source implementation and bounded evidence from exhaustive source coverage. One bounded direct Collector check was completed for each of the eight active collection units; no database query, Airflow execution, or release operation was performed.
+Status: **PARTIAL**. This record distinguishes supported-source implementation and bounded evidence from exhaustive source coverage. Existing 8/8 bounded checks are retained; a controlled follow-up exercised up to two pages and eight accepted records per unit where a sanitized summary was returned. No database query, Airflow execution, or release operation was performed.
 
 ## Supported Collector scope
 
@@ -18,6 +18,28 @@ The active Collector contract contains seven sources and eight collection units 
 | UN Volunteers | API completeness tests cover pagination totals, changing/contradictory totals, repeated pages, malformed records, and bounded stopping; historical handover records 57 listings. A new isolated check completed with 1 accepted, 0 rejected, `requested_limit` (1 record/1 page). | The historical count and bounded check do not certify current source-wide coverage. |
 
 Historical record/sample counts above are evidence from existing handover material, not fresh database results. They do not claim completeness or current availability.
+
+## Discovery contracts and controlled follow-up
+
+The following are the active implementation boundaries reviewed for Phase 2. “Exhausted” means only that the source's pagination signal ended for the requested filters; it does not establish global or permanent source completeness.
+
+| Unit | Discovery/categories and filters | Pagination and stop semantics | Coverage guarantee |
+|---|---|---|---|
+| Wuzzuf | JSON API; mapper and active/eligible record validation apply after listing retrieval. | Offset paging; empty page is source exhaustion; requested page/job bounds stop with `requested_limit`; request/parse errors remain distinct. | Exhaustion is relative to the API query and current source response. |
+| Forasna | HTML search listing with source-provided result links and listing eligibility checks. | Follows `rel=next`; tracks visited pages and repeated items; missing next link ends the declared search, while configured page/job limits remain bounded. | Next-link exhaustion does not certify undisclosed filters or inaccessible result pages. |
+| EgyIncs `jobs`, `lp_course` | Separate REST endpoint scopes with independent query parameters and contracts. | Uses page/total metadata; validates inconsistent empty pages, repeated page fingerprints, and request/parse failures; each endpoint reports separately. | Endpoint exhaustion is scoped; changing/out-of-range totals remain a known limit. |
+| ITIDA | Programs and events are discovered and reported as separate scopes; event listing preserves ASP.NET page/session state. | Scoped page traversal, link validation and overlap tracking; no-link/pagination inconsistency is not silently reported as successful exhaustion; requested limits are explicit. | Program/event counters establish observed scope only; unresolved pages remain uncertified. |
+| NTI | Three declared initiatives (`hire_ready`, `upskilling`, `creativa`) discovered and tracked independently; course/track links are validated before detail collection. | Per-initiative discovery and listing bounds; each scope retains discovered/processed counts, issues and terminal reason. | Empty/not-started initiatives and cap-stopped categories are not evidence of full center/category coverage. |
+| Devpost | API status filters are `open` and `upcoming`; records are checked against the requested status. | Separate pagination state per status; provider totals and changes are compared; duplicate pages and page/filter errors become anomalies or incomplete outcomes. | Does not cover closed statuses by design; live extended follow-up did not provide a sanitized summary, so the prior bounded result is retained without inference. |
+| UN Volunteers | API listing pages plus per-record details; active/status and record-contract filtering is applied. | Skip/limit pagination; compares reported totals, tracks repeated/overlapping pages and stops at explicit page/job bounds. | Provider totals can change; a reported total is evidence, not proof all records were fetched. |
+
+Controlled follow-up on 2026-12-04 used the dedicated Collector image, current source read-only mounted, no database/persistent output, and per-unit caps (up to two pages; page size five and at most eight accepted records for the deeper units). Safe results: Wuzzuf 2 accepted / requested limit; Forasna 2 / requested limit; EgyIncs jobs 8 across 2 pages / requested limit; EgyIncs lp_course 8 across 2 pages / requested limit; ITIDA 8 total (4 programs, 4 events) / requested limit; NTI 8 total across the three initiative reports / requested limit; UN Volunteers 2 accepted across 2 pages / requested limit. Devpost's extended attempt yielded no allowlisted summary and is unverified here. These are bounded observations, not coverage certification. The NTI robots endpoint returned HTTP 404 in its reported counter while the bounded request completed; no access restriction was bypassed and no exhaustion is inferred from that value.
+
+Further capped pass on 2026-12-04 expanded accepted-record bounds to 30 and page bounds to 10 (page size 10, source clients retained their configured robots/rate-limit behavior). Safe outcomes recovered from the running container logs: Wuzzuf 30/0 accepted/rejected; Forasna 30/0; EgyIncs jobs 30 across 3 pages and lp_course 30 across 3 pages (both `requested_limit`); ITIDA programs 11 and `source_exhausted`, events 19 and `requested_limit`; NTI reported all three initiatives (hire_ready 2, upskilling 16, creativa 12), each bounded; Devpost 30 accepted / 1 rejected with open 17 and upcoming 13, both bounded at 2 pages. A separate corrected single-unit Devpost run returned 20 accepted / 1 rejected and both scopes again bounded at 2 pages (open 12, upcoming 8). The prior 8/8 UN Volunteers checks remain the live evidence; one reported 190 total and two-page bounded stop. No follow-up source request was made during log inspection.
+
+The multi-unit probe exceeded the command's initial wait window, and its session output was not retained by the first wrapper. The container remained active and seven allowlisted summaries were later recovered. A subsequent parser-validated PowerShell 5.1 inspection reported outer/embedded parse counts 0/0, but the container log read returned one Docker error and no lines; the container was not restarted. An early sanitizer counted 18 scope-field findings as property errors because its scope allowlist was incomplete; raw logs were never displayed. These findings are not source failures. The separate Devpost run above resolves the missing-summary question with a bounded result.
+
+The CLI coverage report is opt-in and emits only allowlisted numeric counters, known scope names, validated terminal reasons and limits. It explicitly distinguishes `bounded`, `exhausted_in_declared_scope`, `incomplete`, `not_started`, and `unverified`; a top-level collection `completed` status alone must not be treated as source coverage.
 
 ## Reproducible bounded live check
 
@@ -43,8 +65,10 @@ The latest recorded scheduled run completed five of eight live units, excluded B
 ## Phase 2 exit criteria still open
 
 - Certify source discovery/category/page coverage from approved source evidence, including ITIDA pages, NTI centers/categories, and source-specific pagination/filter semantics.
+- Complete page/record coverage only where source totals and access policy permit it; current accepted-record runs are capped and most reports therefore remain `bounded`.
+- Preserve the distinction between a source's own access/total limitations and a Collector defect; the NTI robots 404 is handled as an absent robots document by current code, but this run did not independently establish the source's broader policy.
 - Reconcile bounded limits with each source's legitimate access policy and document where a source cannot provide exhaustive totals.
 - Complete the authorized live coverage acceptance without replacing the recorded failed run or treating partial output as exhaustive.
 - Complete downstream coverage reconciliation only in its owner workstream; it is not required to finish Collector-only code changes.
 
-No unchanged source tests were repeated. Existing Collector test evidence remains in the source handover; the Phase 1 changes were separately validated with 103 passed, 16 integration-gated skips, and 0 failures.
+No unchanged source tests were repeated. The focused coverage-report, CLI/config, and seven source-completeness suites passed 230/230 in the dedicated offline Collector runtime. Phase 1 evidence remains 103 passed, 16 integration-gated skips, and 0 failures.
