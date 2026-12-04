@@ -27,10 +27,10 @@ def connection_factory():
     def connect():
 
         connection = psycopg.connect(
-            host="127.0.0.1",
-            port=5432,
+            host=os.environ.get("POSTGRES_HOST", "127.0.0.1"),
+            port=int(os.environ.get("POSTGRES_PORT", "5432")),
             dbname="matchpoint_ingestion_test",
-            user="matchpoint",
+            user=os.environ.get("POSTGRES_USER", "matchpoint"),
             password=os.environ["POSTGRES_PASSWORD"],
             autocommit=True,
             connect_timeout=5,
@@ -44,7 +44,7 @@ def connection_factory():
                 "FROM pg_control_system()"
             ).fetchone() == (
                 "matchpoint_ingestion_test",
-                "7711828057299574822",
+                os.environ.get("MATCHPOINT_TEST_CLUSTER_ID", "7711828057299574822"),
             )
 
             return connection

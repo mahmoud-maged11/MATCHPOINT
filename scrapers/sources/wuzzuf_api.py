@@ -379,7 +379,6 @@ class WuzzufAPIScraper(BaseScraper):
 
                         continue
 
-                    seen_api_ids.add(api_id)
 
                     attributes = job.get("attributes")
 
@@ -562,6 +561,7 @@ class WuzzufAPIScraper(BaseScraper):
                     "raw_payload": raw_payload,
                 })
 
+                seen_api_ids.add(api_id)
                 seen_source_ids.add(source_id)
 
                 opportunities.append(opportunity)

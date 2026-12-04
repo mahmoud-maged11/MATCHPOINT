@@ -132,6 +132,11 @@ def test_publication_query_contract(blocked):
         [("run-1", "bayt")] if blocked else []
     )
 
+    cursor = Mock()
+    cursor.fetchone.return_value = None
+    connection.cursor.return_value.__enter__ = Mock(return_value=cursor)
+    connection.cursor.return_value.__exit__ = Mock(return_value=False)
+
     if blocked:
         with pytest.raises(module.PublicationBlockedError):
             module.verify_publication_ready(connection)

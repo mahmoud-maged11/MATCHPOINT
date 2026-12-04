@@ -1,4 +1,4 @@
-﻿import os
+import os
 
 from datetime import datetime, timezone, timedelta
 from uuid import uuid4
@@ -43,7 +43,7 @@ def context():
 
     storage = PostgresStorage(
         PostgresSettings.from_config(
-            host="127.0.0.1",
+            host=os.environ.get("POSTGRES_HOST", "127.0.0.1"),
             database="matchpoint_ingestion_test",
         )
     )

@@ -59,6 +59,7 @@ class PublicationBlockedError(RuntimeError):
 
 def verify_publication_ready(connection):
 
+
     rows = connection.execute("""
         SELECT r.run_id, r.source_name
         FROM bronze.collection_runs AS r
@@ -96,6 +97,16 @@ def verify_publication_ready(connection):
         raise PublicationBlockedError(
             "Unfinalized persisted runs: " + identities
         )
+
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT 1 FROM bronze.collection_runs "
+            "WHERE status = 'running' LIMIT 1"
+        )
+        if cursor.fetchone() is not None:
+            raise PublicationBlockedError(
+                "publication blocked by running collection"
+            )
 
 
 def execute_protected(

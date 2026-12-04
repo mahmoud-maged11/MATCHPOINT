@@ -37,10 +37,10 @@ def storage():
 
     instance = PostgresStorage(
         PostgresSettings(
-            host="127.0.0.1",
-            port=5432,
+            host=os.environ.get("POSTGRES_HOST", "127.0.0.1"),
+            port=int(os.environ.get("POSTGRES_PORT", "5432")),
             database="matchpoint_ingestion_test",
-            user="matchpoint",
+            user=os.environ.get("POSTGRES_USER", "matchpoint"),
             password=os.environ["POSTGRES_PASSWORD"],
         )
     )
@@ -55,7 +55,7 @@ def storage():
 
         assert row == {
             "database": "matchpoint_ingestion_test",
-            "cluster": "7711828057299574822",
+            "cluster": os.environ.get("MATCHPOINT_TEST_CLUSTER_ID", "7711828057299574822"),
         }
 
     return instance
