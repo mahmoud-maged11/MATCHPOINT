@@ -77,7 +77,18 @@ def build_child_environment(operation: str, values=None) -> dict:
     """Return only the explicitly required environment for one child operation."""
     if operation not in _ENV_ALLOWLISTS:
         raise CollectorFailure("unsupported child operation")
-    source = os.environ if values is None else values
+    source = dict(os.environ if values is None else values)
+
+    # Keep ingestion credentials separate from transformation credentials.
+    ingest_user = source.get("INGEST_USER")
+    ingest_password = source.get("INGEST_PASSWORD")
+
+    if ingest_user is not None or ingest_password is not None:
+        if not ingest_user or not ingest_password:
+            raise CollectorFailure("incomplete ingestion database configuration")
+
+        source["POSTGRES_USER"] = ingest_user
+        source["POSTGRES_PASSWORD"] = ingest_password
     allowed = _ENV_ALLOWLISTS[operation]
     missing = sorted(name for name in _REQUIRED_ENV[operation] if not source.get(name))
     if missing:
