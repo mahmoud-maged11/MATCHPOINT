@@ -3,7 +3,7 @@ name: matchpoint
 services:
 
   postgres:
-    image: postgres:16
+    image: postgres:16-alpine
     container_name: matchpoint_postgres
     restart: unless-stopped
 
@@ -55,27 +55,27 @@ services:
       retries: 10
       start_period: 30s
 
-  clickhouse:
-    image: clickhouse/clickhouse-server:25.8
-    container_name: matchpoint_clickhouse
-    restart: unless-stopped
+  # clickhouse:
+  #   image: clickhouse/clickhouse-server:25.8
+  #   container_name: matchpoint_clickhouse
+  #   restart: unless-stopped
 
-    environment:
-      CLICKHOUSE_DB: ${CLICKHOUSE_DB}
-      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
-      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
-      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
-      TZ: ${TZ}
+  #   environment:
+  #     CLICKHOUSE_DB: ${CLICKHOUSE_DB}
+  #     CLICKHOUSE_USER: ${CLICKHOUSE_USER}
+  #     CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+  #     CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+  #     TZ: ${TZ}
 
-    ports:
-      - "127.0.0.1:${CLICKHOUSE_PORT}:8123"
-      - "127.0.0.1:9000:9000"
+  #   ports:
+  #     - "127.0.0.1:${CLICKHOUSE_PORT}:8123"
+  #     - "127.0.0.1:9000:9000"
 
-    volumes:
-      - clickhouse_data:/var/lib/clickhouse
+  #   volumes:
+  #     - clickhouse_data:/var/lib/clickhouse
 
-    networks:
-      - matchpoint_network
+  #   networks:
+  #     - matchpoint_network
 
   backend:
     build:
@@ -100,11 +100,26 @@ services:
       Jwt__RefreshTokenExpirationDays: ${REFRESH_TOKEN_EXPIRE_DAYS:-7}
       Cors__AllowedOrigins__0: ${CORS_ORIGIN_1:-http://localhost:5173}
       Cors__AllowedOrigins__1: ${CORS_ORIGIN_2:-http://localhost:3000}
+      Cors__AllowedOrigins__2: http://localhost:${FRONTEND_PORT:-5173}
       TZ: ${TZ}
 
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8080}:8080"
 
+    networks:
+      - matchpoint_network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: matchpoint_frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_started
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-5173}:80"
     networks:
       - matchpoint_network
 

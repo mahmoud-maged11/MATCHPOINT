@@ -3,7 +3,9 @@ using MatchPoint.Api.Extensions;
 using MatchPoint.Api.Middleware;
 using MatchPoint.Application;
 using MatchPoint.Infrastructure;
+using MatchPoint.Infrastructure.Persistence.Application;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -12,6 +14,14 @@ builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddApiServices(builder.Configuration);
 
 var app = builder.Build();
+
+// Create or upgrade the application schema before accepting requests. This is
+// required for fresh Compose volumes where SQL Server starts without the app DB.
+await using (var scope = app.Services.CreateAsyncScope())
+{
+    var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+    await dbContext.Database.MigrateAsync();
+}
 
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 
