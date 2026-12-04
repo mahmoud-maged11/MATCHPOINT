@@ -43,7 +43,7 @@ def test_source_configuration(source, mode):
         ["--source", "bayt", "--mode", "live"],
         ["--source", "devpost", "--mode", "html"],
         ["--source", "wuzzuf", "--mode", "live"],
-        ["--source", "wuzzuf"],
+        ["--source", "wuzzuf", "--mode", "html"],
     ],
 )
 def test_invalid_arguments_rejected(arguments):
@@ -97,6 +97,17 @@ def test_wuzzuf_offline_html(tmp_path):
 
     scraper = cli.create_scraper(args, "html")
 
+    assert scraper.source_name == "wuzzuf"
+
+
+def test_wuzzuf_defaults_to_production_api_mode():
+    parser = cli.build_parser()
+    args = parser.parse_args(["--source", "wuzzuf"])
+
+    mode = cli.validate_arguments(parser, args)
+    scraper = cli.create_scraper(args, mode)
+
+    assert mode == "api"
     assert scraper.source_name == "wuzzuf"
 
 
@@ -513,4 +524,11 @@ def test_supported_source_inventory_has_seven_sources_and_eight_units():
     assert set(SOURCE_CONFIGS) == expected
     assert "bayt" not in cli.HTML_SOURCES
     assert cli.SOURCES.count("egyincs") == 1
+    assert cli.EGYINCS_SCOPES == ("jobs", "lp_course")
+    assert len(cli.SOURCES) - 1 + len(cli.EGYINCS_SCOPES) == 8
+    parser = cli.build_parser()
+    endpoint_action = next(
+        action for action in parser._actions if action.dest == "endpoint"
+    )
+    assert set(endpoint_action.choices) == {"all", *cli.EGYINCS_SCOPES}
     assert set(SourceName.__args__) == expected

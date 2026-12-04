@@ -25,6 +25,7 @@ SOURCES = (
     "devpost",
     "un_volunteers",
 )
+EGYINCS_SCOPES = ("jobs", "lp_course")
 
 API_SOURCES = {
     "egyincs": EgyincsScraper,
@@ -131,7 +132,7 @@ def build_parser():
 
     parser.add_argument(
         "--endpoint",
-        choices=("all", "jobs", "lp_course"),
+        choices=("all", *EGYINCS_SCOPES),
     )
 
     parser.add_argument(
@@ -219,7 +220,7 @@ def validate_arguments(parser, args):
                 "Incremental collection requires PostgreSQL storage"
             )
 
-        if args.endpoint not in {"jobs", "lp_course"}:
+        if args.endpoint not in EGYINCS_SCOPES:
 
             parser.error(
                 "Incremental collection requires one explicit endpoint"
@@ -281,7 +282,9 @@ def validate_arguments(parser, args):
 
     if args.source == "wuzzuf":
 
-        mode = args.mode or "html"
+        # API is the production collection path. Keep explicit HTML fixtures
+        # convenient for offline use without making them the implicit mode.
+        mode = args.mode or ("html" if args.html_path is not None else "api")
 
         if args.load_strategy == "full" and mode != "api":
 

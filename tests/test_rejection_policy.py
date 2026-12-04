@@ -83,11 +83,6 @@ def make_record(
             "creativa:123:center:45",
         ),
         (
-            "bayt",
-            {"job_id": 123},
-            "123",
-        ),
-        (
             "devpost",
             {"id": 123, "open_state": "open"},
             "123",
@@ -118,7 +113,6 @@ def test_source_identity(
         "egyincs",
         "itida",
         "nti",
-        "bayt",
         "devpost",
         "un_volunteers",
     ],
@@ -171,13 +165,13 @@ def test_invalid_numeric_identity(policy, value):
 
     result = policy.sanitize(
         make_record(
-            "bayt",
-            {"job_id": value},
+            "forasna",
+            {"source_id": value},
         )
     )
 
     assert result.source_opportunity_id is None
-    assert "job_id" not in result.record_payload
+    assert "source_id" not in result.record_payload
 
 
 def test_invalid_token_removed(policy):

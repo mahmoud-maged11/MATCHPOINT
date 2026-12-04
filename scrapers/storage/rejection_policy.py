@@ -228,13 +228,6 @@ class RejectionPolicy:
                         f"{initiative}:{track_id}"
                     )
 
-        elif source == "bayt":
-
-            identifier = keep(
-                "job_id",
-                positive_id(raw.get("job_id")),
-            )
-
         elif source == "devpost":
 
             identifier = keep(
