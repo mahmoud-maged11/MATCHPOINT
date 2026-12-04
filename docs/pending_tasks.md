@@ -773,7 +773,8 @@ These sources are outside the final project scope.
 ### Remaining NTI Tasks
 
 - [ ] Validate full category and center coverage.
-- [ ] Implement coverage reporting and resumable collection.
+- [x] Implement in-run per-initiative coverage reporting (`initiative_results` and per-initiative stop reasons).
+- [ ] Implement resumable collection (WS01 Phase 5 — Incremental Collection).
 - [ ] Improve initiative fairness during bounded collection.
 - [ ] Investigate missing descriptions and requirements.
 - [ ] Investigate missing CCNA duration metadata.

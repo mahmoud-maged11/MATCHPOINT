@@ -11,3 +11,4 @@ Detailed records live in `troubleshooting/`. Status reflects available evidence 
 | MP-CH-TEST-001 | Loader test import failed from repository root on host Python | Loader tests | VERIFIED; run unittest discovery from mounted Loader directory in `/opt/loader-venv` |
 | MP-WS01-002 | Bayt active Collector routing removed | Collector CLI/config/locks | VERIFIED; seven-source/eight-unit contract and active Bayt branch removal covered by focused suite |
 | MP-WS01-003 | Stale Bayt fixtures and read-only test lock path | Collector tests | VERIFIED; fixtures now align with seven sources and Collector locks use temporary test storage |
+| MP-WS01-004 | Exhaustive coverage certification incomplete | WS01 source coverage | OPEN; bounded samples and collection exhaustion reporting exist, but source-wide coverage remains uncertified for several sources |
