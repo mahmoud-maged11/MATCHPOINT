@@ -51,6 +51,9 @@ DAG_ID = "matchpoint_downstream"
 def _validate_handoff_units(conf: dict, identity: RunIdentity) -> None:
     """Validate the upstream gate's nine finalized collection-unit records."""
 
+    if conf.get("ready_for_dbt") is not True:
+        raise ConfigurationError("upstream handoff must be ready for dbt")
+
     raw_sources = conf.get("sources")
     if not isinstance(raw_sources, dict):
         raise ConfigurationError("sources must be a JSON object")

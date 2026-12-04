@@ -204,7 +204,8 @@ def test_git_sha_metadata_requires_independent_runtime_provenance(monkeypatch):
         module.verify_runtime_git_provenance(ROOT, "a" * 40)
 
 
-def test_adapter_prefers_stable_handoff_identity_and_rejects_coercion():
+@pytest.mark.parametrize("ready_for_dbt", [True, False, "true", None])
+def test_adapter_requires_ready_handoff_and_rejects_coercion(ready_for_dbt):
     bronze_run_ids = [
         str(uuid4()) for _ in module.REQUIRED_COLLECTION_UNITS
     ]
@@ -227,6 +228,7 @@ def test_adapter_prefers_stable_handoff_identity_and_rejects_coercion():
     }
     conf = {
         "workflow_run_id": "upstream-logical-run",
+        "ready_for_dbt": ready_for_dbt,
         "bronze_run_ids": bronze_run_ids,
         "sources": sources,
         "git_sha": "a" * 40,
@@ -234,6 +236,13 @@ def test_adapter_prefers_stable_handoff_identity_and_rejects_coercion():
         "hash_version": 1,
         "allow_partial": False,
     }
+    if ready_for_dbt is not True:
+        with pytest.raises(module.ConfigurationError, match="must be ready for dbt"):
+            adapter._identity_from_context(
+                {"dag_run": SimpleNamespace(run_id="airflow-run-id", conf=conf)}
+            )
+        return
+
     identity = adapter._identity_from_context(
         {"dag_run": SimpleNamespace(run_id="airflow-run-id", conf=conf)}
     )
@@ -270,6 +279,7 @@ def test_adapter_rejects_non_finalized_handoff_unit():
     }
     conf = {
         "workflow_run_id": "upstream-logical-run",
+        "ready_for_dbt": True,
         "bronze_run_ids": bronze_run_ids,
         "sources": sources,
         "git_sha": "a" * 40,
