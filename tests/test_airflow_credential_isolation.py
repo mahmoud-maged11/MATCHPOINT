@@ -38,6 +38,23 @@ class CredentialIsolationTests(unittest.TestCase):
                 self.assertNotIn("INGEST_USER", result)
                 self.assertNotIn("INGEST_PASSWORD", result)
 
+    def test_browser_path_is_forwarded_only_to_collector(self):
+        values = dict(self.values)
+        values["PLAYWRIGHT_BROWSERS_PATH"] = "/opt/test-browser"
+
+        result = runner.build_child_environment("collector", values)
+
+        self.assertEqual(
+            result["PLAYWRIGHT_BROWSERS_PATH"],
+            "/opt/test-browser",
+        )
+
+        for operation in ("database", "orphan"):
+            result = runner.build_child_environment(
+                operation, values
+            )
+            self.assertNotIn("PLAYWRIGHT_BROWSERS_PATH", result)
+
     def test_original_environment_is_unchanged(self):
         original = dict(self.values)
         runner.build_child_environment("collector", self.values)
