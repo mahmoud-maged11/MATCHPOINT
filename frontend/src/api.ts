@@ -142,6 +142,32 @@ export interface CategoryCatalogItem {
   active_opportunity_count: number
 }
 
+export interface OpportunityFit {
+  opportunity_id: string
+  overall_score: number | null
+  is_evaluable: boolean
+  applied_weight_total: number
+  factors: Record<string, { score: number | null; weight: number; is_evaluated: boolean; reason: string | null }>
+  matching_skills: string[]
+  missing_skills: string[]
+  recommendation_reasons: string[]
+  unknown_information: string[]
+}
+
+export interface OpportunitySkillGap {
+  opportunity_id: string
+  opportunity_title: string
+  has_required_skills_data: boolean
+  total_required_skills: number
+  matching_count: number
+  missing_count: number
+  coverage_ratio: number | null
+  matching_skills: string[]
+  missing_skills: string[]
+  user_skills: string[]
+  note: string | null
+}
+
 export interface SavedOpportunity {
   id: string
   opportunity_id: string
