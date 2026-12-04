@@ -115,7 +115,79 @@ export interface CareerProfile {
   skills: { skill_key: string; skill_name: string; proficiency_level: string | null }[]
 }
 
+export interface SavedOpportunity {
+  id: string
+  opportunity_id: string
+  primary_source_listing_id: string
+  saved_at: string
+  notes: string | null
+  application_status: string
+  canonical_id_shifted: boolean
+  opportunity: OpportunityDetail | null
+}
+
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
+const SESSION_KEY = 'matchpoint.auth.session'
+let refreshInFlight: Promise<AuthSession | null> | null = null
+
+function storedSession() {
+  try {
+    return JSON.parse(localStorage.getItem(SESSION_KEY) ?? sessionStorage.getItem(SESSION_KEY) ?? 'null') as AuthSession | null
+  } catch {
+    return null
+  }
+}
+
+function saveRefreshedSession(session: AuthSession) {
+  const remember = localStorage.getItem(SESSION_KEY) !== null
+  const serialized = JSON.stringify(session)
+  if (remember) localStorage.setItem(SESSION_KEY, serialized)
+  else sessionStorage.setItem(SESSION_KEY, serialized)
+  window.dispatchEvent(new CustomEvent('matchpoint:session-updated', { detail: session }))
+}
+
+async function refreshSession() {
+  if (refreshInFlight) return refreshInFlight
+  const session = storedSession()
+  if (!session?.refresh_token) return null
+  refreshInFlight = (async () => {
+    try {
+      const response = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: session.refresh_token }),
+      })
+      const payload = (await response.json().catch(() => null)) as ApiEnvelope<AuthSession> | null
+      if (!response.ok || !payload?.success || !payload.data) return null
+      saveRefreshedSession(payload.data)
+      return payload.data
+    } catch {
+      return null
+    } finally {
+      refreshInFlight = null
+    }
+  })()
+  return refreshInFlight
+}
+
+async function authorizedFetch(path: string, token: string, init: RequestInit = {}) {
+  const currentToken = storedSession()?.access_token ?? token
+  const send = (accessToken: string) => fetch(`${API_BASE}/api/v1/${path}`, {
+    ...init,
+    headers: { ...init.headers, Authorization: `Bearer ${accessToken}` },
+  })
+  let response = await send(currentToken)
+  if (response.status === 401 && storedSession()?.refresh_token) {
+    const refreshed = await refreshSession()
+    if (refreshed) response = await send(refreshed.access_token)
+    else {
+      localStorage.removeItem(SESSION_KEY)
+      sessionStorage.removeItem(SESSION_KEY)
+      window.dispatchEvent(new Event('matchpoint:session-expired'))
+    }
+  }
+  return response
+}
 
 export async function authRequest<T>(path: string, body: unknown, token?: string): Promise<T> {
   let response: Response
@@ -145,9 +217,24 @@ export async function authRequest<T>(path: string, body: unknown, token?: string
 export async function apiGet<T>(path: string, token: string, signal?: AbortSignal): Promise<T> {
   let response: Response
   try {
-    response = await fetch(`${API_BASE}/api/v1/${path}`, {
-      headers: { Authorization: `Bearer ${token}` },
-      signal,
+    response = await authorizedFetch(path, token, { signal })
+  } catch {
+    throw new Error('Could not reach MATCHPOINT. Check your connection and try again.')
+  }
+  const payload = (await response.json().catch(() => null)) as ApiEnvelope<T> | null
+  if (!response.ok || !payload?.success || payload.data === null) {
+    throw new Error(payload?.error?.message ?? `The request failed (${response.status}). Please try again.`)
+  }
+  return payload.data
+}
+
+export async function apiWrite<T>(path: string, token: string, method: 'PUT' | 'DELETE', body?: unknown): Promise<T> {
+  let response: Response
+  try {
+    response = await authorizedFetch(path, token, {
+      method,
+      headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     })
   } catch {
     throw new Error('Could not reach MATCHPOINT. Check your connection and try again.')

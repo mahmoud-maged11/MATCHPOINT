@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { authRequest, type AuthSession } from './api'
 
@@ -38,6 +38,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       localStorage.removeItem(SESSION_KEY)
     }
   }, [])
+
+  useEffect(() => {
+    const handleSessionUpdate = (event: Event) => {
+      const updated = (event as CustomEvent<AuthSession>).detail
+      if (updated) setSession(updated)
+    }
+    const handleSessionExpired = () => persist(null)
+    window.addEventListener('matchpoint:session-updated', handleSessionUpdate)
+    window.addEventListener('matchpoint:session-expired', handleSessionExpired)
+    return () => {
+      window.removeEventListener('matchpoint:session-updated', handleSessionUpdate)
+      window.removeEventListener('matchpoint:session-expired', handleSessionExpired)
+    }
+  }, [persist])
 
   const signInMutation = useMutation({
     mutationFn: ({ email, password }: { email: string; password: string }) => authRequest<AuthSession>('login', { email, password }),
