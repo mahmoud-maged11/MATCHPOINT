@@ -106,13 +106,33 @@ export interface CareerProfile {
   full_name: string
   experience_level: string | null
   preferred_location: string | null
+  education_level: string | null
+  about_me: string | null
+  linkedin_url: string | null
+  portfolio_url: string | null
   preferred_work_modes: string[]
   preferred_employment_types: string[]
   preferred_opportunity_types: string[]
   career_interests: string[]
   target_roles: string[]
   preferred_category_keys: string[]
-  skills: { skill_key: string; skill_name: string; proficiency_level: string | null }[]
+  skills: UserSkill[]
+  updated_at: string
+}
+
+export interface UserSkill {
+  skill_key: string
+  skill_name: string
+  proficiency_level: string | null
+  added_at: string
+}
+
+export interface SkillCatalogItem {
+  skill_key: string
+  skill_name: string
+  skill_group: string | null
+  canonical_opportunity_count: number
+  active_opportunity_count: number
 }
 
 export interface SavedOpportunity {
@@ -228,7 +248,7 @@ export async function apiGet<T>(path: string, token: string, signal?: AbortSigna
   return payload.data
 }
 
-export async function apiWrite<T>(path: string, token: string, method: 'PUT' | 'DELETE', body?: unknown): Promise<T> {
+export async function apiWrite<T>(path: string, token: string, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', body?: unknown): Promise<T> {
   let response: Response
   try {
     response = await authorizedFetch(path, token, {
