@@ -5,3 +5,9 @@
 **/__pycache__
 **/*.pyc
 **/.pytest_cache
+!dbt/
+dbt/*
+!dbt/requirements.txt
+!clickhouse_loader/
+clickhouse_loader/*
+!clickhouse_loader/requirements.txt

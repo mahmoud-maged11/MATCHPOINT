@@ -6,3 +6,4 @@
 
 dbt-core==1.12.7
 dbt-postgres==1.11.0
+psycopg[binary]==3.3.9

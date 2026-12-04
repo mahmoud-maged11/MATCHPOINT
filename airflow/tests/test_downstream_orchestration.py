@@ -623,7 +623,7 @@ def test_each_default_analytical_route_requires_release_evidence(monkeypatch):
 
 def test_backend_url_rejects_embedded_credentials():
     with pytest.raises(module.ConfigurationError, match="base URL"):
-        module.verify_backend_analytical_consumption("http://user:secret@backend.local")
+        module.verify_backend_analytical_consumption("http://user:secret@example.invalid")
 
 
 def test_monitored_loader_terminates_when_lock_session_is_lost(monkeypatch):
@@ -851,3 +851,274 @@ def test_lifecycle_reconciles_uncertain_loader_failures_without_retry(
     assert len(lock_losses) == 1
     assert all("rollback" not in part for part in loader_calls[0])
     assert release_checks[-1]["release_id"] == "release_newer"
+
+@pytest.mark.parametrize(
+    "scenario",
+    [
+        "historical_success",
+        "missing_readiness",
+        "non_degraded_readiness",
+        "pre_loader_revalidation_failure",
+        "pre_loader_lock_loss",
+        "missing_pre_loader_readiness",
+        "normal_success",
+    ],
+)
+def test_historical_lifecycle_coverage_contract(monkeypatch, scenario):
+    from dataclasses import replace
+
+    identity = make_identity()
+    historical = scenario != "normal_success"
+    policy = "bayt-20261128-recovery-v1" if historical else None
+
+
+    from uuid import UUID
+
+    historical_partial_id = UUID(
+        "cfa6466c-cb12-4b62-bbcd-3a59b38bcb1f"
+    )
+
+    fresh_ids = tuple(
+        UUID(int=index)
+        for index in range(1, 9)
+    )
+
+    if historical:
+        identity = replace(
+            identity,
+            historical_recovery_policy=policy,
+            bronze_run_ids=(
+                *fresh_ids,
+                historical_partial_id,
+            ),
+        )
+    else:
+        identity = replace(
+            identity,
+            historical_recovery_policy=policy,
+        )
+
+    events = []
+    connection = object()
+    lock_state = {"active": False}
+    readiness_calls = []
+    loader_calls = []
+
+    readiness = module.BronzeReadiness(
+        workflow_run_id=identity.workflow_run_id,
+        bronze_run_ids=identity.bronze_run_ids,
+        source_names=("bayt",),
+        statuses=("partial" if historical else "completed",),
+        degraded=historical,
+    )
+
+    class FakeManager:
+        def __init__(self, factory, timeout):
+            pass
+
+    class Protected:
+        @staticmethod
+        def verify_session(current):
+            assert current is connection
+            assert lock_state["active"]
+            events.append("verify_session")
+
+            if scenario == "pre_loader_lock_loss":
+                raise module.LockConnectionLostError(
+                    "Synthetic lock loss"
+                )
+
+        def execute_protected(
+            self, manager, runner, *,
+            publication_gate, after_stages
+        ):
+            lock_state["active"] = True
+            events.append("lock_acquired")
+
+            try:
+                publication_gate(connection)
+
+                for stage in ("seed", "run", "test"):
+                    runner(stage, connection)
+
+                after_stages(connection)
+            finally:
+                lock_state["active"] = False
+                events.append("lock_released")
+
+    def verify_readiness(current, current_identity, database):
+        assert current is connection
+        assert lock_state["active"]
+        assert current_identity == identity
+
+        readiness_calls.append(current)
+        events.append("readiness")
+
+        if scenario == "missing_readiness":
+            return None
+
+        if scenario == "non_degraded_readiness":
+            return replace(readiness, degraded=False)
+
+        if len(readiness_calls) == 2:
+            if scenario == "pre_loader_revalidation_failure":
+                raise module.BronzeReadinessError(
+                    "Synthetic readiness failure"
+                )
+
+            if scenario == "missing_pre_loader_readiness":
+                return None
+
+        return readiness
+
+    def command_runner(command, cwd):
+        assert lock_state["active"]
+        events.append("dbt")
+
+        return SimpleNamespace(
+            returncode=0, stdout="", stderr=""
+        )
+
+    def loader_runner(command, cwd, current):
+        assert current is connection
+        assert lock_state["active"]
+
+        loader_calls.append(command)
+        events.append("loader")
+
+        return SimpleNamespace(
+            returncode=0, stdout="", stderr=""
+        )
+
+    def release_checker(config):
+        return {
+            "release_id": (
+                module.release_id_for(identity.workflow_run_id)
+                if loader_calls else "previous-release"
+            )
+        }
+
+    config = SimpleNamespace(
+        repo_root=ROOT,
+        expected_database="synthetic_test_database",
+        lock_timeout_seconds=10,
+        subprocess_timeout_seconds=10,
+    )
+
+    monkeypatch.setattr(
+        module, "validate_environment", lambda current: current
+    )
+    monkeypatch.setattr(
+        module, "validate_run_identity", lambda current: current
+    )
+    monkeypatch.setattr(
+        module, "ConcurrencyManager", FakeManager
+    )
+    monkeypatch.setattr(
+        module, "_load_protected_executor",
+        lambda repo: Protected()
+    )
+    monkeypatch.setattr(
+        module, "verify_bronze_readiness", verify_readiness
+    )
+    monkeypatch.setattr(
+        module, "build_dbt_command",
+        lambda config, stage: ["synthetic-dbt", stage]
+    )
+    monkeypatch.setattr(
+        module, "build_loader_command",
+        lambda *args, **kwargs: ["synthetic-loader"]
+    )
+
+    def execute():
+        return module.execute_protected_lifecycle(
+            config,
+            identity,
+            lambda: connection,
+            command_runner=command_runner,
+            protected_command_runner=loader_runner,
+            release_checker=release_checker,
+        )
+
+    if scenario in ("historical_success", "normal_success"):
+        result = execute()
+
+        assert result.bronze_readiness == readiness
+        assert result.historical_recovery_policy == policy
+        assert result.dbt_stages == ("seed", "run", "test")
+        assert len(loader_calls) == 1
+
+        command = loader_calls[0]
+
+        forwarded_ids = [
+            command[index + 1]
+            for index, value in enumerate(command)
+            if value == "--fresh-run-id"
+        ]
+
+        if historical:
+            assert len(forwarded_ids) == 8
+            assert len(set(forwarded_ids)) == 8
+
+            assert set(forwarded_ids) == {
+                str(value) for value in fresh_ids
+            }
+
+            assert str(historical_partial_id) not in forwarded_ids
+
+            assert command.count(
+                "--historical-recovery-policy"
+            ) == 1
+
+            policy_index = command.index(
+                "--historical-recovery-policy"
+            )
+
+            assert command[policy_index + 1] == policy
+
+        else:
+            assert not forwarded_ids
+            assert "--historical-recovery-policy" not in command
+        assert len(readiness_calls) == (2 if historical else 1)
+        assert events.index("loader") < events.index("lock_released")
+
+        if historical:
+            assert events == [
+                "lock_acquired",
+                "readiness",
+                "dbt",
+                "dbt",
+                "dbt",
+                "verify_session",
+                "readiness",
+                "loader",
+                "verify_session",
+                "lock_released",
+            ]
+
+    else:
+        expected_error = (
+            module.LockConnectionLostError
+            if scenario == "pre_loader_lock_loss"
+            else module.BronzeReadinessError
+        )
+
+        with pytest.raises(expected_error):
+            execute()
+
+        assert not loader_calls
+
+        if scenario in (
+            "missing_readiness",
+            "non_degraded_readiness",
+        ):
+            assert events.count("dbt") == 0
+            assert len(readiness_calls) == 1
+        else:
+            assert events.count("dbt") == 3
+            assert len(readiness_calls) == (
+                1 if scenario == "pre_loader_lock_loss" else 2
+            )
+
+    assert events[-1] == "lock_released"
+    assert not lock_state["active"]

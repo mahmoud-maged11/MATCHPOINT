@@ -89,6 +89,25 @@ class ITIDAScraper(BaseScraper):
 
         return response.text
 
+    # Reviewed informational pages outside individual opportunity scope.
+    OUT_OF_SCOPE_PROGRAMS = frozenset({
+        "business-environment",
+        "digital-egypt-strategy-for-offshoring-industry-2022-2026",
+        "egyptmakeselectronics",
+        "esitip",
+        "export-it",
+        "government-support",
+        "ici",
+        "industry-outlook",
+        "innovation-ecosystem",
+        "itac-cfp",
+        "location-advantage",
+        "ngo",
+        "secc-digital-transformation-for-it-companies",
+        "secc-offerings",
+        "talent-landscape",
+    })
+
     @classmethod
     def extract_program_links_with_diagnostics(cls, html):
 
@@ -115,6 +134,9 @@ class ITIDAScraper(BaseScraper):
                 continue
 
             if page_type != "program":
+                continue
+
+            if slug in cls.OUT_OF_SCOPE_PROGRAMS:
                 continue
 
             if slug not in ITIDAMapper.PROGRAM_TYPES:
@@ -391,6 +413,9 @@ class ITIDAScraper(BaseScraper):
         if not completed and self._running:
 
             self.mark_collection_issue(reason)
+            # Source errors take priority over parsing errors.
+            if reason == StopReason.SOURCE_ERROR:
+                self._collection_issue = reason
 
         return results
 
@@ -438,7 +463,7 @@ class ITIDAScraper(BaseScraper):
 
         if unsupported:
             self.logger.warning(
-                f"Unclassified ITIDA programs: {unsupported}"
+                f"Unclassified ITIDA program count: {len(unsupported)}"
             )
 
         self.stats["programs_discovered"] = len(links)
@@ -451,6 +476,8 @@ class ITIDAScraper(BaseScraper):
 
             if limit is not None and len(results) >= limit:
 
+                if unsupported:
+                    return finish(StopReason.PARSING_ERROR)
                 return finish(StopReason.REQUESTED_LIMIT)
 
             try:
@@ -483,6 +510,9 @@ class ITIDAScraper(BaseScraper):
             if opportunity is not None:
 
                 results.append(opportunity)
+
+        if unsupported:
+            return finish(StopReason.PARSING_ERROR)
 
         return finish(StopReason.SOURCE_EXHAUSTED)
 

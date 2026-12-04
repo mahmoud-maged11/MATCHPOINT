@@ -154,16 +154,25 @@ def test_unsupported_program_diagnostics():
 
 
 def test_program_diagnostics_in_collection(scraper):
+    scraper.max_jobs = None
+    scraper.max_pages = None
 
-    configure_fetch(scraper)
+    configure_fetch(
+        scraper,
+        program_listing=make_program_listing(
+            include_unsupported=True
+        ),
+    )
 
     result = scraper.run_with_result()
 
-    assert result.source_exhausted
-
-    assert scraper.stats["unsupported_programs"] == [
-        "unknown"
-    ]
+    assert not result.source_exhausted
+    assert result.status.value == "partial"
+    assert result.stop_reason == StopReason.PARSING_ERROR
+    assert result.accepted_count == 2
+    assert scraper.stats["unsupported_programs"] == ["unknown"]
+    assert not scraper.stats["scope_results"]["programs"]["completed"]
+    assert scraper.stats["scope_results"]["events"]["completed"]
 
 
 def test_section_deduplication_order():
@@ -184,3 +193,35 @@ def test_section_deduplication_order():
     assert ITIDAMapper.extract_program_sections(
         soup
     ) == ["First", "Second", "Third"]
+
+
+def test_classified_programs_allow_complete_collection(scraper):
+    scraper.max_jobs = None
+    scraper.max_pages = None
+
+    configure_fetch(scraper)
+    result = scraper.run_with_result()
+
+    assert result.source_exhausted
+    assert result.accepted_count == 2
+    assert scraper.stats["unsupported_programs"] == []
+
+
+def test_unsupported_program_blocks_bounded_completion(scraper):
+    scraper.max_jobs = 2
+    scraper.max_pages = 1
+
+    configure_fetch(
+        scraper,
+        program_listing=make_program_listing(
+            include_unsupported=True
+        ),
+    )
+
+    result = scraper.run_with_result()
+
+    assert not result.source_exhausted
+    assert result.status.value == "partial"
+    assert result.stop_reason == StopReason.PARSING_ERROR
+    assert result.accepted_count > 0
+    assert not scraper.stats["scope_results"]["programs"]["completed"]

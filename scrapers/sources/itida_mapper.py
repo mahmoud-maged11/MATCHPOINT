@@ -21,7 +21,8 @@ class ITIDAMapper:
         "itida-dxc-dandelion-training-program": "training",
         "up4jobs-training-program": "training",
         "future-work-is-digital": "training",
-        "north-sinai-program": "training"
+        "north-sinai-program": "training",
+        "acceleratorprogram": "training",
     }
 
     EVENT_TYPES = {

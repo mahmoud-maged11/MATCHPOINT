@@ -141,6 +141,7 @@ class RunIdentity:
     contract_version: str = "3.0.0"
     hash_version: int = 1
     allow_partial: bool = False
+    historical_recovery_policy: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -239,6 +240,8 @@ class PipelineResult:
     release_id: str
     dbt_stages: tuple[str, ...]
     active_release: Mapping[str, str | int]
+    bronze_readiness: BronzeReadiness | None = None
+    historical_recovery_policy: str | None = None
 
 
 CommandRunner = Callable[[Sequence[str], Path], subprocess.CompletedProcess[str]]
@@ -309,6 +312,28 @@ def validate_run_identity(identity: RunIdentity) -> RunIdentity:
     if len(normalized_ids) != len(set(normalized_ids)):
         raise ConfigurationError("Duplicate Bronze run IDs are not authorized")
 
+    if identity.historical_recovery_policy is not None:
+        from historical_recovery import POLICY_ID, EXPECTED_RUNS
+
+        if identity.historical_recovery_policy != POLICY_ID:
+            raise ConfigurationError("Unknown historical recovery policy")
+
+        if identity.allow_partial:
+            raise ConfigurationError(
+                "Historical recovery cannot enable general partial publication"
+            )
+
+        if identity.contract_version != "3.0.0" or identity.hash_version != 1:
+            raise ConfigurationError("Historical recovery contract mismatch")
+
+        historical_ids = {
+            run_id for run_id, item in EXPECTED_RUNS.items()
+            if item["status"] == "partial"
+        }
+
+        if set(normalized_ids).intersection(EXPECTED_RUNS) != historical_ids:
+            raise ConfigurationError("Historical recovery run identity mismatch")
+
     return RunIdentity(
         workflow_run_id=identity.workflow_run_id,
         git_sha=identity.git_sha,
@@ -316,6 +341,7 @@ def validate_run_identity(identity: RunIdentity) -> RunIdentity:
         contract_version=identity.contract_version,
         hash_version=identity.hash_version,
         allow_partial=identity.allow_partial,
+        historical_recovery_policy=identity.historical_recovery_policy,
     )
 
 
@@ -733,6 +759,37 @@ def verify_bronze_readiness(
             "Bronze readiness does not cover every required source collection unit"
         )
 
+    historical_partial_ids = set()
+
+    if identity.historical_recovery_policy is not None:
+        from historical_recovery import (
+            POLICY_ID,
+            EXPECTED_RUNS,
+            HistoricalRecoveryError,
+            verify_historical_snapshot,
+        )
+
+        if (
+            identity.historical_recovery_policy != POLICY_ID
+            or identity.allow_partial
+        ):
+            raise BronzeReadinessError("Invalid historical recovery policy")
+
+        historical_partial_ids = {
+            run_id for run_id, item in EXPECTED_RUNS.items()
+            if item["status"] == "partial"
+        }
+
+        if set(identity.bronze_run_ids).intersection(EXPECTED_RUNS) != historical_partial_ids:
+            raise BronzeReadinessError("Historical recovery run identity mismatch")
+
+        try:
+            verify_historical_snapshot(connection)
+        except HistoricalRecoveryError as error:
+            raise BronzeReadinessError(
+                "Historical recovery evidence failed validation"
+            ) from error
+
     statuses = []
     degraded = False
     for row in rows:
@@ -742,8 +799,15 @@ def verify_bronze_readiness(
         hash_version = _row_value(row, "hash_version", 6)
 
         if status == "partial":
-            if not identity.allow_partial:
+            historical_exception = (
+                str(_row_value(row, "run_id", 0)) in historical_partial_ids
+                and _row_value(row, "source_name", 1) == "bayt"
+                and _row_value(row, "collection_scope", 2) == "default"
+            )
+
+            if not identity.allow_partial and not historical_exception:
                 raise BronzeReadinessError("Partial Bronze run is not authorized")
+
             degraded = True
         elif status != "completed":
             raise BronzeReadinessError("Bronze run is not complete")
@@ -911,13 +975,20 @@ def execute_protected_lifecycle(
     executed_stages: list[str] = []
     active_release: Mapping[str, str | int] | None = None
     loader_started = False
+    bronze_readiness: BronzeReadiness | None = None
 
     def publication_gate(connection: Any) -> None:
-        verify_bronze_readiness(
-            connection,
-            identity,
-            config.expected_database,
+        nonlocal bronze_readiness
+
+        bronze_readiness = verify_bronze_readiness(
+            connection, identity, config.expected_database
         )
+
+        if identity.historical_recovery_policy is not None:
+            if bronze_readiness is None or not bronze_readiness.degraded:
+                raise BronzeReadinessError(
+                    "Historical recovery coverage evidence is missing"
+                )
 
     def run_stage(stage: str, connection: Any) -> int:
         if command_runner is run_command:
@@ -935,6 +1006,15 @@ def execute_protected_lifecycle(
 
     def publish_after_dbt(connection: Any) -> None:
         nonlocal active_release, loader_started
+        if identity.historical_recovery_policy is not None:
+            protected.verify_session(connection)
+            publication_gate(connection)
+
+            if bronze_readiness is None or not bronze_readiness.degraded:
+                raise BronzeReadinessError(
+                    "Historical publication requires verified degraded coverage"
+                )
+
         loader_started = True
         loader_command = build_loader_command(
             config,
@@ -942,6 +1022,23 @@ def execute_protected_lifecycle(
             expected_active_release=expected_active_id,
             enforce_active_precondition=True,
         )
+        if identity.historical_recovery_policy is not None:
+            loader_command.extend((
+                "--historical-recovery-policy",
+                identity.historical_recovery_policy,
+            ))
+            historical_partial_id = "cfa6466c-cb12-4b62-bbcd-3a59b38bcb1f"
+            fresh_run_ids = [
+                str(run_id)
+                for run_id in identity.bronze_run_ids
+                if str(run_id) != historical_partial_id
+            ]
+            if len(fresh_run_ids) != 8:
+                raise ConfigurationError(
+                    "Invalid fresh recovery identities"
+                )
+            for run_id in fresh_run_ids:
+                loader_command.extend(("--fresh-run-id", run_id))
         try:
             if protected_command_runner is None:
                 run_monitored_command(
@@ -995,12 +1092,7 @@ def execute_protected_lifecycle(
 
     if active_release is None:
         raise OrchestrationError("Protected lifecycle returned without publication")
-    return PipelineResult(
-        workflow_run_id=identity.workflow_run_id,
-        release_id=release_id,
-        dbt_stages=tuple(executed_stages),
-        active_release=active_release,
-    )
+    return PipelineResult(workflow_run_id=identity.workflow_run_id, release_id=release_id, dbt_stages=tuple(executed_stages), active_release=active_release, bronze_readiness=bronze_readiness, historical_recovery_policy=identity.historical_recovery_policy)
 
 
 def verify_backend_analytical_consumption(

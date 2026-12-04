@@ -736,19 +736,97 @@ def _create_candidate_table(pg, ch, statement: str) -> None:
     _verify_postgres_session(pg, require_publication_lock=True)
 
 
-def _publish_release_locked(
+def _verify_recovery_coverage(
     pg,
-    ch,
-    database: str,
-    tables: list[str],
-    suffix: str,
-    release: str,
-    expected_active_release: str | None,
-    owner_token: str,
-) -> None:
+    *,
+    policy_id,
+    fresh_run_ids,
+):
+    import importlib.util
+    import sys
+    from pathlib import Path
+
+    module_path = (
+        Path(__file__).resolve().parents[1]
+        / "airflow"
+        / "dags"
+        / "historical_recovery.py"
+    )
+
+    if not module_path.is_file():
+        raise RuntimeError(
+            "Historical recovery validator unavailable"
+        )
+
+    name = "_matchpoint_loader_historical_recovery"
+
+    spec = importlib.util.spec_from_file_location(
+        name, module_path
+    )
+
+    if spec is None or spec.loader is None:
+        raise RuntimeError(
+            "Historical recovery validator unavailable"
+        )
+
+    module = importlib.util.module_from_spec(spec)
+    previous = sys.modules.get(name)
+    sys.modules[name] = module
+
+    try:
+        spec.loader.exec_module(module)
+
+        return module.verify_recovery_publication(
+            pg,
+            policy_id=policy_id,
+            fresh_run_ids=fresh_run_ids,
+        )
+    finally:
+        if previous is None:
+            sys.modules.pop(name, None)
+        else:
+            sys.modules[name] = previous
+
+
+def _publish_release_locked(pg, ch, database: str, tables: list[str], suffix: str, release: str, expected_active_release: str | None, owner_token: str, *, historical_recovery_policy: str | None=None, fresh_run_ids=None) -> None:
     """Publish a complete validated release while the lock is already held."""
 
+
     _verify_postgres_session(pg, require_publication_lock=True)
+
+    if historical_recovery_policy is None:
+        if fresh_run_ids:
+            raise ValueError(
+                "Fresh recovery evidence requires a policy"
+            )
+
+        coverage = ["unknown", "", None, None, None, None]
+
+    else:
+        if historical_recovery_policy != "bayt-20261128-recovery-v1":
+            raise ValueError(
+                "Unsupported historical recovery policy"
+            )
+
+        evidence = _verify_recovery_coverage(
+            pg,
+            policy_id=historical_recovery_policy,
+            fresh_run_ids=fresh_run_ids,
+        )
+
+        coverage = [
+            evidence["coverage_status"],
+            evidence["historical_recovery_policy"],
+            evidence["fresh_collection_units"],
+            evidence["expected_collection_units"],
+            evidence["historical_listing_count"],
+            evidence["all_sources_complete"],
+        ]
+
+        _verify_postgres_session(
+            pg, require_publication_lock=True
+        )
+
     _assert_candidate_owner_locked(ch, database, release, owner_token)
     _assert_candidate_validation_locked(ch, database, release, owner_token, tables)
     if suffix != _candidate_suffix(release):
@@ -772,14 +850,8 @@ def _publish_release_locked(
         if not ch.query(f"EXISTS TABLE {q(database)}.{q(shadow)}").first_row[0]:
             raise RuntimeError(f"validated release table is missing: {shadow}")
 
-    ch.command(
-        f"CREATE TABLE {q(database)}.{q(pointer_next)} "
-        "(release_id String, published_at DateTime64(6, 'UTC'), "
-        "table_count UInt32, status String) ENGINE = MergeTree ORDER BY tuple()"
-    )
-    ch.insert(pointer_next, [[release, datetime.now(timezone.utc), len(tables), "published"]],
-              column_names=["release_id", "published_at", "table_count", "status"],
-              database=database)
+    ch.command(f"CREATE TABLE {q(database)}.{q(pointer_next)} (release_id String, published_at DateTime64(6, 'UTC'), table_count UInt32, status String, coverage_status String DEFAULT 'unknown', historical_recovery_policy String DEFAULT '', fresh_collection_units Nullable(UInt32), expected_collection_units Nullable(UInt32), historical_listing_count Nullable(UInt64), all_sources_complete Nullable(Bool)) ENGINE = MergeTree ORDER BY tuple()")
+    ch.insert(pointer_next, [[release, datetime.now(timezone.utc), len(tables), 'published', *coverage]], column_names=['release_id', 'published_at', 'table_count', 'status', 'coverage_status', 'historical_recovery_policy', 'fresh_collection_units', 'expected_collection_units', 'historical_listing_count', 'all_sources_complete'], database=database)
     _verify_postgres_session(pg, require_publication_lock=True)
     _assert_candidate_owner_locked(ch, database, release, owner_token)
     assert_expected_active_release(ch, database, expected_active_release)
@@ -791,18 +863,7 @@ def _publish_release_locked(
     log.info("Atomically activated release pointer %s", release)
 
 
-def publish_release(
-    ch,
-    database: str,
-    tables: list[str],
-    suffix: str,
-    release: str,
-    *,
-    pg,
-    owner_token=None,
-    validated_tables=None,
-    expected_active_release=_CAPTURE_ACTIVE_RELEASE,
-) -> None:
+def publish_release(ch, database: str, tables: list[str], suffix: str, release: str, *, pg, owner_token=None, validated_tables=None, expected_active_release=_CAPTURE_ACTIVE_RELEASE, historical_recovery_policy: str | None=None, fresh_run_ids=None) -> None:
     """Publish a complete release under the shared publication advisory lock."""
 
     with _publication_lock(pg):
@@ -819,16 +880,7 @@ def publish_release(
                 database,
                 "__active_release",
             )
-        _publish_release_locked(
-            pg,
-            ch,
-            database,
-            tables,
-            suffix,
-            release,
-            expected_active_release,
-            owner_token,
-        )
+        _publish_release_locked(pg, ch, database, tables, suffix, release, expected_active_release, owner_token, historical_recovery_policy=historical_recovery_policy, fresh_run_ids=fresh_run_ids)
 
 
 def _rollback_release_locked(
@@ -1107,16 +1159,7 @@ def load(args: argparse.Namespace) -> int:
             return 0
         publication_started = True
         _verify_postgres_session(pg, require_publication_lock=True)
-        _publish_release_locked(
-            pg,
-            ch,
-            database,
-            tables,
-            suffix,
-            release,
-            expected_active_release,
-            owner_token,
-        )
+        _publish_release_locked(pg, ch, database, tables, suffix, release, expected_active_release, owner_token, historical_recovery_policy=getattr(args, 'historical_recovery_policy', None), fresh_run_ids=getattr(args, 'fresh_run_ids', None))
         _verify_postgres_session(pg, require_publication_lock=True)
         ch.command("CREATE TABLE IF NOT EXISTS " + q(database) + ".__publication_manifest (release_id String, published_at DateTime64(3, 'UTC'), table_count UInt32, status String) ENGINE=MergeTree ORDER BY (release_id, published_at)")
         ch.insert("__publication_manifest", [[release, datetime.now(timezone.utc), len(reports), "published"]], column_names=["release_id", "published_at", "table_count", "status"], database=database)
@@ -1192,6 +1235,8 @@ def main() -> int:
     parser.add_argument("--expect-no-active-release", action="store_true")
     parser.add_argument("--tables")
     parser.add_argument("--batch-size", type=int, default=50000)
+    parser.add_argument("--historical-recovery-policy", choices=["bayt-20261128-recovery-v1"])
+    parser.add_argument("--fresh-run-id", dest="fresh_run_ids", action="append")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     try:

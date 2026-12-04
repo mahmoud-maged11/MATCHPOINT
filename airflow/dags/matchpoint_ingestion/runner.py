@@ -130,7 +130,7 @@ def _safe_summary(value):
 
 
 def _safe_event(code: str, **metadata) -> str:
-    allowed = {"event", "code", "run_id", "status", "operation", "persistence_status", "action", "count"}
+    allowed = {"event", "code", "run_id", "status", "operation", "persistence_status", "action", "count", "stop_reason"}
     event = {"event": "airflow_ingestion", "code": code}
     for key, value in metadata.items():
         if key in allowed and isinstance(value, (str, int, bool)) and not isinstance(value, float):
@@ -245,6 +245,32 @@ def classify(exit_code: int, parsed: Parsed) -> tuple:
     return "fail", f"collector failed (exit {exit_code})"
 
 
+
+def _safe_source_diagnostic(line):
+    """Accept only explicitly approved source diagnostic events."""
+    prefix = "MATCHPOINT_SOURCE_DIAGNOSTIC rule_id="
+    allowed = frozenset({
+        "listing_request_failure",
+        "duplicate_api_id",
+        "company_request_terminal_failure",
+        "company_request_deferred",
+        "pagination_overlap",
+    })
+
+    parts = line.strip().split(" | ")
+
+    for part in parts:
+        if not part.startswith(prefix):
+            continue
+
+        rule = part[len(prefix):]
+
+        if rule in allowed:
+            return rule
+
+    return None
+
+
 def run_collector(cmd, cwd=CODE_DIR, timeout_seconds=None, emit: Callable[[str], None] = print,
                   env=None, grace_seconds=60) -> Result:
     """Run the CLI with an explicit environment and structured, allowlisted diagnostics."""
@@ -270,6 +296,15 @@ def run_collector(cmd, cwd=CODE_DIR, timeout_seconds=None, emit: Callable[[str],
     try:
         for raw in proc.stdout:
             line = raw.rstrip("\n")
+            diagnostic = _safe_source_diagnostic(line)
+            if diagnostic is not None:
+                event = _safe_event(
+                    "source_diagnostic",
+                    action=diagnostic,
+                )
+                emit(event)
+                tail.append(event)
+
             if line.lstrip().startswith("{"):
                 lines.append(line)
                 safe = parse_output((line,)).summary
@@ -280,6 +315,7 @@ def run_collector(cmd, cwd=CODE_DIR, timeout_seconds=None, emit: Callable[[str],
                         status=safe["status"],
                         operation=safe.get("operation", ""),
                         persistence_status=safe.get("persistence_status", ""),
+                        stop_reason=safe.get("stop_reason", "unknown"),
                     )
                     emit(event)
                     tail.append(event)

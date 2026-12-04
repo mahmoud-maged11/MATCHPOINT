@@ -574,9 +574,9 @@ class LoaderContractTests(unittest.TestCase):
         validation_events = []
         original_publish = gold_loader._publish_release_locked
 
-        def capture_expected(*publish_args):
+        def capture_expected(*publish_args, **publish_kwargs):
             captured_expected.append(publish_args[6])
-            return original_publish(*publish_args)
+            return original_publish(*publish_args, **publish_kwargs)
 
         def create_candidate(_pg, fake_ch, statement):
             fake_ch.tables.add(statement.split("`.`")[-1].split("`")[0])
@@ -1322,6 +1322,152 @@ class LoaderContractTests(unittest.TestCase):
         aware = datetime(2026, 11, 28, 6, 32, 40, 38929, tzinfo=timezone.utc)
         naive = aware.replace(tzinfo=None)
         self.assertEqual(row_fingerprint([aware]), row_fingerprint([naive]))
+
+
+    def test_pointer_persists_historical_coverage(self):
+        tables = set(GOLD_TABLES)
+        tables.update((f'{table}__release_r1' for table in GOLD_TABLES))
+        tables.add('__active_release')
+        ch = FakeClickHouse(tables, pointer_values={'__active_release': [('r0',)]})
+        pg = FakePostgres()
+        self._seed_manifest(ch, 'r1')
+        with patch.object(gold_loader, '_verify_recovery_coverage', return_value={'coverage_status': 'historical_partial', 'historical_recovery_policy': 'bayt-20261128-recovery-v1', 'fresh_collection_units': 8, 'expected_collection_units': 9, 'historical_listing_count': 5133, 'all_sources_complete': False}) as validator:
+            publish_release(ch, 'acceptance', list(GOLD_TABLES), '__release_r1', 'r1', pg=pg, owner_token='owner-a', validated_tables=list(GOLD_TABLES), historical_recovery_policy='bayt-20261128-recovery-v1', fresh_run_ids=['00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000003', '00000000-0000-4000-8000-000000000004', '00000000-0000-4000-8000-000000000005', '00000000-0000-4000-8000-000000000006', '00000000-0000-4000-8000-000000000007', '00000000-0000-4000-8000-000000000008'])
+        validator.assert_called_once_with(pg, policy_id='bayt-20261128-recovery-v1', fresh_run_ids=['00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000003', '00000000-0000-4000-8000-000000000004', '00000000-0000-4000-8000-000000000005', '00000000-0000-4000-8000-000000000006', '00000000-0000-4000-8000-000000000007', '00000000-0000-4000-8000-000000000008'])
+        self.assertEqual(len([c for c in ch.commands if c.startswith('EXCHANGE TABLES')]), 1)
+        self.assertIn('__active_release__r1', ch.tables)
+        self._assert_publication_lock_protocol(self, pg)
+        coverage_columns = ['coverage_status', 'historical_recovery_policy', 'fresh_collection_units', 'expected_collection_units', 'historical_listing_count', 'all_sources_complete']
+        pointer_inserts = [entry for entry in ch.inserts if 'coverage_status' in entry[2]]
+        self.assertEqual(len(pointer_inserts), 1)
+        _, rows, columns, _ = pointer_inserts[0]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(len(rows[0]), len(columns))
+        self.assertEqual(columns[:4], ['release_id', 'published_at', 'table_count', 'status'])
+        self.assertEqual(columns[4:], coverage_columns)
+        actual = [rows[0][columns.index(c)] for c in coverage_columns]
+        self.assertEqual(actual, ['historical_partial', 'bayt-20261128-recovery-v1', 8, 9, 5133, False])
+
+    def test_pointer_preserves_unknown_coverage(self):
+        tables = set(GOLD_TABLES)
+        tables.update((f'{table}__release_r1' for table in GOLD_TABLES))
+        tables.add('__active_release')
+        ch = FakeClickHouse(tables, pointer_values={'__active_release': [('r0',)]})
+        pg = FakePostgres()
+        self._seed_manifest(ch, 'r1')
+        publish_release(ch, 'acceptance', list(GOLD_TABLES), '__release_r1', 'r1', pg=pg, owner_token='owner-a', validated_tables=list(GOLD_TABLES))
+        self.assertEqual(len([c for c in ch.commands if c.startswith('EXCHANGE TABLES')]), 1)
+        self.assertIn('__active_release__r1', ch.tables)
+        self._assert_publication_lock_protocol(self, pg)
+        coverage_columns = ['coverage_status', 'historical_recovery_policy', 'fresh_collection_units', 'expected_collection_units', 'historical_listing_count', 'all_sources_complete']
+        pointer_inserts = [entry for entry in ch.inserts if 'coverage_status' in entry[2]]
+        self.assertEqual(len(pointer_inserts), 1)
+        _, rows, columns, _ = pointer_inserts[0]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(len(rows[0]), len(columns))
+        self.assertEqual(columns[:4], ['release_id', 'published_at', 'table_count', 'status'])
+        self.assertEqual(columns[4:], coverage_columns)
+        actual = [rows[0][columns.index(c)] for c in coverage_columns]
+        self.assertEqual(actual, ['unknown', '', None, None, None, None])
+
+    def test_pointer_rejects_unapproved_coverage_policy(self):
+        import copy
+        tables = set(GOLD_TABLES)
+        tables.update((f'{table}__release_r1' for table in GOLD_TABLES))
+        tables.add('__active_release')
+        ch = FakeClickHouse(tables, pointer_values={'__active_release': [('r0',)]})
+        pg = FakePostgres()
+        self._seed_manifest(ch, 'r1')
+        before_commands = list(ch.commands)
+        before_inserts = list(ch.inserts)
+        before_pointers = copy.deepcopy(ch.pointer_values)
+        with self.assertRaises(ValueError):
+            publish_release(ch, 'acceptance', list(GOLD_TABLES), '__release_r1', 'r1', pg=pg, owner_token='owner-a', validated_tables=list(GOLD_TABLES), historical_recovery_policy='synthetic-unapproved-policy')
+        self.assertEqual(ch.commands, before_commands)
+        self.assertEqual(ch.inserts, before_inserts)
+        self.assertEqual(ch.pointer_values, before_pointers)
+
+    def test_historical_publication_requires_fresh_evidence(self):
+        import copy
+        tables = set(GOLD_TABLES)
+        tables.update((f'{table}__release_r1' for table in GOLD_TABLES))
+        tables.add('__active_release')
+        ch = FakeClickHouse(tables, pointer_values={'__active_release': [('r0',)]})
+        pg = FakePostgres()
+        self._seed_manifest(ch, 'r1')
+        before_commands = list(ch.commands)
+        before_inserts = list(ch.inserts)
+        before_pointers = copy.deepcopy(ch.pointer_values)
+        with self.assertRaises(ValueError):
+            publish_release(ch, 'acceptance', list(GOLD_TABLES), '__release_r1', 'r1', pg=pg, owner_token='owner-a', validated_tables=list(GOLD_TABLES), historical_recovery_policy='bayt-20261128-recovery-v1')
+        self.assertEqual(ch.commands, before_commands)
+        self.assertEqual(ch.inserts, before_inserts)
+        self.assertEqual(ch.pointer_values, before_pointers)
+
+    def test_historical_publication_rejects_failed_validation(self):
+        import copy
+        tables = set(GOLD_TABLES)
+        tables.update((f'{table}__release_r1' for table in GOLD_TABLES))
+        tables.add('__active_release')
+        ch = FakeClickHouse(tables, pointer_values={'__active_release': [('r0',)]})
+        pg = FakePostgres()
+        self._seed_manifest(ch, 'r1')
+        before_commands = list(ch.commands)
+        before_inserts = list(ch.inserts)
+        before_pointers = copy.deepcopy(ch.pointer_values)
+        with patch.object(gold_loader, '_verify_recovery_coverage', side_effect=ValueError('synthetic invalid evidence')):
+            with self.assertRaisesRegex(ValueError, 'synthetic invalid evidence'):
+                publish_release(ch, 'acceptance', list(GOLD_TABLES), '__release_r1', 'r1', pg=pg, owner_token='owner-a', validated_tables=list(GOLD_TABLES), historical_recovery_policy='bayt-20261128-recovery-v1', fresh_run_ids=['00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000003', '00000000-0000-4000-8000-000000000004', '00000000-0000-4000-8000-000000000005', '00000000-0000-4000-8000-000000000006', '00000000-0000-4000-8000-000000000007', '00000000-0000-4000-8000-000000000008'])
+        self.assertEqual(ch.commands, before_commands)
+        self.assertEqual(ch.inserts, before_inserts)
+        self.assertEqual(ch.pointer_values, before_pointers)
+
+    def test_historical_publication_rejects_lock_loss_after_validation(self):
+        import copy
+        tables = set(GOLD_TABLES)
+        tables.update((f'{table}__release_r1' for table in GOLD_TABLES))
+        tables.add('__active_release')
+        ch = FakeClickHouse(tables, pointer_values={'__active_release': [('r0',)]})
+        pg = FakePostgres()
+        self._seed_manifest(ch, 'r1')
+        before_commands = list(ch.commands)
+        before_inserts = list(ch.inserts)
+        before_pointers = copy.deepcopy(ch.pointer_values)
+        validated = []
+        original_guard = gold_loader._verify_postgres_session
+
+        def validate_then_mark(*args, **kwargs):
+            validated.append(True)
+            return {'coverage_status': 'historical_partial', 'historical_recovery_policy': 'bayt-20261128-recovery-v1', 'fresh_collection_units': 8, 'expected_collection_units': 9, 'historical_listing_count': 5133, 'all_sources_complete': False}
+
+        def guard(*args, **kwargs):
+            if validated:
+                raise RuntimeError('synthetic publication lock loss')
+            return original_guard(*args, **kwargs)
+        with patch.object(gold_loader, '_verify_recovery_coverage', side_effect=validate_then_mark), patch.object(gold_loader, '_verify_postgres_session', side_effect=guard):
+            with self.assertRaisesRegex(RuntimeError, 'synthetic publication lock loss'):
+                publish_release(ch, 'acceptance', list(GOLD_TABLES), '__release_r1', 'r1', pg=pg, owner_token='owner-a', validated_tables=list(GOLD_TABLES), historical_recovery_policy='bayt-20261128-recovery-v1', fresh_run_ids=['00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000003', '00000000-0000-4000-8000-000000000004', '00000000-0000-4000-8000-000000000005', '00000000-0000-4000-8000-000000000006', '00000000-0000-4000-8000-000000000007', '00000000-0000-4000-8000-000000000008'])
+        self.assertEqual(validated, [True])
+        self.assertEqual(ch.commands, before_commands)
+        self.assertEqual(ch.inserts, before_inserts)
+        self.assertEqual(ch.pointer_values, before_pointers)
+
+    def test_fresh_evidence_without_policy_is_rejected(self):
+        import copy
+        tables = set(GOLD_TABLES)
+        tables.update((f'{table}__release_r1' for table in GOLD_TABLES))
+        tables.add('__active_release')
+        ch = FakeClickHouse(tables, pointer_values={'__active_release': [('r0',)]})
+        pg = FakePostgres()
+        self._seed_manifest(ch, 'r1')
+        before_commands = list(ch.commands)
+        before_inserts = list(ch.inserts)
+        before_pointers = copy.deepcopy(ch.pointer_values)
+        with self.assertRaises(ValueError):
+            publish_release(ch, 'acceptance', list(GOLD_TABLES), '__release_r1', 'r1', pg=pg, owner_token='owner-a', validated_tables=list(GOLD_TABLES), fresh_run_ids=['00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000003', '00000000-0000-4000-8000-000000000004', '00000000-0000-4000-8000-000000000005', '00000000-0000-4000-8000-000000000006', '00000000-0000-4000-8000-000000000007', '00000000-0000-4000-8000-000000000008'])
+        self.assertEqual(ch.commands, before_commands)
+        self.assertEqual(ch.inserts, before_inserts)
+        self.assertEqual(ch.pointer_values, before_pointers)
 
 
 if __name__ == "__main__":

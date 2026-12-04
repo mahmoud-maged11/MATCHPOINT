@@ -54,6 +54,29 @@ def _validate_handoff_units(conf: dict, identity: RunIdentity) -> None:
     if conf.get("ready_for_dbt") is not True:
         raise ConfigurationError("upstream handoff must be ready for dbt")
 
+    historical_policy = identity.historical_recovery_policy
+
+    if historical_policy is not None:
+        from historical_recovery import POLICY_ID
+
+        if historical_policy != POLICY_ID:
+            raise ConfigurationError("Unknown historical recovery policy")
+
+        if identity.allow_partial:
+            raise ConfigurationError("General partial publication is forbidden")
+
+        if conf.get("all_sources_complete") is not False:
+            raise ConfigurationError("Historical recovery is not a fresh complete load")
+
+        if conf.get("trigger_enabled") is not False:
+            raise ConfigurationError("Historical recovery requires manual execution")
+
+        if conf.get("coverage_status") != "historical_partial":
+            raise ConfigurationError("Historical coverage status is required")
+
+        if conf.get("load_strategy") != "full":
+            raise ConfigurationError("Historical recovery requires full collection strategy")
+
     raw_sources = conf.get("sources")
     if not isinstance(raw_sources, dict):
         raise ConfigurationError("sources must be a JSON object")
@@ -94,7 +117,19 @@ def _validate_handoff_units(conf: dict, identity: RunIdentity) -> None:
             raise ConfigurationError(
                 f"handoff metadata for {unit_key} is not a collection run"
             )
-        if metadata.get("status") != "completed":
+        if historical_policy is not None and unit_key == "bayt":
+            from historical_recovery import EXPECTED_RUNS
+
+            expected = EXPECTED_RUNS.get(run_id)
+
+            if (
+                expected is None
+                or expected["status"] != "partial"
+                or metadata.get("status") != "partial"
+                or metadata.get("coverage_status") != "historical_partial"
+            ):
+                raise ConfigurationError("Invalid Bayt historical handoff")
+        elif metadata.get("status") != "completed":
             raise ConfigurationError(
                 f"handoff metadata for {unit_key} is not completed"
             )
@@ -167,6 +202,15 @@ def _identity_from_context(context: dict) -> RunIdentity:
         raise ConfigurationError("git_sha must be text")
     if not isinstance(contract_version, str):
         raise ConfigurationError("contract_version must be text")
+    historical_policy = conf.get("historical_recovery_policy")
+
+    if historical_policy is not None:
+        if not isinstance(historical_policy, str):
+            raise ConfigurationError("Historical recovery policy must be text")
+
+        if conf.get("allow_partial") is not False:
+            raise ConfigurationError("Historical recovery requires explicit strict mode")
+
     identity = validate_run_identity(
         RunIdentity(
             workflow_run_id=workflow_run_id,
@@ -175,6 +219,7 @@ def _identity_from_context(context: dict) -> RunIdentity:
             contract_version=contract_version,
             hash_version=hash_version,
             allow_partial=allow_partial,
+            historical_recovery_policy=historical_policy,
         )
     )
     _validate_handoff_units(conf, identity)

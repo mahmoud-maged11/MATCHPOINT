@@ -295,6 +295,7 @@ class WuzzufAPIScraper(BaseScraper):
                 if not self._running:
                     raise
 
+                self.logger.warning("MATCHPOINT_SOURCE_DIAGNOSTIC rule_id=listing_request_failure")
                 self.mark_collection_issue(
                     StopReason.SOURCE_ERROR
                 )
@@ -373,6 +374,7 @@ class WuzzufAPIScraper(BaseScraper):
 
                         if self._running:
 
+                            self.logger.warning("MATCHPOINT_SOURCE_DIAGNOSTIC rule_id=duplicate_api_id")
                             self.mark_collection_issue(
                                 StopReason.SOURCE_ERROR
                             )
@@ -496,6 +498,7 @@ class WuzzufAPIScraper(BaseScraper):
 
                             else:
 
+                                self.logger.warning("MATCHPOINT_SOURCE_DIAGNOSTIC rule_id=company_request_terminal_failure")
                                 self.mark_collection_issue(
                                     StopReason.SOURCE_ERROR
                                 )
@@ -510,6 +513,7 @@ class WuzzufAPIScraper(BaseScraper):
                                 "company_request_failures"
                             ] += 1
 
+                            self.logger.warning("MATCHPOINT_SOURCE_DIAGNOSTIC rule_id=company_request_deferred")
                             self.mark_collection_issue(
                                 StopReason.SOURCE_ERROR
                             )
@@ -588,6 +592,7 @@ class WuzzufAPIScraper(BaseScraper):
 
                 if self._running:
 
+                    self.logger.warning("MATCHPOINT_SOURCE_DIAGNOSTIC rule_id=pagination_overlap")
                     self.mark_collection_issue(
                         StopReason.SOURCE_ERROR
                     )

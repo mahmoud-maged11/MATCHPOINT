@@ -23,16 +23,16 @@ EVENT_URL = (
 TARGET = "ctl00$sample$_aspNetContentPager"
 
 
-def make_program_listing():
+def make_program_listing(include_unsupported=True):
+    unsupported_html = '<a href="/English/Programs/Unknown/Pages/default.aspx">\n            Unsupported program\n        </a>' if include_unsupported else ""
+
 
     return f"""
     <main>
         <a href="{PROGRAM_URL}">Summer Training</a>
         <a href="{PROGRAM_URL}?tracking=1">Duplicate</a>
 
-        <a href="/English/Programs/Unknown/Pages/default.aspx">
-            Unsupported program
-        </a>
+        {unsupported_html}
 
         <a href="https://example.com/page.aspx">
             External link
@@ -165,7 +165,7 @@ def configure_fetch(
         scraper.PROGRAMS_URL: (
             program_listing
             if program_listing is not None
-            else make_program_listing()
+            else make_program_listing(include_unsupported=False)
         ),
 
         scraper.EVENTS_URL: (
