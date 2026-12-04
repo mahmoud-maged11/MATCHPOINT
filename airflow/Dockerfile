@@ -19,9 +19,12 @@ RUN python -m venv /opt/collectors-venv \
     && /opt/collectors-venv/bin/python -m pip check
 
 USER root
-RUN mkdir -p /opt/playwright \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libatomic1 \
+    && mkdir -p /opt/playwright \
     && chown -R airflow:0 /opt/playwright \
-    && /opt/collectors-venv/bin/playwright install-deps chromium
+    && /opt/collectors-venv/bin/playwright install-deps chromium \
+    && rm -rf /var/lib/apt/lists/*
 USER airflow
 RUN /opt/collectors-venv/bin/playwright install chromium
 
