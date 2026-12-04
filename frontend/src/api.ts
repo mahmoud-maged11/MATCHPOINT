@@ -135,6 +135,13 @@ export interface SkillCatalogItem {
   active_opportunity_count: number
 }
 
+export interface CategoryCatalogItem {
+  category_key: string
+  category_name: string
+  canonical_opportunity_count: number
+  active_opportunity_count: number
+}
+
 export interface SavedOpportunity {
   id: string
   opportunity_id: string
