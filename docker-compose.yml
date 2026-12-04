@@ -55,27 +55,48 @@ services:
       retries: 10
       start_period: 30s
 
-  # clickhouse:
-  #   image: clickhouse/clickhouse-server:25.8
-  #   container_name: matchpoint_clickhouse
-  #   restart: unless-stopped
+  warehouse-init:
+    build:
+      context: .
+      dockerfile: dbt/Dockerfile
+    container_name: matchpoint_warehouse_init
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-matchpoint}
+      POSTGRES_USER: ${POSTGRES_USER:-matchpoint}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      DBT_TARGET: dev
+      DBT_SCHEMA: silver
+      DBT_THREADS: 4
+    networks:
+      - matchpoint_network
 
-  #   environment:
-  #     CLICKHOUSE_DB: ${CLICKHOUSE_DB}
-  #     CLICKHOUSE_USER: ${CLICKHOUSE_USER}
-  #     CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
-  #     CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
-  #     TZ: ${TZ}
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8
+    container_name: matchpoint_clickhouse
+    restart: unless-stopped
 
-  #   ports:
-  #     - "127.0.0.1:${CLICKHOUSE_PORT}:8123"
-  #     - "127.0.0.1:9000:9000"
+    environment:
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+      TZ: ${TZ}
 
-  #   volumes:
-  #     - clickhouse_data:/var/lib/clickhouse
+    ports:
+      - "127.0.0.1:${CLICKHOUSE_PORT}:8123"
+      - "127.0.0.1:9000:9000"
 
-  #   networks:
-  #     - matchpoint_network
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+
+    networks:
+      - matchpoint_network
 
   backend:
     build:
@@ -88,6 +109,8 @@ services:
         condition: service_healthy
       postgres:
         condition: service_healthy
+      warehouse-init:
+        condition: service_completed_successfully
 
     environment:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
