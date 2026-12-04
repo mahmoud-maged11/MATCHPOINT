@@ -65,6 +65,56 @@ export interface OpportunityFilters {
   sources: { source_name: string; display_name: string; canonical_count: number }[]
 }
 
+export interface MatchFactor {
+  score: number | null
+  weight: number
+  is_evaluated: boolean
+  reason: string | null
+}
+
+export interface RecommendationMatch {
+  opportunity_id: string
+  overall_score: number | null
+  is_evaluable: boolean
+  applied_weight_total: number
+  factors: {
+    skills: MatchFactor
+    career_interest: MatchFactor
+    experience: MatchFactor
+    location: MatchFactor
+    work_mode: MatchFactor
+  }
+  matching_skills: string[]
+  missing_skills: string[]
+  recommendation_reasons: string[]
+  unknown_information: string[]
+}
+
+export interface RecommendedOpportunity {
+  opportunity: Opportunity
+  match: RecommendationMatch
+}
+
+export interface RecommendationFeed {
+  is_personalized: boolean
+  fallback_reason: string | null
+  results: PagedResult<RecommendedOpportunity>
+}
+
+export interface CareerProfile {
+  user_id: string
+  full_name: string
+  experience_level: string | null
+  preferred_location: string | null
+  preferred_work_modes: string[]
+  preferred_employment_types: string[]
+  preferred_opportunity_types: string[]
+  career_interests: string[]
+  target_roles: string[]
+  preferred_category_keys: string[]
+  skills: { skill_key: string; skill_name: string; proficiency_level: string | null }[]
+}
+
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
 
 export async function authRequest<T>(path: string, body: unknown, token?: string): Promise<T> {

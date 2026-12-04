@@ -7,12 +7,13 @@ import { AuthProvider } from './auth'
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { AuthPage } from './pages/AuthPage'
 import { OpportunitiesPage } from './pages/OpportunitiesPage'
+import { RecommendationsPage } from './pages/RecommendationsPage'
 import './styles.css'
 
 const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false }, queries: { retry: 1, refetchOnWindowFocus: false } } })
 
 function App() {
-  return <QueryClientProvider client={queryClient}><AuthProvider><BrowserRouter><Routes><Route path="/" element={<Navigate to="/app" replace />} /><Route path="/auth" element={<AuthPage />} /><Route path="/auth/register" element={<AuthPage />} /><Route element={<ProtectedRoute />}><Route path="/app" element={<OpportunitiesPage />} /><Route path="/app/opportunities/:id" element={<OpportunitiesPage />} /></Route><Route path="*" element={<Navigate to="/app" replace />} /></Routes></BrowserRouter></AuthProvider></QueryClientProvider>
+  return <QueryClientProvider client={queryClient}><AuthProvider><BrowserRouter><Routes><Route path="/" element={<Navigate to="/app" replace />} /><Route path="/auth" element={<AuthPage />} /><Route path="/auth/register" element={<AuthPage />} /><Route element={<ProtectedRoute />}><Route path="/app" element={<OpportunitiesPage />} /><Route path="/app/opportunities/:id" element={<OpportunitiesPage />} /><Route path="/app/recommendations" element={<RecommendationsPage />} /></Route><Route path="*" element={<Navigate to="/app" replace />} /></Routes></BrowserRouter></AuthProvider></QueryClientProvider>
 }
 
 ReactDOM.createRoot(document.getElementById('root')!).render(<React.StrictMode><App /></React.StrictMode>)
