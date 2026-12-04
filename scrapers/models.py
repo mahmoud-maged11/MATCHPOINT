@@ -33,7 +33,6 @@ SourceName = Literal[
     "egyincs",
     "itida",
     "nti",
-    "bayt",
     "devpost",
     "un_volunteers"
 ]

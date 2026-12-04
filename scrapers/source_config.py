@@ -56,11 +56,6 @@ SOURCE_CONFIGS = {
         enabled=True,
     ),
 
-    "bayt": SourceConfig(
-        base_url="https://www.bayt.com",
-        enabled=True,
-    ),
-
 }
 
 def get_source_config(source_name: str) -> SourceConfig:

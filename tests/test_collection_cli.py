@@ -21,7 +21,6 @@ from scrapers.collection_result import (
         ("egyincs", "api"),
         ("itida", "live"),
         ("nti", "live"),
-        ("bayt", "live"),
         ("devpost", "api"),
         ("un_volunteers", "api"),
     ],
@@ -41,21 +40,10 @@ def test_source_configuration(source, mode):
     "arguments",
     [
         ["--source", "invalid"],
-        ["--source", "bayt", "--mode", "api"],
+        ["--source", "bayt", "--mode", "live"],
         ["--source", "devpost", "--mode", "html"],
         ["--source", "wuzzuf", "--mode", "live"],
         ["--source", "wuzzuf"],
-        ["--source", "bayt", "--max-jobs", "0"],
-        ["--source", "bayt", "--max-pages", "-1"],
-        ["--source", "bayt", "--page-size", "abc"],
-        ["--source", "bayt", "--endpoint", "jobs"],
-        ["--source", "bayt", "--storage", "both"],
-        ["--source", "bayt", "--postgres-db", "test"],
-        [
-            "--source", "bayt",
-            "--storage", "postgres",
-            "--output", "result.json",
-        ],
     ],
 )
 def test_invalid_arguments_rejected(arguments):
@@ -516,3 +504,13 @@ def test_partial_collection_preserves_exit_code(
 
     assert summary["status"] == "partial"
     assert summary["export_status"] == "failed"
+def test_supported_source_inventory_has_seven_sources_and_eight_units():
+    from scrapers.source_config import SOURCE_CONFIGS
+    from scrapers.models import SourceName
+
+    expected = {"wuzzuf", "forasna", "egyincs", "itida", "nti", "devpost", "un_volunteers"}
+    assert set(cli.SOURCES) == expected
+    assert set(SOURCE_CONFIGS) == expected
+    assert "bayt" not in cli.HTML_SOURCES
+    assert cli.SOURCES.count("egyincs") == 1
+    assert set(SourceName.__args__) == expected

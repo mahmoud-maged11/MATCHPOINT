@@ -20,7 +20,6 @@ SUPPORTED_SOURCES = frozenset({
     "un_volunteers",
     "itida",
     "nti",
-    "bayt",
 })
 
 

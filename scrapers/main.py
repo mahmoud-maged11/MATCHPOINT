@@ -12,7 +12,6 @@ from scrapers.sources.forasna import ForasnaScraper
 from scrapers.sources.egyincs import EgyincsScraper
 from scrapers.sources.itida import ITIDAScraper
 from scrapers.sources.nti import NTIScraper
-from scrapers.sources.bayt import BaytScraper
 from scrapers.sources.devpost import DevpostScraper
 from scrapers.sources.un_volunteers import UNVolunteersScraper
 
@@ -23,7 +22,6 @@ SOURCES = (
     "egyincs",
     "itida",
     "nti",
-    "bayt",
     "devpost",
     "un_volunteers",
 )
@@ -38,7 +36,6 @@ HTML_SOURCES = {
     "forasna": ForasnaScraper,
     "itida": ITIDAScraper,
     "nti": NTIScraper,
-    "bayt": BaytScraper,
 }
 
 EXIT_CODES = {
@@ -228,7 +225,7 @@ def validate_arguments(parser, args):
                 "Incremental collection requires one explicit endpoint"
             )
 
-    if args.load_strategy == "full" and args.source not in {"bayt", "devpost", "egyincs", "forasna", "itida", "nti", "un_volunteers", "wuzzuf"}:
+    if args.load_strategy == "full" and args.source not in {"devpost", "egyincs", "forasna", "itida", "nti", "un_volunteers", "wuzzuf"}:
         parser.error(
             "Full collection is not supported for this source"
         )
