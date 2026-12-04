@@ -1,13 +1,12 @@
+import { AppHeader } from "../components/AppHeader"
 import { useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
-import { Activity, AlertTriangle, CheckCircle2, Clock3, Database, Radio, RefreshCw, Sparkles, XCircle } from 'lucide-react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Activity, AlertTriangle, CheckCircle2, Clock3, Database, Radio, RefreshCw, XCircle } from 'lucide-react'
 import { useAuth } from '../auth'
 import { apiGet, type DataPulseFreshness, type DataPulseOverview, type DataPulseSource, type WarehouseFreshness } from '../api'
 
 export function DataPulsePage() {
-  const { session, signOut } = useAuth()
-  const navigate = useNavigate()
+  const { session } = useAuth()
   const token = session?.access_token ?? ''
   const query = { enabled: !!token, staleTime: 60_000 }
   const overview = useQuery({ queryKey: ['data-pulse-overview'], queryFn: ({ signal }) => apiGet<DataPulseOverview>('data-pulse', token, signal), ...query })
@@ -17,7 +16,7 @@ export function DataPulsePage() {
   const refreshAll = () => { void overview.refetch(); void sources.refetch(); void freshness.refetch(); void warehouse.refetch() }
 
   return <div className="min-h-screen bg-[#f7f8fc] text-slate-800">
-    <header className="sticky top-0 z-20 border-b border-slate-200/70 bg-white/90 backdrop-blur-xl"><div className="mx-auto flex h-[68px] max-w-[1440px] items-center justify-between px-5 sm:px-8"><Link to="/app" className="flex items-center gap-2.5 font-display text-[17px] font-extrabold tracking-[-.6px] text-slate-900"><span className="grid size-9 place-items-center rounded-xl bg-primary text-white"><Sparkles size={19} /></span>MATCH<span className="-ml-2 text-primary">POINT</span></Link><nav className="hidden items-center gap-1 sm:flex"><Link to="/app" className="rounded-lg px-4 py-2.5 text-xs font-medium text-slate-500 hover:bg-slate-50">Explore</Link><Link to="/app/recommendations" className="rounded-lg px-4 py-2.5 text-xs font-medium text-slate-500 hover:bg-slate-50">For you</Link><Link to="/app/saved" className="rounded-lg px-4 py-2.5 text-xs font-medium text-slate-500 hover:bg-slate-50">Saved</Link><Link to="/app/profile" className="rounded-lg px-4 py-2.5 text-xs font-medium text-slate-500 hover:bg-slate-50">Profile</Link><Link to="/app/insights" className="rounded-lg px-4 py-2.5 text-xs font-medium text-slate-500 hover:bg-slate-50">Insights</Link><Link to="/app/data-pulse" className="rounded-lg bg-primary/8 px-4 py-2.5 text-xs font-semibold text-primary">Data pulse</Link></nav><div className="flex items-center gap-3"><span className="hidden text-xs font-semibold text-slate-700 sm:block">{session?.user.full_name}</span><button onClick={async () => { await signOut(); navigate('/auth', { replace: true }) }} className="text-[11px] font-semibold text-slate-400 hover:text-slate-700">Sign out</button></div></div></header>
+    <AppHeader />
     <main className="mx-auto max-w-[1440px] px-5 pb-16 pt-9 sm:px-8 sm:pt-12">
       <div className="mb-7 flex flex-col justify-between gap-4 sm:flex-row sm:items-end"><div><div className="mb-3 flex items-center gap-2 text-[10px] font-bold tracking-[1.15px] text-primary"><Radio size={13} />PIPELINE OPERATIONS</div><h1 className="font-display text-[32px] font-extrabold leading-tight tracking-[-1.4px] text-slate-900 sm:text-[38px]">Data <span className="text-primary">pulse.</span></h1><p className="mt-2 max-w-xl text-sm leading-6 text-slate-500">Monitor source collection, listing freshness, recent runs, and warehouse availability.</p></div><button onClick={refreshAll} disabled={overview.isFetching || sources.isFetching || freshness.isFetching || warehouse.isFetching} className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-[11px] font-semibold text-slate-600 hover:border-primary/25 hover:text-primary disabled:opacity-50"><RefreshCw size={13} className={overview.isFetching ? 'animate-spin' : ''} />Refresh status</button></div>
 

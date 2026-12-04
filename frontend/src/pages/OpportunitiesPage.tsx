@@ -1,7 +1,8 @@
+import { AppHeader } from "../components/AppHeader"
 import { useDeferredValue, useMemo, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, ArrowUpRight, BriefcaseBusiness, Building2, Check, ChevronDown, Clock3, ExternalLink, Filter, MapPin, Search, SlidersHorizontal, Sparkles, Target, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ArrowUpRight, BriefcaseBusiness, Building2, Check, ChevronDown, Clock3, ExternalLink, Filter, MapPin, Search, SlidersHorizontal, Target, X } from 'lucide-react'
 import { useAuth } from '../auth'
 import { apiGet, apiWrite, type Opportunity, type OpportunityDetail, type OpportunityFilters, type OpportunityFit, type OpportunitySkillGap, type PagedResult, type SavedOpportunity } from '../api'
 import { Button } from '../components/ui/button'
@@ -13,7 +14,7 @@ const initialFilters: Filters = { opportunity_type: [], work_mode: [], employmen
 export function OpportunitiesPage() {
   const { id } = useParams()
   const navigate = useNavigate()
-  const { session, signOut } = useAuth()
+  const { session } = useAuth()
   const [search, setSearch] = useState('')
   const [filters, setFilters] = useState<Filters>(initialFilters)
   const [sort, setSort] = useState('newest')
@@ -56,9 +57,7 @@ export function OpportunitiesPage() {
   const resetFilters = () => { setFilters(initialFilters); setSearch(''); setPage(1); setActiveOnly(true) }
 
   return <div className="min-h-screen bg-[#f7f8fc] text-slate-800">
-    <header className="sticky top-0 z-20 border-b border-slate-200/70 bg-white/90 backdrop-blur-xl">
-      <div className="mx-auto flex h-[68px] max-w-[1440px] items-center justify-between px-5 sm:px-8"><Link to="/app" className="flex items-center gap-2.5 font-display text-[17px] font-extrabold tracking-[-.6px] text-slate-900"><span className="grid size-9 place-items-center rounded-xl bg-primary text-white"><Sparkles size={19} /></span>MATCH<span className="-ml-2 text-primary">POINT</span></Link><nav className="hidden items-center gap-1 sm:flex"><Link to="/app" className="rounded-lg bg-primary/8 px-4 py-2.5 text-xs font-semibold text-primary">Explore</Link><Link to="/app/recommendations" className="rounded-lg px-4 py-2.5 text-xs font-medium text-slate-500 hover:bg-slate-50 hover:text-primary">For you</Link><Link to="/app/saved" className="rounded-lg px-4 py-2.5 text-xs font-medium text-slate-500 hover:bg-slate-50 hover:text-primary">Saved</Link><Link to="/app/profile" className="rounded-lg px-4 py-2.5 text-xs font-medium text-slate-500 hover:bg-slate-50 hover:text-primary">Profile</Link><Link to="/app/insights" className="rounded-lg px-4 py-2.5 text-xs font-medium text-slate-500 hover:bg-slate-50 hover:text-primary">Insights</Link></nav><div className="flex items-center gap-3"><div className="hidden text-right sm:block"><p className="text-xs font-semibold text-slate-700">{session?.user.full_name}</p><p className="mt-0.5 text-[10px] text-slate-400">Career explorer</p></div><div className="grid size-9 place-items-center rounded-full bg-[#e9e7fb] text-xs font-bold text-primary">{session?.user.full_name.charAt(0).toUpperCase()}</div><button onClick={async () => { await signOut(); navigate('/auth', { replace: true }) }} className="text-[11px] font-semibold text-slate-400 hover:text-slate-700">Sign out</button></div></div>
-    </header>
+    <AppHeader />
 
     <main className="mx-auto max-w-[1440px] px-5 pb-16 pt-8 sm:px-8 sm:pt-10">
       <div className="mb-8 flex flex-col justify-between gap-5 lg:flex-row lg:items-end"><div><div className="mb-3 flex items-center gap-2 text-[10px] font-bold tracking-[1.15px] text-primary"><span className="size-1.5 rounded-full bg-emerald-400" />YOUR NEXT MOVE STARTS HERE</div><h1 className="font-display text-[32px] font-extrabold leading-tight tracking-[-1.4px] text-slate-900 sm:text-[38px]">Find your <span className="text-primary">match.</span></h1><p className="mt-2 max-w-lg text-sm leading-6 text-slate-500">Explore opportunities that move your career forward. Search across sources, all in one place.</p></div><div className="flex items-center gap-2 rounded-2xl border border-white bg-white px-4 py-3 shadow-sm"><div className="grid size-9 place-items-center rounded-xl bg-emerald-50 text-emerald-600"><BriefcaseBusiness size={17} /></div><div><strong className="block text-sm font-bold text-slate-800">{result?.total.toLocaleString() ?? '—'}</strong><span className="text-[10px] text-slate-400">open opportunities</span></div></div></div>

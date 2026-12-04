@@ -1,3 +1,4 @@
+import { AppHeader } from "../components/AppHeader"
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
@@ -18,7 +19,7 @@ const factorNames = [
 
 export function RecommendationsPage() {
   const navigate = useNavigate()
-  const { session, signOut } = useAuth()
+  const { session } = useAuth()
   const [page, setPage] = useState(1)
   const [filters, setFilters] = useState<RecommendationFilters>(emptyFilters)
   const [includeUnknown, setIncludeUnknown] = useState(false)
@@ -57,7 +58,7 @@ export function RecommendationsPage() {
   }
 
   return <div className="min-h-screen bg-[#f7f8fc] text-slate-800">
-    <header className="sticky top-0 z-20 border-b border-slate-200/70 bg-white/90 backdrop-blur-xl"><div className="mx-auto flex h-[68px] max-w-[1440px] items-center justify-between px-5 sm:px-8"><Link to="/app" className="flex items-center gap-2.5 font-display text-[17px] font-extrabold tracking-[-.6px] text-slate-900"><span className="grid size-9 place-items-center rounded-xl bg-primary text-white"><Sparkles size={19} /></span>MATCH<span className="-ml-2 text-primary">POINT</span></Link><nav className="hidden items-center gap-1 sm:flex"><Link to="/app" className="rounded-lg px-4 py-2.5 text-xs font-medium text-slate-500 hover:bg-slate-50">Explore</Link><Link to="/app/recommendations" className="rounded-lg bg-primary/8 px-4 py-2.5 text-xs font-semibold text-primary">For you</Link><Link to="/app/saved" className="rounded-lg px-4 py-2.5 text-xs font-medium text-slate-500 hover:bg-slate-50">Saved</Link><Link to="/app/profile" className="rounded-lg px-4 py-2.5 text-xs font-medium text-slate-500 hover:bg-slate-50">Profile</Link><Link to="/app/insights" className="rounded-lg px-4 py-2.5 text-xs font-medium text-slate-500 hover:bg-slate-50">Insights</Link></nav><div className="flex items-center gap-3"><div className="hidden text-right sm:block"><p className="text-xs font-semibold text-slate-700">{session?.user.full_name}</p><p className="mt-0.5 text-[10px] text-slate-400">Career explorer</p></div><div className="grid size-9 place-items-center rounded-full bg-[#e9e7fb] text-xs font-bold text-primary">{session?.user.full_name.charAt(0).toUpperCase()}</div><button onClick={async () => { await signOut(); navigate('/auth', { replace: true }) }} className="text-[11px] font-semibold text-slate-400 hover:text-slate-700">Sign out</button></div></div></header>
+    <AppHeader />
 
     <main className="mx-auto max-w-[1440px] px-5 pb-16 pt-8 sm:px-8 sm:pt-10">
       <section className="relative mb-7 overflow-hidden rounded-[26px] bg-[#22213e] px-6 py-7 text-white sm:px-9 sm:py-9"><div className="pointer-events-none absolute -right-12 -top-36 size-[370px] rounded-full bg-[#7164d2]/40 blur-3xl" /><div className="pointer-events-none absolute bottom-[-160px] right-[34%] size-[270px] rounded-full bg-[#73c5a0]/15 blur-3xl" /><div className="relative z-10 flex flex-col justify-between gap-6 lg:flex-row lg:items-end"><div><span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-[9px] font-bold tracking-[1px] text-[#c8c2ff]"><Sparkles size={12} />YOUR CAREER, MATCHED</span><h1 className="mt-4 max-w-xl font-display text-[32px] font-extrabold leading-[1.12] tracking-[-1.2px] sm:text-[40px]">A shortlist that <span className="text-[#bdb5ff]">gets you.</span></h1><p className="mt-3 max-w-lg text-xs leading-6 text-white/60">Recommendations shaped around your skills, interests, experience, and how you want to work.</p></div><div className="flex flex-wrap gap-2"><div className="flex items-center gap-2.5 rounded-2xl border border-white/10 bg-white/[.06] px-3.5 py-3"><span className="grid size-8 place-items-center rounded-xl bg-white/10 text-[#c8c2ff]"><UserRound size={15} /></span><span><strong className="block text-sm font-bold">{profile?.skills.length ?? '—'}</strong><small className="text-[9px] text-white/50">skills in profile</small></span></div><div className="flex items-center gap-2.5 rounded-2xl border border-white/10 bg-white/[.06] px-3.5 py-3"><span className="grid size-8 place-items-center rounded-xl bg-white/10 text-emerald-200"><Target size={15} /></span><span><strong className="block text-sm font-bold">{results?.total.toLocaleString() ?? '—'}</strong><small className="text-[9px] text-white/50">opportunities scanned</small></span></div></div></div></section>
