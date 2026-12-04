@@ -1,0 +1,160 @@
+# MATCHPOINT - Airflow runtime (LocalExecutor). Always run with an explicit project name and env file:
+#   docker compose -p mpacc_af -f airflow/docker-compose.yml --env-file <airflow.env> ...
+# or use airflow/scripts/af.ps1, which also enforces the acceptance identity checks.
+#
+# Executor: LocalExecutor (tasks run inside the scheduler container). No Celery/Redis/Kubernetes:
+# the ingestion workload is a handful of sequential, rate-limited source runs.
+# Triggerer is not deployed: no deferrable operators are used.
+# Only the scheduler (where tasks run) receives warehouse credentials.
+
+x-airflow-env: &airflow-env
+  AIRFLOW__CORE__EXECUTOR: LocalExecutor
+  AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AF_DB_PASSWORD:?AF_DB_PASSWORD must be set}@airflow-metadata-db:5432/airflow
+  AIRFLOW__CORE__FERNET_KEY: ${AF_FERNET_KEY:?AF_FERNET_KEY must be set}
+  AIRFLOW__API_AUTH__JWT_SECRET: ${AF_JWT_SECRET:?AF_JWT_SECRET must be set}
+  AIRFLOW__API__SECRET_KEY: ${AF_API_SECRET_KEY:?AF_API_SECRET_KEY must be set}
+  AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-api-server:8080/execution/
+  AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+  AIRFLOW__CORE__PARALLELISM: "4"
+  AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: ${AF_SIMPLE_AUTH_MANAGER_USERS:?AF_SIMPLE_AUTH_MANAGER_USERS must be set}
+  AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+  MATCHPOINT_ENV_ID: ${ENV_ID:?ENV_ID must be set}
+  MATCHPOINT_COLLECTOR_POOL_SLOTS: ${MATCHPOINT_COLLECTOR_POOL_SLOTS:?MATCHPOINT_COLLECTOR_POOL_SLOTS must be set}
+  COLLECTORS_PYTHON: /opt/collectors-venv/bin/python
+
+x-airflow-common: &airflow-common
+  image: ${AIRFLOW_IMAGE:-matchpoint-airflow:3.3.2-local}
+  user: "${AIRFLOW_UID:-50000}:0"
+  restart: "no"
+  environment:
+    <<: *airflow-env
+  volumes:
+    - ./dags:/opt/airflow/dags:ro
+    - af_logs:/opt/airflow/logs
+  networks:
+    - af_net
+
+services:
+  airflow-metadata-db:
+    image: postgres:16
+    restart: "no"
+    environment:
+      POSTGRES_DB: airflow
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: ${AF_DB_PASSWORD:?AF_DB_PASSWORD must be set}
+    volumes:
+      - af_metadata_data:/var/lib/postgresql/data
+    networks:
+      - af_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U airflow -d airflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  airflow-init:
+    <<: *airflow-common
+    build:
+      context: ..
+      dockerfile: airflow/Dockerfile
+    command: ["airflow", "db", "migrate"]
+    depends_on:
+      airflow-metadata-db:
+        condition: service_healthy
+
+  airflow-pool-init:
+    <<: *airflow-common
+    command: ["python", "/opt/airflow/dags/matchpoint_ingestion/pool.py"]
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-api-server:
+    <<: *airflow-common
+    command: ["api-server"]
+    ports:
+      - "127.0.0.1:${AF_API_PORT:-18080}:8080"
+    depends_on:
+      airflow-metadata-db:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+      airflow-pool-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: ["scheduler"]
+    environment:
+      <<: *airflow-env
+      WAREHOUSE_HOST: ${WAREHOUSE_HOST:?WAREHOUSE_HOST must be set}
+      WAREHOUSE_PORT: ${WAREHOUSE_PORT:-5432}
+      POSTGRES_HOST: ${WAREHOUSE_HOST:?WAREHOUSE_HOST must be set}
+      POSTGRES_PORT: ${WAREHOUSE_PORT:-5432}
+      POSTGRES_DB: ${WAREHOUSE_DB:?WAREHOUSE_DB must be set}
+      POSTGRES_USER: ${INGEST_USER:?INGEST_USER must be set}
+      POSTGRES_PASSWORD: ${INGEST_PASSWORD:?INGEST_PASSWORD must be set}
+      REJECTION_FINGERPRINT_KEY: ${REJECTION_FINGERPRINT_KEY:?REJECTION_FINGERPRINT_KEY must be set}
+      SNAPSHOT_ENCRYPTION_KEY: ${SNAPSHOT_ENCRYPTION_KEY:?SNAPSHOT_ENCRYPTION_KEY must be set}
+      SNAPSHOT_DIRECTORY: /opt/airflow/snapshots
+      MATCHPOINT_LOCK_DIR: /opt/airflow/locks
+      LOCALAPPDATA: /opt/airflow/localappdata
+      MATCHPOINT_GIT_SHA: ${GIT_SHA:-unknown}
+    volumes:
+      - ./dags:/opt/airflow/dags:ro
+      - af_logs:/opt/airflow/logs
+      - af_snapshots:/opt/airflow/snapshots
+      - af_locks:/opt/airflow/locks
+      - af_localappdata:/opt/airflow/localappdata
+    networks:
+      - af_net
+      - warehouse_net
+    depends_on:
+      airflow-metadata-db:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+      airflow-pool-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8974/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+
+  airflow-dag-processor:
+    <<: *airflow-common
+    command: ["dag-processor"]
+    depends_on:
+      airflow-metadata-db:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+      airflow-pool-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "airflow jobs check --job-type DagProcessorJob --hostname \"$${HOSTNAME}\""]
+      interval: 30s
+      timeout: 30s
+      retries: 5
+      start_period: 40s
+
+volumes:
+  af_metadata_data:
+  af_logs:
+  af_snapshots:
+  af_locks:
+  af_localappdata:
+
+networks:
+  af_net: {}
+  warehouse_net:
+    external: true
+    name: ${WAREHOUSE_NETWORK:-mpacc_mpacc_net}

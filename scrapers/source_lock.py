@@ -2,10 +2,14 @@ from __future__ import annotations
 
 import os
 import errno
-import msvcrt
 
 from pathlib import Path
 from contextlib import contextmanager, ExitStack
+
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
 
 
 SUPPORTED_SOURCES = frozenset({
@@ -24,17 +28,52 @@ class SourceAlreadyRunningError(RuntimeError):
     pass
 
 
+def _lock_nonblocking(handle):
+    """Take an exclusive, non-blocking lock on the first byte of the file."""
+
+    if os.name == "nt":
+
+        msvcrt.locking(
+            handle.fileno(),
+            msvcrt.LK_NBLCK,
+            1,
+        )
+
+    else:
+
+        fcntl.flock(
+            handle.fileno(),
+            fcntl.LOCK_EX | fcntl.LOCK_NB,
+        )
+
+
+def _unlock(handle):
+
+    if os.name == "nt":
+
+        handle.seek(0)
+
+        msvcrt.locking(
+            handle.fileno(),
+            msvcrt.LK_UNLCK,
+            1,
+        )
+
+    else:
+
+        fcntl.flock(
+            handle.fileno(),
+            fcntl.LOCK_UN,
+        )
+
+
 class LocalSourceLock:
 
     def __init__(self, directory=None):
 
         if directory is None:
 
-            directory = (
-                Path(os.environ["LOCALAPPDATA"])
-                / "MATCHPOINT"
-                / "Locks"
-            )
+            directory = self.default_directory()
 
         self.directory = Path(directory).resolve()
 
@@ -42,6 +81,29 @@ class LocalSourceLock:
             parents=True,
             exist_ok=True,
         )
+
+    @staticmethod
+    def default_directory():
+
+        override = os.environ.get("MATCHPOINT_LOCK_DIR")
+
+        if override:
+            return Path(override)
+
+        if os.name == "nt":
+
+            return (
+                Path(os.environ["LOCALAPPDATA"])
+                / "MATCHPOINT"
+                / "Locks"
+            )
+
+        state_home = os.environ.get("XDG_STATE_HOME")
+
+        if not state_home:
+            state_home = str(Path.home() / ".local" / "state")
+
+        return Path(state_home) / "matchpoint" / "locks"
 
     @staticmethod
     def scopes(source, scope):
@@ -90,11 +152,7 @@ class LocalSourceLock:
 
             try:
 
-                msvcrt.locking(
-                    handle.fileno(),
-                    msvcrt.LK_NBLCK,
-                    1,
-                )
+                _lock_nonblocking(handle)
 
                 acquired = True
 
@@ -104,6 +162,7 @@ class LocalSourceLock:
                     error.errno in (
                         errno.EACCES,
                         errno.EAGAIN,
+                        errno.EWOULDBLOCK,
                         errno.EDEADLK,
                     )
                     or getattr(
@@ -125,13 +184,7 @@ class LocalSourceLock:
 
                 if acquired:
 
-                    handle.seek(0)
-
-                    msvcrt.locking(
-                        handle.fileno(),
-                        msvcrt.LK_UNLCK,
-                        1,
-                    )
+                    _unlock(handle)
 
             finally:
 
