@@ -173,6 +173,11 @@ docker compose up -d
 docker compose ps
 ```
 
+Compose waits for PostgreSQL, then `warehouse-init` applies the version-tracked
+Bronze migrations and runs dbt seeds/models before starting the API. This creates
+the Silver and Gold tables used by the API. New databases will return empty
+opportunity results until listings are ingested into Bronze.
+
 | Setting | PostgreSQL | ClickHouse |
 |---|---|---|
 | Host | localhost | localhost |

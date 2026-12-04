@@ -1,0 +1,19 @@
+# MATCHPOINT Backend MVP (.NET 10)
+
+ASP.NET Core 10 Web API exposing the MATCHPOINT Data Warehouse (PostgreSQL Gold layer) and managing user accounts, career profiles, saved opportunities, explainable recommendations, market insights, and pipeline freshness.
+
+## Architecture
+
+- **`MatchPoint.Domain`** — Entities, Data Contract v3.0.0 enums, domain exceptions.
+- **`MatchPoint.Application`** — DTOs, repository/service interfaces, FluentValidation validators, deterministic `MatchScoringEngine`.
+- **`MatchPoint.Infrastructure`** —
+  - **SQL Server (`ApplicationDbContext`, EF Core 10):** Users (ASP.NET Core Identity), `UserProfiles`, `UserPreferences`, `UserSkills`, `SavedOpportunities`, `RefreshTokens`.
+  - **PostgreSQL (`Npgsql` + `Dapper`, strictly read-only):** `WarehouseOpportunityRepository`, `WarehouseTaxonomyRepository`, `PostgresInsightsRepository`, `PostgresDataPulseRepository`, `WarehouseHealthService`.
+- **`MatchPoint.Api`** — REST controllers (`/api/v1/*`), JWT Bearer auth, fixed-window rate limiting, centralized exception middleware, Swagger/OpenAPI, health checks.
+- **`tests/`** — `MatchPoint.UnitTests` and `MatchPoint.IntegrationTests` (xUnit + `WebApplicationFactory`).
+
+## Quick Links
+
+- [Setup & Docker Guide](docs/setup.md)
+- [Frontend API Contract](docs/api-contract.md)
+- [HTTP Test Collection](requests.http)

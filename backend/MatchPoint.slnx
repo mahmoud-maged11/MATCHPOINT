@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MatchPoint.Api/MatchPoint.Api.csproj" />
+    <Project Path="src/MatchPoint.Application/MatchPoint.Application.csproj" />
+    <Project Path="src/MatchPoint.Domain/MatchPoint.Domain.csproj" />
+    <Project Path="src/MatchPoint.Infrastructure/MatchPoint.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MatchPoint.IntegrationTests/MatchPoint.IntegrationTests.csproj" />
+    <Project Path="tests/MatchPoint.UnitTests/MatchPoint.UnitTests.csproj" />
+  </Folder>
+</Solution>
