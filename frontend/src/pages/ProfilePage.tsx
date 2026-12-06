@@ -1,12 +1,13 @@
+import { AppHeader } from "../components/AppHeader"
 import { useEffect, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, BriefcaseBusiness, Check, ExternalLink, Plus, Save, Search, Sparkles, Trash2, UserRound } from 'lucide-react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useAuth } from '../auth'
-import { apiGet, apiWrite, type CareerProfile, type SkillCatalogItem, type UserSkill } from '../api'
+import { apiGet, apiWrite, type CareerProfile, type CategoryCatalogItem, type SkillCatalogItem, type UserSkill } from '../api'
 import { Button } from '../components/ui/button'
 import { Input } from '../components/ui/input'
 
@@ -28,18 +29,19 @@ const employmentTypes = [['full_time', 'Full time'], ['part_time', 'Part time'],
 const opportunityTypes = [['job', 'Jobs'], ['internship', 'Internships'], ['graduate_program', 'Graduate programs'], ['training', 'Training']]
 
 export function ProfilePage() {
-  const { session, signOut } = useAuth()
-  const navigate = useNavigate()
+  const { session } = useAuth()
   const token = session?.access_token ?? ''
   const queryClient = useQueryClient()
   const [selectedModes, setSelectedModes] = useState<string[]>([])
   const [selectedEmployment, setSelectedEmployment] = useState<string[]>([])
   const [selectedTypes, setSelectedTypes] = useState<string[]>([])
+  const [selectedCategories, setSelectedCategories] = useState<string[]>([])
   const [skillSearch, setSkillSearch] = useState('')
   const [skillLevel, setSkillLevel] = useState('intermediate')
   const [feedback, setFeedback] = useState('')
   const profile = useQuery({ queryKey: ['career-profile'], queryFn: ({ signal }) => apiGet<CareerProfile>('users/me/profile', token, signal), enabled: !!token })
   const skills = useQuery({ queryKey: ['profile-skills'], queryFn: ({ signal }) => apiGet<UserSkill[]>('users/me/skills', token, signal), enabled: !!token })
+  const categoryCatalog = useQuery({ queryKey: ['category-catalog'], queryFn: ({ signal }) => apiGet<CategoryCatalogItem[]>('categories?limit=50', token, signal), enabled: !!token, staleTime: 5 * 60_000 })
   const catalog = useQuery({
     queryKey: ['skill-catalog', skillSearch.trim()],
     queryFn: ({ signal }) => apiGet<SkillCatalogItem[]>(`skills?limit=12${skillSearch.trim() ? `&q=${encodeURIComponent(skillSearch.trim())}` : ''}`, token, signal),
@@ -64,6 +66,7 @@ export function ProfilePage() {
     setSelectedModes(profile.data.preferred_work_modes ?? [])
     setSelectedEmployment(profile.data.preferred_employment_types ?? [])
     setSelectedTypes(profile.data.preferred_opportunity_types ?? [])
+    setSelectedCategories(profile.data.preferred_category_keys ?? [])
   }, [profile.data, resetForm])
 
   const saveProfile = useMutation({
@@ -78,6 +81,7 @@ export function ProfilePage() {
       preferred_work_modes: selectedModes,
       preferred_employment_types: selectedEmployment,
       preferred_opportunity_types: selectedTypes,
+      preferred_category_keys: selectedCategories,
       career_interests: splitTags(values.careerInterests),
       target_roles: splitTags(values.targetRoles),
     }),
@@ -108,7 +112,7 @@ export function ProfilePage() {
   })
 
   return <div className="min-h-screen bg-[#f7f8fc] text-slate-800">
-    <header className="sticky top-0 z-20 border-b border-slate-200/70 bg-white/90 backdrop-blur-xl"><div className="mx-auto flex h-[68px] max-w-[1440px] items-center justify-between px-5 sm:px-8"><Link to="/app" className="flex items-center gap-2.5 font-display text-[17px] font-extrabold tracking-[-.6px] text-slate-900"><span className="grid size-9 place-items-center rounded-xl bg-primary text-white"><Sparkles size={19} /></span>MATCH<span className="-ml-2 text-primary">POINT</span></Link><nav className="hidden items-center gap-1 sm:flex"><Link to="/app" className="rounded-lg px-4 py-2.5 text-xs font-medium text-slate-500 hover:bg-slate-50 hover:text-primary">Explore</Link><Link to="/app/recommendations" className="rounded-lg px-4 py-2.5 text-xs font-medium text-slate-500 hover:bg-slate-50 hover:text-primary">For you</Link><Link to="/app/saved" className="rounded-lg px-4 py-2.5 text-xs font-medium text-slate-500 hover:bg-slate-50 hover:text-primary">Saved</Link><Link to="/app/profile" className="rounded-lg bg-primary/8 px-4 py-2.5 text-xs font-semibold text-primary">Profile</Link></nav><div className="flex items-center gap-3"><div className="hidden text-right sm:block"><p className="text-xs font-semibold text-slate-700">{session?.user.full_name}</p><p className="mt-0.5 text-[10px] text-slate-400">Career explorer</p></div><button onClick={async () => { await signOut(); navigate('/auth', { replace: true }) }} className="text-[11px] font-semibold text-slate-400 hover:text-slate-700">Sign out</button></div></div></header>
+    <AppHeader />
     <main className="mx-auto max-w-[1060px] px-5 pb-16 pt-9 sm:px-8 sm:pt-12">
       <div className="mb-8"><div className="mb-3 flex items-center gap-2 text-[10px] font-bold tracking-[1.15px] text-primary"><UserRound size={13} />YOUR CAREER PROFILE</div><h1 className="font-display text-[32px] font-extrabold leading-tight tracking-[-1.4px] text-slate-900 sm:text-[38px]">Make your next move <span className="text-primary">personal.</span></h1><p className="mt-2 max-w-xl text-sm leading-6 text-slate-500">Tell MATCHPOINT what you do and what you’re looking for to get more relevant recommendations.</p></div>
       {profile.isLoading ? <div className="h-72 animate-pulse rounded-2xl bg-white" /> : profile.isError ? <div className="rounded-2xl border border-rose-100 bg-white p-6 text-sm text-rose-700">{profile.error.message}<button onClick={() => profile.refetch()} className="ml-3 font-semibold text-primary">Try again</button></div> : <form onSubmit={form.handleSubmit(values => saveProfile.mutate(values))} className="space-y-5">
@@ -122,7 +126,7 @@ export function ProfilePage() {
           <Field label="Portfolio or website" error={form.formState.errors.portfolioUrl?.message}><div className="relative"><ExternalLink className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={14} /><Input {...form.register('portfolioUrl')} className="pl-10" placeholder="https://your-site.com" /></div></Field>
         </div></section>
 
-        <section className="rounded-2xl border border-white bg-white p-5 shadow-sm sm:p-7"><SectionHeading icon={<BriefcaseBusiness size={16} />} title="What you’re looking for" subtitle="Choose the types of opportunities that fit your goals." /><div className="mt-5 space-y-5"><ChoiceGroup label="Work mode" options={workModes} selected={selectedModes} onChange={setSelectedModes} /><ChoiceGroup label="Employment type" options={employmentTypes} selected={selectedEmployment} onChange={setSelectedEmployment} /><ChoiceGroup label="Opportunity type" options={opportunityTypes} selected={selectedTypes} onChange={setSelectedTypes} /><div className="grid gap-4 sm:grid-cols-2"><Field label="Career interests" hint="Separate multiple interests with commas"><Input {...form.register('careerInterests')} placeholder="Product design, data analytics" /></Field><Field label="Target roles" hint="Separate roles with commas"><Input {...form.register('targetRoles')} placeholder="Product designer, UX researcher" /></Field></div></div></section>
+        <section className="rounded-2xl border border-white bg-white p-5 shadow-sm sm:p-7"><SectionHeading icon={<BriefcaseBusiness size={16} />} title="What you’re looking for" subtitle="Choose the types of opportunities that fit your goals." /><div className="mt-5 space-y-5"><ChoiceGroup label="Work mode" options={workModes} selected={selectedModes} onChange={setSelectedModes} /><ChoiceGroup label="Employment type" options={employmentTypes} selected={selectedEmployment} onChange={setSelectedEmployment} /><ChoiceGroup label="Opportunity type" options={opportunityTypes} selected={selectedTypes} onChange={setSelectedTypes} /><fieldset><legend className="mb-2 text-[10px] font-semibold text-slate-600">Career categories</legend>{categoryCatalog.isLoading ? <p className="text-[10px] text-slate-400">Loading categories…</p> : <div className="flex flex-wrap gap-2">{(categoryCatalog.data ?? []).map(item => { const active = selectedCategories.includes(item.category_key); return <button type="button" key={item.category_key} onClick={() => setSelectedCategories(current => active ? current.filter(key => key !== item.category_key) : [...current, item.category_key])} className={`rounded-full border px-3 py-2 text-[10px] font-semibold transition ${active ? 'border-primary/25 bg-primary/8 text-primary' : 'border-slate-200 bg-white text-slate-500 hover:border-primary/20'}`}>{active && <Check size={11} className="mr-1 inline" />}{item.category_name}</button> })}{categoryCatalog.data?.length === 0 && <p className="text-[10px] text-slate-400">No categories are available right now.</p>}</div>}</fieldset><div className="grid gap-4 sm:grid-cols-2"><Field label="Career interests" hint="Separate multiple interests with commas"><Input {...form.register('careerInterests')} placeholder="Product design, data analytics" /></Field><Field label="Target roles" hint="Separate roles with commas"><Input {...form.register('targetRoles')} placeholder="Product designer, UX researcher" /></Field></div></div></section>
 
         <section className="rounded-2xl border border-white bg-white p-5 shadow-sm sm:p-7"><SectionHeading icon={<Sparkles size={16} />} title="Your skills" subtitle="Add skills to improve the accuracy of your matches." /><div className="mt-5 grid gap-3 sm:grid-cols-[1fr_170px_auto] sm:items-end"><Field label="Find a skill"><div className="relative"><Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" /><Input value={skillSearch} onChange={event => setSkillSearch(event.target.value)} className="pl-10" placeholder="Search skills…" /></div></Field><Field label="Proficiency"><select value={skillLevel} onChange={event => setSkillLevel(event.target.value)} className={selectClass}>{['beginner', 'intermediate', 'advanced', 'expert'].map(level => <option key={level} value={level}>{humanize(level)}</option>)}</select></Field><span className="hidden sm:block" />
           </div>
