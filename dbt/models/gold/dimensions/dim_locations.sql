@@ -16,7 +16,7 @@ WITH canonical_stats AS (
     SELECT
         location_key,
         COUNT(*) AS canonical_opportunity_count,
-        COUNT(*) FILTER (WHERE is_active) AS active_opportunity_count
+        COUNT(*) FILTER (WHERE is_active AND is_operationally_eligible) AS active_opportunity_count
     FROM {{ ref('fct_opportunities') }}
     WHERE location_key IS NOT NULL
     GROUP BY location_key

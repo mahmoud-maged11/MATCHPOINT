@@ -26,10 +26,6 @@ SOURCE_CONFIGS = {
         base_url="https://devpost.com",
         enabled=True,
     ),
-    "un_volunteers": SourceConfig(
-        base_url="https://app.unv.org",
-        enabled=True
-    ),
 
     "wuzzuf": SourceConfig(
         base_url="https://wuzzuf.net",
@@ -56,10 +52,6 @@ SOURCE_CONFIGS = {
         enabled=True,
     ),
 
-    "bayt": SourceConfig(
-        base_url="https://www.bayt.com",
-        enabled=True,
-    ),
 
 }
 

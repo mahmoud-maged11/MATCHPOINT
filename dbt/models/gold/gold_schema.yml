@@ -38,6 +38,15 @@ models:
       - name: canonical_primary_count
         data_tests:
           - not_null
+      - name: is_active_collection
+        data_tests:
+          - not_null
+      - name: is_current_opportunity_eligible
+        data_tests:
+          - not_null
+      - name: active_collection_unit_count
+        data_tests:
+          - not_null
 
   - name: dim_organizations
     description: >
@@ -158,6 +167,10 @@ models:
       - name: opportunity_id
         data_tests:
           - unique
+          - not_null
+      - name: is_operationally_eligible
+        description: "True when at least one source supporting this canonical opportunity remains eligible for current operation."
+        data_tests:
           - not_null
       - name: primary_source_listing_id
         data_tests:

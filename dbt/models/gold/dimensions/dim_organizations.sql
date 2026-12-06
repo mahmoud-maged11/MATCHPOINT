@@ -11,7 +11,7 @@ WITH canonical_stats AS (
     SELECT
         organization_key,
         COUNT(*) AS canonical_opportunity_count,
-        COUNT(*) FILTER (WHERE is_active) AS active_opportunity_count
+        COUNT(*) FILTER (WHERE is_active AND is_operationally_eligible) AS active_opportunity_count
     FROM {{ ref('fct_opportunities') }}
     WHERE organization_key IS NOT NULL
     GROUP BY organization_key

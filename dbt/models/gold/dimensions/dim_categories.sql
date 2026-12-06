@@ -10,7 +10,7 @@ WITH canonical_stats AS (
     SELECT
         bc.category_key,
         COUNT(DISTINCT bc.opportunity_id) AS canonical_opportunity_count,
-        COUNT(DISTINCT bc.opportunity_id) FILTER (WHERE o.is_active) AS active_opportunity_count
+        COUNT(DISTINCT bc.opportunity_id) FILTER (WHERE o.is_active AND o.is_operationally_eligible) AS active_opportunity_count
     FROM {{ ref('bridge_opportunity_categories') }} bc
     INNER JOIN {{ ref('fct_opportunities') }} o
         ON bc.opportunity_id = o.opportunity_id

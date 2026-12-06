@@ -25,7 +25,9 @@ public class WarehouseOpportunityRepository : IOpportunityRepository
             using var connection = await _connectionFactory.CreateReadOnlyConnectionAsync(cancellationToken);
 
             var parameters = new DynamicParameters();
-            var whereBuilder = new StringBuilder("WHERE 1=1");
+            // Search serves currently eligible opportunities only. Detail and saved-reference
+            // lookups intentionally retain historical canonical IDs.
+            var whereBuilder = new StringBuilder("WHERE fo.is_operationally_eligible = TRUE");
 
             // Status filter: default to 'active' unless 'all' or explicit statuses are provided
             var statuses = request.Statuses?
@@ -187,6 +189,11 @@ public class WarehouseOpportunityRepository : IOpportunityRepository
                         SELECT 1 FROM gold.fct_opportunity_sources os
                         WHERE os.opportunity_id = fo.opportunity_id
                           AND os.source_name = ANY(@Sources)
+                          AND EXISTS (
+                              SELECT 1 FROM gold.dim_sources active_source
+                              WHERE active_source.source_name = os.source_name
+                                AND active_source.is_active_collection = TRUE
+                          )
                      )
                     """);
                 parameters.Add("Sources", request.Sources);
@@ -260,7 +267,7 @@ public class WarehouseOpportunityRepository : IOpportunityRepository
                     fo.published_at AS PublishedAt,
                     fo.published_at_raw AS PublishedAtRaw,
                     fo.published_at_precision AS PublishedAtPrecision,
-                    fo.deadline AS Deadline,
+                    fo.deadline AS DeadlineIso,
                     fo.deadline_raw AS DeadlineRaw,
                     fo.deadline_precision AS DeadlinePrecision,
                     fo.is_deadline_reliable AS IsDeadlineReliable,
@@ -340,7 +347,7 @@ public class WarehouseOpportunityRepository : IOpportunityRepository
                     fo.published_at AS PublishedAt,
                     fo.published_at_raw AS PublishedAtRaw,
                     fo.published_at_precision AS PublishedAtPrecision,
-                    fo.deadline AS Deadline,
+                    fo.deadline AS DeadlineIso,
                     fo.deadline_raw AS DeadlineRaw,
                     fo.deadline_precision AS DeadlinePrecision,
                     fo.is_deadline_reliable AS IsDeadlineReliable,
@@ -419,7 +426,7 @@ public class WarehouseOpportunityRepository : IOpportunityRepository
                     fo.published_at AS PublishedAt,
                     fo.published_at_raw AS PublishedAtRaw,
                     fo.published_at_precision AS PublishedAtPrecision,
-                    fo.deadline AS Deadline,
+                    fo.deadline AS DeadlineIso,
                     fo.deadline_raw AS DeadlineRaw,
                     fo.deadline_precision AS DeadlinePrecision,
                     fo.is_deadline_reliable AS IsDeadlineReliable,
@@ -494,7 +501,7 @@ public class WarehouseOpportunityRepository : IOpportunityRepository
                         fo.published_at AS PublishedAt,
                         fo.published_at_raw AS PublishedAtRaw,
                         fo.published_at_precision AS PublishedAtPrecision,
-                        fo.deadline AS Deadline,
+                        fo.deadline AS DeadlineIso,
                         fo.deadline_raw AS DeadlineRaw,
                         fo.deadline_precision AS DeadlinePrecision,
                         fo.is_deadline_reliable AS IsDeadlineReliable,
@@ -557,8 +564,8 @@ public class WarehouseOpportunityRepository : IOpportunityRepository
             parameters.Add("MaxCandidates", boundedLimit);
 
             var whereBuilder = new StringBuilder(includeUnknownStatus
-                ? "WHERE fo.effective_status IN ('active', 'unknown')"
-                : "WHERE fo.effective_status = 'active'");
+                ? "WHERE fo.is_operationally_eligible = TRUE AND fo.effective_status IN ('active', 'unknown')"
+                : "WHERE fo.is_operationally_eligible = TRUE AND fo.effective_status = 'active'");
 
             if (opportunityTypes is { Length: > 0 })
             {
@@ -622,7 +629,7 @@ public class WarehouseOpportunityRepository : IOpportunityRepository
                     fo.published_at AS PublishedAt,
                     fo.published_at_raw AS PublishedAtRaw,
                     fo.published_at_precision AS PublishedAtPrecision,
-                    fo.deadline AS Deadline,
+                    fo.deadline AS DeadlineIso,
                     fo.deadline_raw AS DeadlineRaw,
                     fo.deadline_precision AS DeadlinePrecision,
                     fo.is_deadline_reliable AS IsDeadlineReliable,
@@ -712,6 +719,7 @@ public class WarehouseOpportunityRepository : IOpportunityRepository
             const string sql = """
                 SELECT source_name AS SourceName, source_display_name AS DisplayName, canonical_participating_count AS CanonicalCount
                 FROM gold.dim_sources
+                WHERE is_active_collection = TRUE
                 ORDER BY source_authority_rank ASC;
 
                 SELECT opportunity_type AS Value, COUNT(*) AS Count
@@ -825,7 +833,7 @@ public class WarehouseOpportunityRepository : IOpportunityRepository
             PublishedAt = r.PublishedAt,
             PublishedAtRaw = r.PublishedAtRaw,
             PublishedAtPrecision = r.PublishedAtPrecision,
-            Deadline = r.Deadline,
+            Deadline = r.DeadlineIso is null ? null : DateTimeOffset.Parse(r.DeadlineIso, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal),
             DeadlineRaw = r.DeadlineRaw,
             DeadlinePrecision = r.DeadlinePrecision,
             IsDeadlineReliable = r.IsDeadlineReliable
@@ -923,7 +931,7 @@ public class WarehouseOpportunityRepository : IOpportunityRepository
         public DateTimeOffset? PublishedAt { get; set; }
         public string? PublishedAtRaw { get; set; }
         public string? PublishedAtPrecision { get; set; }
-        public DateTimeOffset? Deadline { get; set; }
+        public string? DeadlineIso { get; set; }
         public string? DeadlineRaw { get; set; }
         public string? DeadlinePrecision { get; set; }
         public bool IsDeadlineReliable { get; set; }
