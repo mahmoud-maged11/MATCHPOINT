@@ -2,7 +2,9 @@
 
 ## Status
 
-2026-12-06 integration acceptance update: isolated PostgreSQL/dbt/ClickHouse acceptance passed actual publication, row-count and fingerprint reconciliation for two releases, active-pointer checks, missing-evidence rejection with unchanged active pointer, guarded rollback, and operation-owned resource cleanup. This supersedes the older pending statements below. The original PR #5 branch remains unchanged. Backend source compatibility was reviewed; a fresh affected backend build is still unverified because the network-isolated cached SDK image lacked restored dependencies (NU1301). The Power BI model is not part of this scoped integration; date keys remain unchanged and the textual ISO date columns require explicit date typing in a future Power BI import.
+2026-12-06 integration acceptance update: isolated PostgreSQL/dbt/ClickHouse acceptance passed actual publication, row-count and fingerprint reconciliation for two releases, active-pointer checks, missing-evidence rejection with unchanged active pointer, guarded rollback, and operation-owned resource cleanup. This supersedes the older pending statements below. The original PR #5 branch remains unchanged. The Power BI model is not part of this scoped integration; date keys remain unchanged and the textual ISO date columns require explicit date typing in a future Power BI import.
+
+Final backend follow-up: an isolated Release build of `MatchPoint.Infrastructure` completed with exit code 0 after restoring from the official NuGet v3 feed. The backend unit project returned exit code 0 for its prior 37 tests. A later TRX recorded 40 executed, 40 passed, zero failed, and zero not executed after adding three focused Gold deadline projection cases. The NULL, ordinary UTC deadline, and year-9999 deadline cases each had `Passed` outcomes; a focused no-restore run of their test class exited 0. The TRX-producing wrapper did not return a reliable full-run exit marker, so its 40-test exit code is not claimed. `NU1605` appeared in sanitized output; no `NU190x` vulnerability diagnostic was emitted. The source mount remained read-only and the build artifacts were disposable.
 
 The isolated branch `integration/pr5-functional-reconciliation` is based on MAIN `6b326b40e2e00eabae9cea3f96bf43ec827f1861`. The accepted Phase 1 checkpoint and scoped Phase 2 changes are selectively applied. The source remediation candidate and PR #5 branch remain unchanged. The earlier failed acceptance attempts and their fixes are documented below; the final isolated acceptance passed.
 ## PR #5 Selective Functional Integration
@@ -23,7 +25,7 @@ The isolated branch `integration/pr5-functional-reconciliation` is based on MAIN
 
 ## Delivery Disposition
 
-The isolated database acceptance and previously accepted NuGet audit are complete. Backend compatibility review is complete, while a fresh affected infrastructure build remains unverified in the network-isolated cached SDK environment because restored package assets were unavailable. PR #5 remains open and unchanged.
+The isolated database acceptance, previously accepted NuGet audit, affected Infrastructure Release build, and focused backend compatibility tests are complete. The final backend evidence and its execution limits are recorded above. PR #5 remains open and unchanged.
 
 ## Operational and Historical Contracts
 
