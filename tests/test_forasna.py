@@ -161,6 +161,7 @@ def test_collect_multiple_pages():
     assert len(results) == 3
     assert scraper.stats["pages"] == 2
     assert scraper.stats["accepted"] == 3
+    assert scraper.stop_reason == "source_exhausted"
 
 
 def test_duplicate_jobs():
@@ -204,6 +205,7 @@ def test_max_pages():
 
     assert len(scraper.run()) == 1
     assert scraper.stats["pages"] == 1
+    assert scraper.stop_reason == "requested_limit"
 
 
 def test_non_egyptian_job():

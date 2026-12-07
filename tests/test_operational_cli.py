@@ -12,15 +12,30 @@ def test_airflow_invocation_arguments_are_accepted(monkeypatch, capsys):
     monkeypatch.setattr(main, "WuzzufAPIScraper", lambda **kw: SimpleNamespace(run=lambda: []))
     monkeypatch.setattr(bronze, "persist_collection", lambda *a, **kw: {
         "run_id": kw["run_id"], "source_name": kw["source"], "collection_scope": kw["scope"],
-        "status": "completed", "contract_version": "3.0.0", "hash_version": 1,
+        "status": kw["status"], "contract_version": "3.0.0", "hash_version": 1,
         "load_strategy": kw["strategy"], "accepted": 0, "rejected": 0, "persistence_status": "finalized",
     })
     main.main(["--source", "wuzzuf", "--mode", "api", "--storage", "postgres",
                "--load-strategy", "full"])
     result = json.loads(capsys.readouterr().out)
-    assert result["status"] == "completed"
+    assert result["status"] == "partial"
+    assert result["stop_reason"] == "requested_limit"
     assert result["persistence_status"] == "finalized"
     assert result["source_name"] == "wuzzuf"
+
+
+def test_proven_exhaustion_is_completed(monkeypatch, capsys):
+    monkeypatch.setenv("MATCHPOINT_COLLECTION_RUN_ID", "00000000-0000-0000-0000-000000000099")
+    scraper = SimpleNamespace(run=lambda: [], stop_reason="source_exhausted", invalid_records=[])
+    monkeypatch.setattr(main, "WuzzufAPIScraper", lambda **kw: scraper)
+    monkeypatch.setattr(bronze, "persist_collection", lambda *a, **kw: {
+        "run_id": kw["run_id"], "status": kw["status"], "accepted": 0,
+        "persistence_status": "finalized",
+    })
+    main.main(["--source", "wuzzuf", "--storage", "postgres", "--load-strategy", "full"])
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "completed"
+    assert result["stop_reason"] == "source_exhausted"
 
 
 @pytest.mark.parametrize("source", ["bayt", "un_volunteers", "amideast"])
@@ -35,7 +50,8 @@ def test_bootstrap_fails_closed():
                    "--load-strategy", "incremental", "--endpoint", "jobs", "--bootstrap"])
 
 
-def test_bronze_writer_rolls_back_and_returns_contract_evidence(monkeypatch):
+@pytest.mark.parametrize("status", ["completed", "partial"])
+def test_bronze_writer_rolls_back_and_returns_contract_evidence(monkeypatch, status):
     calls = []
 
     class Cursor:
@@ -59,7 +75,8 @@ def test_bronze_writer_rolls_back_and_returns_contract_evidence(monkeypatch):
     conn = Connection()
     monkeypatch.setattr(bronze, "connect", lambda: conn)
     result = bronze.persist_collection([], source="wuzzuf", scope="default", mode="api", strategy="full",
-                                       run_id="00000000-0000-0000-0000-000000000001")
+                                       status=status, run_id="00000000-0000-0000-0000-000000000001")
+    assert result["status"] == status
     assert result["contract_version"] == "3.0.0"
     assert result["hash_version"] == 1
     assert result["persistence_status"] == "finalized"

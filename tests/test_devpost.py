@@ -828,6 +828,7 @@ def test_round_robin_and_max_jobs(scraper):
     results = scraper.scrape()
 
     assert len(results) == 4
+    assert scraper.stop_reason == "requested_limit"
 
     assert [item["id"] for item in results] == [
         "open-1-1",
@@ -854,6 +855,7 @@ def test_max_pages_enforced(scraper):
     assert scraper.scrape() == []
 
     assert scraper.fetch_listing.call_count == 4
+    assert scraper.stop_reason == "requested_limit"
 
 
 def test_empty_listings_stop(scraper):
@@ -869,6 +871,7 @@ def test_empty_listings_stop(scraper):
     assert scraper.fetch_listing.call_count == 2
 
     scraper.collect_record.assert_not_called()
+    assert scraper.stop_reason == "source_exhausted"
 
 # Additional country eligibility validation
 

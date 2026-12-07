@@ -20,6 +20,7 @@ OpportunityType = Literal[
     "graduate_program",
     "training",
     "scholarship",
+    "grant",
     "competition",
     "hackathon",
     "freelance",

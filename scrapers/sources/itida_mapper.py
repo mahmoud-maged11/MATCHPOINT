@@ -20,8 +20,24 @@ class ITIDAMapper:
         "itida-dxc-dandelion-training-program": "training",
         "up4jobs-training-program": "training",
         "future-work-is-digital": "training",
-        "north-sinai-program": "training"
+        "north-sinai-program": "training",
+        "acceleratorprogram": "training",
+        "secc-digital-transformation-for-it-companies": "training",
+        "itac-cfp": "grant",
+        "esitip": "grant",
+        "export-it": "grant",
+        "graduation": "grant",
+        "ngo": "grant",
+        "ici": "grant",
     }
+
+    # Landing pages about the industry or ITIDA services are not opportunities.
+    OUT_OF_SCOPE_PROGRAM_SLUGS = frozenset({
+        "secc-offerings", "egyptmakeselectronics", "business-environment",
+        "location-advantage", "industry-outlook", "talent-landscape",
+        "innovation-ecosystem", "government-support",
+        "digital-egypt-strategy-for-offshoring-industry-2022-2026",
+    })
 
     EVENT_TYPES = {
         "training": "training",

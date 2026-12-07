@@ -399,11 +399,13 @@ class DevpostScraper(BaseScraper):
             "open": {
                 "page": 1,
                 "finished": False,
+                "exhausted": False,
                 "buffer": [],
             },
             "upcoming": {
                 "page": 1,
                 "finished": False,
+                "exhausted": False,
                 "buffer": [],
             },
         }
@@ -446,6 +448,7 @@ class DevpostScraper(BaseScraper):
                         or page >= self.max_pages
                     ):
                         state["finished"] = True
+                        state["exhausted"] = (not records or page * per_page >= total_count)
 
                     progress = True
 
@@ -475,5 +478,9 @@ class DevpostScraper(BaseScraper):
         self.logger.info(
             f"Devpost collection stats: {self.stats}"
         )
+
+        self.stop_reason = ("source_exhausted" if all(
+            state["exhausted"] and not state["buffer"] for state in states.values()
+        ) else "requested_limit")
 
         return opportunities

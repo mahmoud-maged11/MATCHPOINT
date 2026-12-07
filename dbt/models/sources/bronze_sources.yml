@@ -89,7 +89,7 @@ sources:
           - name: description
             description: "Opportunity description text, or NULL when unavailable."
           - name: opportunity_type
-            description: "Standardized opportunity type (job, internship, graduate_program, training, scholarship, competition, hackathon, freelance, volunteering, event)."
+            description: "Standardized opportunity type (job, internship, graduate_program, training, scholarship, grant, competition, hackathon, freelance, volunteering, event)."
           - name: location
             description: "Source-provided location text, or NULL when unavailable."
           - name: work_modes

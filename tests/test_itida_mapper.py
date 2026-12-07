@@ -92,6 +92,26 @@ def test_program_basic_mapping():
     assert result.status == "unknown"
 
 
+@pytest.mark.parametrize("slug", [
+    "acceleratorprogram", "secc-digital-transformation-for-it-companies",
+])
+def test_new_training_programs_map_with_existing_type(slug):
+    url = BASE + f"/English/Programs/{slug}/Pages/default.aspx"
+    result = ITIDAMapper.map_page(make_program_html(title="Program"), url, OBSERVED_AT)
+    assert result.opportunity_type == "training"
+    assert result.source_opportunity_id == f"program:{slug}"
+
+
+@pytest.mark.parametrize("slug", [
+    "itac-cfp", "esitip", "export-it", "graduation", "ngo", "ici",
+])
+def test_funding_programs_map_to_grants(slug):
+    url = BASE + f"/English/Programs/{slug}/Pages/default.aspx"
+    result = ITIDAMapper.map_page(make_program_html(title="Funding Program"), url, OBSERVED_AT)
+    assert result.opportunity_type == "grant"
+    assert result.source_opportunity_id == f"program:{slug}"
+
+
 def test_hidden_program_content_excluded():
 
     result = ITIDAMapper.map_page(

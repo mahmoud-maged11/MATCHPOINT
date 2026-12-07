@@ -200,6 +200,11 @@ def test_program_link_discovery():
     assert links == [PROGRAM_URL]
 
 
+def test_informational_program_pages_are_out_of_scope():
+    html = '<a href="/English/Programs/industry-outlook/Pages/default.aspx">Overview</a>'
+    assert ITIDAScraper.count_unsupported_program_links(html) == 0
+
+
 def test_event_link_discovery():
 
     soup = BeautifulSoup(
@@ -334,6 +339,8 @@ def test_collect_program_and_event(scraper):
     assert scraper.stats["programs"] == 1
     assert scraper.stats["events"] == 1
     assert scraper.stats["accepted"] == 2
+    assert scraper.stop_reason == "unsupported_record"
+    assert scraper.stats["unsupported"] == 1
 
 
 def test_collect_multiple_event_pages(scraper):
@@ -390,6 +397,7 @@ def test_max_pages_limit(scraper):
     assert scraper.stats["event_pages"] == 1
 
     scraper.client.post.assert_not_called()
+    assert scraper.stop_reason == "requested_limit"
 
 
 def test_repeated_event_page(scraper):
@@ -410,6 +418,7 @@ def test_repeated_event_page(scraper):
 
     assert len(results) == 2
     assert scraper.stats["duplicates"] == 1
+    assert scraper.stop_reason == "repeated_page"
 
 
 def test_historical_events_retained(scraper):

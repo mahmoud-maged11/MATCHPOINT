@@ -15,7 +15,7 @@ public class UpdateCareerProfileRequestValidator : AbstractValidator<UpdateCaree
         ["full_time", "part_time", "contract", "temporary", "freelance", "unknown"];
 
     private static readonly string[] ValidOpportunityTypes =
-        ["job", "internship", "graduate_program", "training", "scholarship", "competition", "hackathon", "freelance", "volunteering", "event"];
+        ["job", "internship", "graduate_program", "training", "scholarship", "grant", "competition", "hackathon", "freelance", "volunteering", "event"];
 
     public UpdateCareerProfileRequestValidator()
     {

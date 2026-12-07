@@ -99,13 +99,20 @@ def main(argv=None):
             parser.error("incremental collection is unsupported until checkpoint tracking is available")
     try:
         opportunities = scraper.run()
+        stop_reason = getattr(scraper, "stop_reason", "requested_limit")
+        if stop_reason == "source_exhausted" and getattr(scraper, "invalid_records", []):
+            stop_reason = "parsing_error"
+        if stop_reason not in {"source_exhausted", "requested_limit", "repeated_page",
+                               "unsupported_record", "parsing_error"}:
+            raise ValueError("Invalid collection stop reason")
         if args.source == "egyincs" and args.endpoint is None:
             parser.error("persistent Egyincs collection requires one explicit endpoint")
         if args.storage in {"postgres", "both"}:
             from scrapers.storage.bronze import persist_collection
             endpoint = args.endpoint if args.source == "egyincs" else None
             evidence = persist_collection(opportunities, source=args.source, scope=endpoint or "default", mode=mode,
-                                          strategy=args.load_strategy, run_id=run_id)
+                                          strategy=args.load_strategy, run_id=run_id,
+                                          status="completed" if stop_reason == "source_exhausted" else "partial")
             run_id = evidence["run_id"]
         else:
             evidence = {"run_id": run_id, "persistence_status": "not_requested"}
@@ -115,7 +122,7 @@ def main(argv=None):
                                               ensure_ascii=False, indent=2), encoding="utf-8")
         if args.storage in {"postgres", "both"}:
             print(json.dumps({"operation": "collection", "source": args.source,
-                              "stop_reason": "source_exhausted", "accepted": evidence["accepted"],
+                              "stop_reason": stop_reason, "accepted": evidence["accepted"],
                               "rejected": 0, **evidence}))
         return opportunities
     except Exception as exc:

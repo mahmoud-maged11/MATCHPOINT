@@ -78,6 +78,7 @@ def test_collect_jobs():
     assert scraper.stats["accepted"] == 2
     assert scraper.stats["jobs"] == 2
     assert results[0].organization == "Test Company"
+    assert scraper.stop_reason == "source_exhausted"
 
 
 def test_pagination():
@@ -157,6 +158,7 @@ def test_max_pages():
 
     assert len(scraper.run()) == 2
     assert scraper.stats["pages"] == 1
+    assert scraper.stop_reason == "requested_limit"
 
 
 def test_empty_page():
@@ -168,6 +170,7 @@ def test_empty_page():
     )
 
     assert scraper.run() == []
+    assert scraper.stop_reason == "source_exhausted"
 
 
 def test_invalid_record():
@@ -224,6 +227,7 @@ def test_collect_courses():
     results = scraper.run()
 
     assert len(results) == 2
+    assert scraper.stop_reason == "source_exhausted"
 
     assert all(
         item.opportunity_type == "training"
@@ -262,6 +266,7 @@ def test_collect_all_endpoints():
     assert len(results) == 4
     assert scraper.stats["jobs"] == 3
     assert scraper.stats["lp_course"] == 1
+    assert scraper.stop_reason == "source_exhausted"
 
 
 def test_unknown_status_retained():

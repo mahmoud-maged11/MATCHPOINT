@@ -145,6 +145,7 @@ class ForasnaScraper(BaseScraper):
         visited_pages = set()
 
         page_url = self.SEARCH_URL
+        self.stop_reason = "requested_limit"
 
         while (
             page_url
@@ -156,6 +157,7 @@ class ForasnaScraper(BaseScraper):
                 self.logger.warning(
                     "Repeated pagination URL detected"
                 )
+                self.stop_reason = "repeated_page"
                 break
 
             visited_pages.add(page_url)
@@ -182,6 +184,7 @@ class ForasnaScraper(BaseScraper):
             )
 
             if not links:
+                self.stop_reason = "source_exhausted"
                 break
 
             new_ids = 0
@@ -290,12 +293,17 @@ class ForasnaScraper(BaseScraper):
                 self.stats["accepted"] += 1
 
             if new_ids == 0:
+                self.stop_reason = "repeated_page"
                 break
 
             if len(opportunities) >= self.max_jobs:
+                if len(links) == new_ids and self.extract_next_page(soup) is None:
+                    self.stop_reason = "source_exhausted"
                 break
 
             page_url = self.extract_next_page(soup)
+            if page_url is None:
+                self.stop_reason = "source_exhausted"
 
         self.logger.info(
             "Forasna collection statistics: %s",
