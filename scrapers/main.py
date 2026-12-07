@@ -32,6 +32,8 @@ def build_parser():
 
 
 def validate(args, parser):
+    if args.storage in {"postgres", "both"} and args.source == "egyincs" and args.endpoint not in {"jobs", "lp_course"}:
+        parser.error("persistent Egyincs collection requires one explicit endpoint")
     if args.storage in {"postgres", "both"} and args.load_strategy == "full":
         # Full is an explicit operator decision, never selected by Airflow defaults.
         pass
@@ -98,20 +100,19 @@ def main(argv=None):
         if args.load_strategy == "incremental":
             parser.error("incremental collection is unsupported until checkpoint tracking is available")
     try:
-        opportunities = scraper.run()
+        opportunities = scraper.run(run_id=run_id) if run_id is not None else scraper.run()
         stop_reason = getattr(scraper, "stop_reason", "requested_limit")
         if stop_reason == "source_exhausted" and getattr(scraper, "invalid_records", []):
             stop_reason = "parsing_error"
         if stop_reason not in {"source_exhausted", "requested_limit", "repeated_page",
                                "unsupported_record", "parsing_error"}:
             raise ValueError("Invalid collection stop reason")
-        if args.source == "egyincs" and args.endpoint is None:
-            parser.error("persistent Egyincs collection requires one explicit endpoint")
         if args.storage in {"postgres", "both"}:
             from scrapers.storage.bronze import persist_collection
             endpoint = args.endpoint if args.source == "egyincs" else None
             evidence = persist_collection(opportunities, source=args.source, scope=endpoint or "default", mode=mode,
                                           strategy=args.load_strategy, run_id=run_id,
+                                          invalid_records=getattr(scraper, "invalid_records", []),
                                           status="completed" if stop_reason == "source_exhausted" else "partial")
             run_id = evidence["run_id"]
         else:
@@ -123,7 +124,7 @@ def main(argv=None):
         if args.storage in {"postgres", "both"}:
             print(json.dumps({"operation": "collection", "source": args.source,
                               "stop_reason": stop_reason, "accepted": evidence["accepted"],
-                              "rejected": 0, **evidence}))
+                              "rejected": evidence.get("rejected", 0), **evidence}))
         return opportunities
     except Exception as exc:
         # Keep diagnostics bounded and omit exception text, which may contain URLs or credentials.

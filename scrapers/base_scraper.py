@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from scrapers.models import Opportunity
 from scrapers.source_config import get_source_config
@@ -45,9 +45,9 @@ class BaseScraper(ABC):
             f"Error: {error_type}"
         )
 
-    def run(self) -> list[Opportunity]:
+    def run(self, *, run_id: str | None = None) -> list[Opportunity]:
 
-        self.run_id = str(uuid4())
+        self.run_id = str(UUID(run_id)) if run_id is not None else str(uuid4())
         self.invalid_records: list[InvalidRecord] = []
 
         self.logger.info(
@@ -66,10 +66,10 @@ class BaseScraper(ABC):
 
             return opportunities
 
-        except Exception:
+        except Exception as exc:
 
-            self.logger.exception(
-                f"Scraper failed | Run ID: {self.run_id}"
+            self.logger.error(
+                f"Scraper failed | Run ID: {self.run_id} | Error: {type(exc).__name__}"
             )
             raise
 

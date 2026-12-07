@@ -59,7 +59,7 @@ def persist_running_run(*, run_id, source, scope, mode, strategy):
     return normalized
 
 
-def persist_collection(opportunities, *, source, scope, mode, strategy, status="completed", run_id=None):
+def persist_collection(opportunities, *, source, scope, mode, strategy, status="completed", run_id=None, invalid_records=()):
     """Persist one collection atomically; return allowlisted evidence for Airflow."""
     if source not in ACTIVE_SOURCES:
         raise ValueError("source is not operationally enabled")
@@ -78,6 +78,21 @@ def persist_collection(opportunities, *, source, scope, mode, strategy, status="
         run_id = str(UUID(str(run_id)))
     except (ValueError, TypeError, AttributeError) as exc:
         raise ValueError("collection run ID must be a UUID") from exc
+    import os
+    from scrapers.storage.rejection_policy import RejectionPolicy
+
+    invalid_records = tuple(invalid_records)
+    rejections = []
+    if invalid_records:
+        key = os.environ.get("REJECTION_FINGERPRINT_KEY", "")
+        policy = RejectionPolicy(key.encode("utf-8"))
+        for record in invalid_records:
+            if record.run_id != run_id or record.source_name != source:
+                raise ValueError("Invalid record run identity mismatch")
+            rejections.append((record, policy.sanitize(record)))
+        if status == "completed":
+            status = "partial"
+
     now = datetime.now(timezone.utc)
     conn = connect()
     try:
@@ -93,11 +108,44 @@ def persist_collection(opportunities, *, source, scope, mode, strategy, status="
                                 (run_id, source, scope, mode, len(opportunities), CONTRACT_VERSION, HASH_VERSION,
                                  Json({"load_strategy": strategy})))
                 elif (existing_run[0] != "running" or existing_run[1] != source or existing_run[2] != scope
-                      or existing_run[3] != mode):
+                      or existing_run[3] != mode
+                      or existing_run[4].get("load_strategy") != strategy):
                     raise ValueError("collection run identity conflicts with persisted metadata")
+                import hashlib
+                import json
+
+                for record, safe in rejections:
+                    evidence = {
+                        "source_opportunity_id": safe.source_opportunity_id,
+                        "source_url": safe.source_url,
+                        "failure_stage": safe.failure_stage,
+                        "error_code": safe.error_code,
+                        "record_payload": safe.record_payload,
+                    }
+                    rejection_hash = hashlib.sha256(
+                        ("matchpoint:rejection:v1|" + json.dumps(
+                            evidence, sort_keys=True, ensure_ascii=False,
+                            separators=(",", ":"), allow_nan=False
+                        )).encode("utf-8")
+                    ).hexdigest()
+                    cur.execute(
+                        "INSERT INTO bronze.invalid_records "
+                        "(collection_run_id,source_opportunity_id,source_url,"
+                        "failure_stage,error_code,error_message,error_details,"
+                        "record_payload,rejection_hash,observed_at) "
+                        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+                        "ON CONFLICT (collection_run_id,rejection_hash) DO NOTHING",
+                        (run_id, safe.source_opportunity_id, safe.source_url,
+                         safe.failure_stage, safe.error_code, safe.error_message,
+                         Json({}), Json(safe.record_payload), rejection_hash,
+                         record.collected_at),
+                    )
                 inserted = 0
                 for item in opportunities:
-                    if item.source_name != source or not item.source_opportunity_id:
+                    if (item.source_name != source
+                            or not isinstance(item.source_opportunity_id, str)
+                            or not item.source_opportunity_id.strip()
+                            or "\x00" in item.source_opportunity_id):
                         raise ValueError("collected item has incompatible source identity")
                     data = item.model_dump(mode="json")
                     normalized = {k: v for k, v in data.items() if k != "source_url"}
@@ -173,12 +221,28 @@ def persist_collection(opportunities, *, source, scope, mode, strategy, status="
                                     "VALUES (%s,%s,%s,%s,%s)",
                                     (listing_id, run_id, content_hash, now, outcome))
                 cur.execute(
-                    "UPDATE bronze.collection_runs SET status=%s,finished_at=NOW(),records_inserted=%s WHERE run_id=%s",
-                    (status, inserted, run_id),
+                    "SELECT COUNT(*) FILTER (WHERE outcome='inserted'),"
+                    "COUNT(*) FILTER (WHERE outcome='updated'),"
+                    "COUNT(*) FILTER (WHERE outcome='unchanged') "
+                    "FROM bronze.ingestion_observations WHERE collection_run_id=%s",
+                    (run_id,),
+                )
+                inserted, updated, unchanged = cur.fetchone()
+                cur.execute(
+                    "SELECT COUNT(*) FROM bronze.invalid_records WHERE collection_run_id=%s",
+                    (run_id,),
+                )
+                rejected = cur.fetchone()[0]
+                cur.execute(
+                    "UPDATE bronze.collection_runs SET status=%s,finished_at=NOW(),"
+                    "records_received=%s,records_inserted=%s,records_updated=%s,"
+                    "records_unchanged=%s,records_invalid=%s WHERE run_id=%s",
+                    (status, len(opportunities) + len(invalid_records),
+                     inserted, updated, unchanged, rejected, run_id),
                 )
         return {"run_id": run_id, "source_name": source, "collection_scope": scope, "status": status,
                 "contract_version": CONTRACT_VERSION, "hash_version": HASH_VERSION, "load_strategy": strategy,
-                "accepted": inserted, "rejected": 0, "persistence_status": "finalized"}
+                "accepted": inserted + updated + unchanged, "rejected": rejected, "persistence_status": "finalized"}
     except Exception:
         conn.rollback()
         raise
