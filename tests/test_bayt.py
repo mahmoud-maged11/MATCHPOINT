@@ -7,6 +7,7 @@ import pytest
 import requests
 
 from scrapers.sources.bayt import BaytScraper
+from scrapers.source_config import SourceConfig
 
 
 BASE = "https://www.bayt.com"
@@ -99,7 +100,15 @@ def make_detail(
 
 
 @pytest.fixture
-def scraper():
+def scraper(monkeypatch):
+
+    monkeypatch.setattr(
+        "scrapers.base_scraper.get_source_config",
+        lambda source: SourceConfig(
+            base_url=BaytScraper.BASE_URL,
+            enabled=True,
+        ),
+    )
 
     instance = BaytScraper(
         max_jobs=20,
