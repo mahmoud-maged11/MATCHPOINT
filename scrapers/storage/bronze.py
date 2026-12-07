@@ -433,10 +433,18 @@ def persist_collection(
                             "last_collection_run_id=EXCLUDED.last_collection_run_id,raw_payload=EXCLUDED.raw_payload,updated_at=NOW(),"
                             "content_version=bronze.source_listings.content_version + CASE WHEN "
                             "bronze.source_listings.content_hash IS DISTINCT FROM EXCLUDED.content_hash THEN 1 ELSE 0 END "
+                            "WHERE EXCLUDED.collected_at > bronze.source_listings.last_seen_at "
+                            "OR (EXCLUDED.collected_at = bronze.source_listings.last_seen_at "
+                            "AND EXCLUDED.content_hash = bronze.source_listings.content_hash) "
                             "RETURNING source_listing_id, content_version, (xmax = 0) AS inserted",
                             _listing_values(item, source, run_id, payload, content_hash, Json),
                         )
-                        listing_id, version, was_inserted = cur.fetchone()
+                        persisted_listing = cur.fetchone()
+                        if persisted_listing is None:
+                            raise ValueError(
+                                "stale or conflicting listing observation"
+                            )
+                        listing_id, version, was_inserted = persisted_listing
                         if was_inserted:
                             cur.execute(
                                 "INSERT INTO bronze.source_listing_history (source_listing_id,content_version,content_hash,hash_version,contract_version,collection_run_id,standardized_payload,observed_at) "
@@ -588,9 +596,9 @@ def persist_collection(
 
 def _listing_values(item, source, run_id, payload, content_hash, Json):
     return (source, item.source_opportunity_id, f"id:{item.source_opportunity_id}", str(item.source_url), item.title,
-            item.organization, item.description, item.opportunity_type, item.location, Json(item.work_modes or []),
-            Json(item.employment_types or []), Json(item.categories or []), item.experience_level, item.experience_level_raw,
-            item.experience_years_min, item.experience_years_max, item.education_level, Json(item.required_skills or []),
+            item.organization, item.description, item.opportunity_type, item.location, (Json(item.work_modes) if item.work_modes is not None else None),
+            (Json(item.employment_types) if item.employment_types is not None else None), (Json(item.categories) if item.categories is not None else None), item.experience_level, item.experience_level_raw,
+            item.experience_years_min, item.experience_years_max, item.education_level, (Json(item.required_skills) if item.required_skills is not None else None),
             item.requirements, item.salary_min, item.salary_max, item.currency, item.salary_period, item.published_at,
             item.published_at_raw, item.published_at_precision, item.deadline, item.deadline_raw, item.deadline_precision,
             item.status, item.source_status_raw, item.collected_at, item.collected_at, item.collected_at, content_hash,
