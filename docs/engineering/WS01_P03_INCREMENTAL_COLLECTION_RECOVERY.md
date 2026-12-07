@@ -181,7 +181,7 @@ The targeted pattern scan is not a comprehensive vulnerability assessment.
 | RUNTIME_VALIDATION_STATUS | PASSED_ISOLATED |
 | LIVE_EXECUTION_STATUS | PASSED_BOUNDED |
 | OPERATIONAL_ACCEPTANCE_STATUS | ACCEPTED_SCOPED |
-| GIT_DELIVERY_STATUS | PENDING |
+| GIT_DELIVERY_STATUS | MERGED_PR_18 |
 
 ## 11. Next handoff
 
@@ -190,3 +190,5 @@ WS01-P04: Data Integrity, Bronze Integration and Final Collector Acceptance.
 Reuse compatible accepted evidence. Validate only remaining data integrity,
 Bronze integration and downstream compatibility requirements.
 Do not repeat expensive live collection without a justified need.
+
+Delivery verified through PR18 on main commit b7beb31093bb10f99d6f378828ccae4058c85844.
