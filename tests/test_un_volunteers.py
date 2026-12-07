@@ -5,6 +5,8 @@ from unittest.mock import Mock
 import pytest
 import requests
 
+from scrapers.source_config import SourceConfig
+
 from scrapers.sources.un_volunteers import (
     UNVolunteersScraper
 )
@@ -409,7 +411,15 @@ def test_naive_observation_rejected(listing, detail):
 
 
 @pytest.fixture
-def scraper():
+def scraper(monkeypatch):
+
+    monkeypatch.setattr(
+        "scrapers.base_scraper.get_source_config",
+        lambda source: SourceConfig(
+            base_url=UNVolunteersScraper.BASE_URL,
+            enabled=True,
+        ),
+    )
 
     instance = UNVolunteersScraper(
         max_jobs=10,
