@@ -1,12 +1,14 @@
 import hashlib
 
+from scrapers.storage.connection_context import (
+    bind_protected_connection,
+)
 from contextlib import contextmanager
 from uuid import UUID
 
-from scrapers.storage.postgres import PostgresStorage
-
-from scrapers.storage.connection_context import (
-    bind_protected_connection,
+from scrapers.storage.concurrency import (
+    ConcurrencyManager,
+    LockUnavailableError,
 )
 
 
@@ -20,8 +22,17 @@ class RecoveryAlreadyRunningError(RecoveryLockError):
 
 class RecoveryLockManager:
 
-    def __init__(self, storage: PostgresStorage):
+    def __init__(self, storage):
         self.storage = storage
+
+    def _connect(self):
+        connection = self.storage.connect()
+        try:
+            connection.autocommit = True
+            return connection
+        except BaseException:
+            connection.close()
+            raise
 
     @staticmethod
     def lock_key(run_id: UUID) -> int:
@@ -41,46 +52,33 @@ class RecoveryLockManager:
         )
 
     @contextmanager
-    def acquire(
-        self,
-        run_id: UUID,
-        *,
-        bind_connection: bool = False,
-    ):
-
+    def acquire(self, run_id, *, bind_connection=False):
         key = self.lock_key(run_id)
+        manager = ConcurrencyManager(self._connect)
 
-        connection = self.storage.connect()
+        with manager._session() as connection:
+            from contextlib import ExitStack
 
-        try:
+            with ExitStack() as stack:
+                try:
+                    stack.enter_context(
+                        manager._lock(
+                            connection,
+                            key,
+                            label="run_recovery",
+                        )
+                    )
+                except LockUnavailableError:
+                    raise RecoveryAlreadyRunningError(
+                        "Recovery lock unavailable"
+                    ) from None
 
-            connection.autocommit = True
-
-            row = connection.execute(
-                """
-                SELECT pg_try_advisory_lock(
-                    %s::bigint
-                ) AS acquired
-                """,
-                (key,),
-            ).fetchone()
-
-            if not row or not row["acquired"]:
-                raise RecoveryAlreadyRunningError(
-                    f"Recovery lock unavailable: {run_id}"
-                )
-
-            if bind_connection:
-
-                with bind_protected_connection(
-                    storage=self.storage,
-                    connection=connection,
-                    run_id=run_id,
-                ):
-                    yield
-
-            else:
-                yield
-
-        finally:
-            connection.close()
+                if bind_connection:
+                    with bind_protected_connection(
+                        storage=self.storage,
+                        connection=connection,
+                        run_id=run_id,
+                    ):
+                        yield connection
+                else:
+                    yield connection

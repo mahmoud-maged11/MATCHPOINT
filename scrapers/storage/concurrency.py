@@ -1,4 +1,4 @@
-﻿"""Cooperative PostgreSQL concurrency protection."""
+"""Cooperative PostgreSQL concurrency protection."""
 
 from __future__ import annotations
 
@@ -57,6 +57,12 @@ WAREHOUSE_KEY = lock_key(
     NAMESPACE,
     "warehouse",
 )
+
+
+def _fetchone(connection, query, parameters):
+    with connection.cursor() as cursor:
+        cursor.execute(query, parameters)
+        return cursor.fetchone()
 
 
 class ConcurrencyManager:
@@ -155,10 +161,10 @@ class ConcurrencyManager:
 
             self.ensure_connection(connection)
 
-            acquired = connection.execute(
+            acquired = _fetchone(connection,
                 acquire_sql,
                 (key,),
-            ).fetchone()[0]
+            )[0]
 
             if acquired:
                 break
@@ -203,10 +209,10 @@ class ConcurrencyManager:
                     key,
                     shared=shared,
                 )
-                released = connection.execute(
+                released = _fetchone(connection,
                     release_sql,
                     (key,),
-                ).fetchone()[0]
+                )[0]
 
                 if not released:
 
@@ -219,7 +225,7 @@ class ConcurrencyManager:
                 if body_error is None:
                     raise
 
-                logger.exception(
+                logger.warning(
                     "Failed to release %s after the protected operation failed",
                     label,
                 )
@@ -349,7 +355,7 @@ def verify_advisory_lock_ownership(connection, key, *, shared=False):
     expected_classid = (unsigned_key >> 32) & 0xFFFFFFFF
     expected_objid = unsigned_key & 0xFFFFFFFF
     try:
-        row = connection.execute(
+        row = _fetchone(connection,
             """
             SELECT pg_backend_pid(), current_database(), locks.pid,
                    locks.database, locks.locktype, locks.mode,
@@ -368,7 +374,7 @@ def verify_advisory_lock_ownership(connection, key, *, shared=False):
               AND locks.objsubid = 1
             """,
             (mode, key, key),
-        ).fetchone()
+        )
     except Exception as error:
         raise LockConnectionLostError(
             "Unable to verify PostgreSQL advisory-lock ownership"

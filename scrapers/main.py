@@ -31,16 +31,22 @@ def build_parser():
     return parser
 
 
-def validate(args, parser):
+def validate(args, parser, incremental_window=None, *, validation_only=False):
     if args.storage in {"postgres", "both"} and args.source == "egyincs" and args.endpoint not in {"jobs", "lp_course"}:
         parser.error("persistent Egyincs collection requires one explicit endpoint")
     if args.storage in {"postgres", "both"} and args.load_strategy == "full":
         # Full is an explicit operator decision, never selected by Airflow defaults.
         pass
-    if args.bootstrap:
-        parser.error("--bootstrap requires the checkpointed incremental runtime; unsupported by this collector build")
+    if args.bootstrap and args.load_strategy != "incremental":
+        parser.error("--bootstrap requires incremental collection")
+
     if args.load_strategy == "incremental":
-        parser.error("incremental collection requires checkpoint-aware collector support")
+        if args.source != "egyincs":
+            parser.error("incremental collection is supported only for Egyincs")
+        if args.storage not in {"postgres", "both"}:
+            parser.error("incremental collection requires persistent storage")
+        if args.endpoint not in {"jobs", "lp_course"}:
+            parser.error("incremental collection requires one explicit endpoint")
     if args.source != "egyincs" and args.endpoint is not None:
         parser.error("--endpoint is only supported by Egyincs")
     if args.storage == "both" and args.output is None:
@@ -66,8 +72,18 @@ def validate(args, parser):
     elif args.source == "egyincs":
         if args.mode not in (None, "api") or args.html_path:
             parser.error("Egyincs supports API collection only")
-        mode, scraper = "api", EgyincsScraper(max_jobs=args.max_jobs, page_size=args.page_size,
-                                                max_pages=args.max_pages, endpoint=args.endpoint or "all")
+        collector_kwargs = {
+            "max_jobs": args.max_jobs,
+            "page_size": args.page_size,
+            "max_pages": args.max_pages,
+            "endpoint": args.endpoint or "all",
+        }
+        if incremental_window is not None:
+            collector_kwargs["incremental_window"] = incremental_window
+
+        if validation_only:
+            return "api", None
+        mode, scraper = "api", EgyincsScraper(**collector_kwargs)
     elif args.source == "itida":
         if args.mode not in (None, "html", "live") or args.html_path:
             parser.error("ITIDA supports live HTML collection only")
@@ -96,27 +112,58 @@ def main(argv=None):
             run_id = str(UUID(run_id))
         except (ValueError, TypeError, AttributeError):
             parser.error("MATCHPOINT_COLLECTION_RUN_ID must be a UUID")
-        if args.load_strategy == "incremental":
-            parser.error("incremental collection is unsupported until checkpoint tracking is available")
-
         if not os.environ.get("REJECTION_FINGERPRINT_KEY"):
             parser.error("REJECTION_FINGERPRINT_KEY is required for persistent collection")
         if len(os.environ["REJECTION_FINGERPRINT_KEY"].encode("utf-8")) < 32:
             parser.error("REJECTION_FINGERPRINT_KEY must contain at least 32 bytes")
 
-    mode, scraper = validate(args, parser)
+    mode, scraper = validate(
+        args, parser,
+        validation_only=args.load_strategy == "incremental",
+    )
     run_registered = False
+    checkpoint_intent = None
 
     try:
+        if args.load_strategy == "incremental":
+            from datetime import datetime, timezone
+            from scrapers.checkpoint_intent import CheckpointIntent
+            from scrapers.storage.bronze import get_checkpoint
+
+            checkpoint = get_checkpoint(
+                source=args.source,
+                scope=args.endpoint,
+            )
+
+            checkpoint_intent = CheckpointIntent.build(
+                run_id=run_id,
+                source_name=args.source,
+                collection_scope=args.endpoint,
+                checkpoint=checkpoint,
+                bootstrap=args.bootstrap,
+                now=datetime.now(timezone.utc),
+            )
+
+            mode, scraper = validate(
+                args,
+                parser,
+                incremental_window=checkpoint_intent.window,
+            )
+
         if run_id is not None:
             from scrapers.storage.bronze import persist_running_run
             scope = args.endpoint if args.source == "egyincs" else "default"
+            registration_kwargs = {}
+            if checkpoint_intent is not None:
+                registration_kwargs["checkpoint_intent"] = checkpoint_intent
+
             persist_running_run(
                 run_id=run_id,
                 source=args.source,
                 scope=scope,
                 mode=mode,
                 strategy=args.load_strategy,
+                **registration_kwargs,
             )
             run_registered = True
 
@@ -127,13 +174,28 @@ def main(argv=None):
         if stop_reason not in {"source_exhausted", "requested_limit", "repeated_page",
                                "unsupported_record", "parsing_error"}:
             raise ValueError("Invalid collection stop reason")
+
+        if checkpoint_intent is not None:
+            if (
+                stop_reason != "source_exhausted"
+                or getattr(scraper, "invalid_records", [])
+                or not scraper.incremental_coverage_verified()
+            ):
+                if stop_reason == "source_exhausted":
+                    stop_reason = "parsing_error"
+
         if args.storage in {"postgres", "both"}:
             from scrapers.storage.bronze import persist_collection
             endpoint = args.endpoint if args.source == "egyincs" else None
+            persistence_kwargs = {}
+            if checkpoint_intent is not None:
+                persistence_kwargs["checkpoint_intent"] = checkpoint_intent
+
             evidence = persist_collection(opportunities, source=args.source, scope=endpoint or "default", mode=mode,
                                           strategy=args.load_strategy, run_id=run_id,
                                           invalid_records=getattr(scraper, "invalid_records", []),
-                                          status="completed" if stop_reason == "source_exhausted" else "partial")
+                                          status="completed" if stop_reason == "source_exhausted" else "partial",
+                                          **persistence_kwargs)
             run_id = evidence["run_id"]
         else:
             evidence = {"run_id": run_id, "persistence_status": "not_requested"}

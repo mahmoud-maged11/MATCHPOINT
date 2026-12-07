@@ -48,10 +48,6 @@ def test_retired_sources_rejected(source):
         main.main(["--source", source, "--storage", "postgres"])
 
 
-def test_bootstrap_fails_closed():
-    with pytest.raises(SystemExit):
-        main.main(["--source", "egyincs", "--mode", "api", "--storage", "postgres",
-                   "--load-strategy", "incremental", "--endpoint", "jobs", "--bootstrap"])
 
 
 @pytest.mark.parametrize("status", ["completed", "partial"])
@@ -216,3 +212,184 @@ def test_scraper_failure_finalizes_registered_run(monkeypatch, capsys):
     assert events == ["registered", "scrape", ("failed", "RuntimeError")]
     assert "sensitive diagnostic" not in captured.err
     assert "run_failure_recorded" in captured.err
+
+
+@pytest.fixture
+def incremental_cli(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    run_id = "00000000-0000-0000-0000-000000000099"
+    events = []
+    state = {
+        "checkpoint": {
+            "type": "timestamp",
+            "value": {
+                "modified_gmt": (
+                    datetime.now(timezone.utc) - timedelta(hours=1)
+                ).strftime("%Y-%m-%dT%H:%M:%SZ")
+            },
+            "last_successful_run_id":
+                "00000000-0000-0000-0000-000000000001",
+        },
+        "coverage": True,
+        "stop_reason": "source_exhausted",
+        "invalid_records": [],
+        "collector_failure": False,
+    }
+
+    monkeypatch.setenv("MATCHPOINT_COLLECTION_RUN_ID", run_id)
+    monkeypatch.setenv(
+        "REJECTION_FINGERPRINT_KEY",
+        "synthetic-test-only-fingerprint-key-32-bytes"
+    )
+
+    def get_checkpoint(**kw):
+        events.append(("checkpoint", kw))
+        return state["checkpoint"]
+
+    def factory(**kw):
+        events.append(("collector", kw))
+
+        def run(**kwargs):
+            assert kwargs["run_id"] == run_id
+            events.append(("collect", kwargs))
+            if state["collector_failure"]:
+                raise RuntimeError("synthetic failure")
+            return []
+
+        return SimpleNamespace(
+            run=run,
+            stop_reason=state["stop_reason"],
+            invalid_records=state["invalid_records"],
+            incremental_coverage_verified=lambda: state["coverage"],
+        )
+
+    def persist(opportunities, **kw):
+        events.append(("persist", kw))
+        return {
+            "run_id": run_id,
+            "status": kw["status"],
+            "accepted": 0,
+            "rejected": 0,
+            "persistence_status": "finalized",
+        }
+
+    monkeypatch.setattr(bronze, "get_checkpoint", get_checkpoint)
+    monkeypatch.setattr(main, "EgyincsScraper", factory)
+    monkeypatch.setattr(
+        bronze, "persist_running_run",
+        lambda **kw: events.append(("register", kw))
+    )
+    monkeypatch.setattr(bronze, "persist_collection", persist)
+    monkeypatch.setattr(
+        bronze, "mark_run_failed",
+        lambda **kw: events.append(("failed", kw)) or True
+    )
+
+    def invoke(endpoint="jobs", extra=()):
+        return main.main([
+            "--source", "egyincs",
+            "--storage", "postgres",
+            "--load-strategy", "incremental",
+            "--endpoint", endpoint,
+            *extra,
+        ])
+
+    return state, events, invoke
+
+
+@pytest.mark.parametrize("endpoint", ["jobs", "lp_course"])
+def test_incremental_cli_intent_binding(incremental_cli, endpoint):
+    state, events, invoke = incremental_cli
+    assert invoke(endpoint) == []
+
+    calls = dict(events)
+    intent = calls["register"]["checkpoint_intent"]
+
+    assert calls["checkpoint"]["scope"] == endpoint
+    assert intent.collection_scope == endpoint
+    assert calls["collector"]["incremental_window"] == intent.window
+    assert calls["persist"]["checkpoint_intent"] is intent
+    assert calls["persist"]["status"] == "completed"
+    assert str(intent.run_id) == calls["collect"]["run_id"]
+
+    names = [name for name, _ in events]
+    assert names.index("register") < names.index("collect")
+    assert names.index("collect") < names.index("persist")
+
+
+@pytest.mark.parametrize("bootstrap", [False, True])
+@pytest.mark.parametrize("checkpoint_exists", [False, True])
+def test_incremental_cli_bootstrap_guard(
+    incremental_cli, bootstrap, checkpoint_exists
+):
+    state, events, invoke = incremental_cli
+
+    if not checkpoint_exists:
+        state["checkpoint"] = None
+
+    result = invoke(extra=["--bootstrap"] if bootstrap else [])
+    calls = dict(events)
+
+    if bootstrap == checkpoint_exists:
+        assert result == 1
+        assert "register" not in calls
+        assert "collect" not in calls
+        assert "persist" not in calls
+    else:
+        assert result == []
+        assert "persist" in calls
+        intent = calls["register"]["checkpoint_intent"]
+        assert (intent.previous_run_id is None) == bootstrap
+
+
+@pytest.mark.parametrize("failure", [
+    "coverage",
+    "requested_limit",
+    "invalid_records",
+    "collector_failure",
+])
+def test_incremental_cli_incomplete_never_advances(
+    incremental_cli, failure
+):
+    state, events, invoke = incremental_cli
+
+    if failure == "coverage":
+        state["coverage"] = False
+    elif failure == "requested_limit":
+        state["stop_reason"] = "requested_limit"
+    elif failure == "invalid_records":
+        state["invalid_records"] = [object()]
+    else:
+        state["collector_failure"] = True
+
+    result = invoke()
+    calls = dict(events)
+    assert "register" in calls
+
+    if failure == "collector_failure":
+        assert result == 1
+        assert "persist" not in calls
+        assert "failed" in calls
+    else:
+        assert result == []
+        assert calls["persist"]["status"] == "partial"
+        assert "failed" not in calls
+
+
+@pytest.mark.parametrize("args", [
+    ["--source", "wuzzuf", "--storage", "postgres"],
+    ["--source", "egyincs", "--storage", "json",
+     "--endpoint", "jobs"],
+    ["--source", "egyincs", "--storage", "postgres",
+     "--endpoint", "all"],
+])
+def test_incremental_cli_rejects_unsupported_execution(
+    incremental_cli, args
+):
+    _, events, _ = incremental_cli
+
+    with pytest.raises(SystemExit):
+        main.main([*args, "--load-strategy", "incremental"])
+
+    assert not events
