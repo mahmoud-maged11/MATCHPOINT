@@ -181,3 +181,21 @@ Preserve the accepted Bronze contract, authoritative run IDs,
 rejection evidence and transactional integrity.
 
 Do not claim incremental recovery support from P02 evidence.
+
+
+## 12. Final regression after lifecycle and test isolation
+
+Post-implementation verification on 2026-12-07:
+
+- Bayt and UN Volunteers historical unit tests: 111 passed.
+- Full regression: 919 passed, 11 subtests passed, zero skipped.
+- Source governance, CLI lifecycle and rejection policy: 79 passed.
+- Lifecycle focused regression: 60 passed.
+- Git diff whitespace validation: passed.
+- Retired-source tests use test-only configuration mocks.
+  Neither source was re-enabled in production.
+- Lifecycle changes register runs before collection and
+  finalize registered collector failures as failed runs.
+
+Final operational acceptance remains subject to PR review,
+branch protection, compatibility checks and required approvals.
