@@ -70,34 +70,33 @@ def test_configuration_is_immutable():
         config.request_timeout = 100
 
 
-EXPECTED_SOURCES = {
+ACTIVE_SOURCES = {
     "wuzzuf",
     "forasna",
     "egyincs",
     "itida",
     "nti",
-    "bayt",
     "devpost",
-    "un_volunteers"
 }
+HISTORICAL_SOURCES = ACTIVE_SOURCES | {"bayt", "un_volunteers"}
 
 
 def test_final_source_scope():
 
-    assert set(SOURCE_CONFIGS) == EXPECTED_SOURCES
+    assert set(SOURCE_CONFIGS) == ACTIVE_SOURCES
 
 
 def test_model_source_scope():
 
-    assert set(get_args(SourceName)) == EXPECTED_SOURCES
+    assert set(get_args(SourceName)) == HISTORICAL_SOURCES
 
 
 def test_model_and_config_consistency():
 
-    assert set(get_args(SourceName)) == set(SOURCE_CONFIGS)
+    assert set(SOURCE_CONFIGS).issubset(get_args(SourceName))
 
 
-@pytest.mark.parametrize("source", sorted(EXPECTED_SOURCES))
+@pytest.mark.parametrize("source", sorted(ACTIVE_SOURCES))
 def test_final_sources_enabled(source):
 
     assert get_source_config(source).enabled is True
@@ -105,7 +104,7 @@ def test_final_sources_enabled(source):
 
 @pytest.mark.parametrize(
     "source",
-    ["amideast", "linkedin", "tanqeeb"]
+    ["bayt", "un_volunteers", "amideast", "linkedin", "tanqeeb"]
 )
 def test_out_of_scope_sources_rejected(source):
 

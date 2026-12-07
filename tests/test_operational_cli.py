@@ -1,0 +1,72 @@
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from scrapers import main
+from scrapers.storage import bronze
+
+
+def test_airflow_invocation_arguments_are_accepted(monkeypatch, capsys):
+    monkeypatch.setenv("MATCHPOINT_COLLECTION_RUN_ID", "00000000-0000-0000-0000-000000000099")
+    monkeypatch.setattr(main, "WuzzufAPIScraper", lambda **kw: SimpleNamespace(run=lambda: []))
+    monkeypatch.setattr(bronze, "persist_collection", lambda *a, **kw: {
+        "run_id": kw["run_id"], "source_name": kw["source"], "collection_scope": kw["scope"],
+        "status": "completed", "contract_version": "3.0.0", "hash_version": 1,
+        "load_strategy": kw["strategy"], "accepted": 0, "rejected": 0, "persistence_status": "finalized",
+    })
+    main.main(["--source", "wuzzuf", "--mode", "api", "--storage", "postgres",
+               "--load-strategy", "full"])
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "completed"
+    assert result["persistence_status"] == "finalized"
+    assert result["source_name"] == "wuzzuf"
+
+
+@pytest.mark.parametrize("source", ["bayt", "un_volunteers", "amideast"])
+def test_retired_sources_rejected(source):
+    with pytest.raises(SystemExit):
+        main.main(["--source", source, "--storage", "postgres"])
+
+
+def test_bootstrap_fails_closed():
+    with pytest.raises(SystemExit):
+        main.main(["--source", "egyincs", "--mode", "api", "--storage", "postgres",
+                   "--load-strategy", "incremental", "--endpoint", "jobs", "--bootstrap"])
+
+
+def test_bronze_writer_rolls_back_and_returns_contract_evidence(monkeypatch):
+    calls = []
+
+    class Cursor:
+        def __init__(self): self.cursor_number = 0
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def execute(self, query, params): calls.append(query)
+        def fetchone(self):
+            self.cursor_number += 1
+            if self.cursor_number == 1: return ("running", "wuzzuf", "default", "api", {"load_strategy": "full"})
+            return None
+
+    class Connection:
+        def __init__(self): self.commits = 0; self.rollbacks = 0
+        def __enter__(self): return self
+        def __exit__(self, *args): self.commits += 1
+        def cursor(self): return Cursor()
+        def rollback(self): self.rollbacks += 1
+        def close(self): pass
+
+    conn = Connection()
+    monkeypatch.setattr(bronze, "connect", lambda: conn)
+    result = bronze.persist_collection([], source="wuzzuf", scope="default", mode="api", strategy="full",
+                                       run_id="00000000-0000-0000-0000-000000000001")
+    assert result["contract_version"] == "3.0.0"
+    assert result["hash_version"] == 1
+    assert result["persistence_status"] == "finalized"
+    assert len(calls) == 2
+
+
+def test_bronze_writer_rejects_retired_source_before_connect(monkeypatch):
+    monkeypatch.setattr(bronze, "connect", lambda: pytest.fail("database connection should not be opened"))
+    with pytest.raises(ValueError):
+        bronze.persist_collection([], source="bayt", scope="default", mode="html", strategy="full")

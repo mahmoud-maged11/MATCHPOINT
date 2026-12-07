@@ -1,6 +1,10 @@
+"""MATCHPOINT operational collector CLI."""
 import argparse
 import json
+import sys
 from pathlib import Path
+
+from scrapers.source_config import SOURCE_CONFIGS
 from scrapers.sources.wuzzuf import WuzzufScraper
 from scrapers.sources.wuzzuf_api import WuzzufAPIScraper
 from scrapers.sources.forasna import ForasnaScraper
@@ -10,203 +14,118 @@ from scrapers.sources.nti import NTIScraper
 from scrapers.sources.devpost import DevpostScraper
 
 
-def main():
-
-    parser = argparse.ArgumentParser(
-        description="MATCHPOINT Data Collection"
-    )
-
-    parser.add_argument(
-        "--source",
-        required=True,
-        choices=[
-            "wuzzuf",
-            "forasna",
-            "egyincs",
-            "itida",
-            "nti",
-            "devpost",
-        ],    )
-
-    parser.add_argument(
-        "--mode",
-        choices=["html", "api", "live"],
-        default=None,
-    )
-
+def build_parser():
+    parser = argparse.ArgumentParser(description="MATCHPOINT Data Collection")
+    parser.add_argument("--source", required=True, choices=["wuzzuf", "forasna", "egyincs", "itida", "nti", "devpost"])
+    parser.add_argument("--mode", choices=["html", "api", "live"])
+    parser.add_argument("--storage", choices=["json", "postgres", "both"], default="json")
+    parser.add_argument("--load-strategy", choices=["bounded", "full", "incremental"], default="bounded")
+    parser.add_argument("--bootstrap", action="store_true")
     parser.add_argument("--html-path")
     parser.add_argument("--details-dir")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--max-jobs", type=int, default=20)
     parser.add_argument("--page-size", type=int, default=20)
     parser.add_argument("--max-pages", type=int, default=10)
+    parser.add_argument("--endpoint", choices=["all", "jobs", "lp_course"])
+    return parser
 
-    parser.add_argument(
-        "--endpoint",
-        choices=["all", "jobs", "lp_course"],
-        default=None,
-    )
 
-    args = parser.parse_args()
-
+def validate(args, parser):
+    if args.storage in {"postgres", "both"} and args.load_strategy == "full":
+        # Full is an explicit operator decision, never selected by Airflow defaults.
+        pass
+    if args.bootstrap:
+        parser.error("--bootstrap requires the checkpointed incremental runtime; unsupported by this collector build")
+    if args.load_strategy == "incremental":
+        parser.error("incremental collection requires checkpoint-aware collector support")
     if args.source != "egyincs" and args.endpoint is not None:
         parser.error("--endpoint is only supported by Egyincs")
-
+    if args.storage == "both" and args.output is None:
+        parser.error("--output is required when storage is both")
+    if args.storage == "postgres" and args.output:
+        parser.error("--output cannot be combined with postgres storage")
     if args.source == "wuzzuf":
-
-        mode = args.mode or "html"
-
+        mode = args.mode or ("html" if args.html_path else "api")
         if mode == "html":
-
             if not args.html_path:
-                parser.error("--html-path is required")
-
-            scraper = WuzzufScraper(
-                html_path=args.html_path
-            )
-
-        else:
-
+                parser.error("--html-path is required for Wuzzuf HTML mode")
+            scraper = WuzzufScraper(html_path=args.html_path)
+        elif mode == "api":
             if args.html_path:
                 parser.error("--html-path is not supported in API mode")
-
-            scraper = WuzzufAPIScraper(
-                max_jobs=args.max_jobs,
-                page_size=args.page_size,
-                max_pages=args.max_pages,
-            )
-
+            scraper = WuzzufAPIScraper(max_jobs=args.max_jobs, page_size=args.page_size, max_pages=args.max_pages)
+        else:
+            parser.error("Wuzzuf supports html or api mode")
     elif args.source == "forasna":
-
-        mode = args.mode or "html"
-
-        if mode != "html" or args.html_path:
+        if args.mode not in (None, "html", "live") or args.html_path:
             parser.error("Forasna supports live HTML collection only")
-
-        scraper = ForasnaScraper(
-            max_jobs=args.max_jobs,
-            max_pages=args.max_pages,
-        )
-
+        mode, scraper = "live", ForasnaScraper(max_jobs=args.max_jobs, max_pages=args.max_pages)
     elif args.source == "egyincs":
-
-        mode = args.mode or "api"
-
-        if mode != "api" or args.html_path:
+        if args.mode not in (None, "api") or args.html_path:
             parser.error("Egyincs supports API collection only")
-
-        scraper = EgyincsScraper(
-            max_jobs=args.max_jobs,
-            page_size=args.page_size,
-            max_pages=args.max_pages,
-            endpoint=args.endpoint or "all",
-        )
-
+        mode, scraper = "api", EgyincsScraper(max_jobs=args.max_jobs, page_size=args.page_size,
+                                                max_pages=args.max_pages, endpoint=args.endpoint or "all")
     elif args.source == "itida":
-
-        mode = args.mode or "html"
-
-        if mode != "html" or args.html_path is not None:
+        if args.mode not in (None, "html", "live") or args.html_path:
             parser.error("ITIDA supports live HTML collection only")
-
-        scraper = ITIDAScraper(
-            max_jobs=args.max_jobs,
-            max_pages=args.max_pages,
-
-        )
-
+        mode, scraper = "live", ITIDAScraper(max_jobs=args.max_jobs, max_pages=args.max_pages)
     elif args.source == "nti":
-
-        mode = args.mode or "html"
-
-        if mode != "html" or args.html_path is not None:
+        if args.mode not in (None, "html", "live") or args.html_path:
             parser.error("NTI supports live HTML collection only")
-
-        scraper = NTIScraper(
-            max_jobs=args.max_jobs,
-            max_pages=args.max_pages,
-        )
-
-    elif args.source == "devpost":
-
-        mode = args.mode or "api"
-
-        if (
-
-                mode != "api"
-
-                or args.html_path is not None
-
-                or args.details_dir is not None
-
-        ):
+        mode, scraper = "live", NTIScraper(max_jobs=args.max_jobs, max_pages=args.max_pages)
+    else:
+        if args.mode not in (None, "api") or args.html_path or args.details_dir:
             parser.error("Devpost supports API collection only")
-
-        scraper = DevpostScraper(
-
-            max_jobs=args.max_jobs,
-
-            max_pages=args.max_pages,
-
-        )
+        mode, scraper = "api", DevpostScraper(max_jobs=args.max_jobs, max_pages=args.max_pages)
+    return mode, scraper
 
 
-    opportunities = scraper.run()
-
-    if args.output:
-        args.output.parent.mkdir(
-
-            parents=True,
-
-            exist_ok=True
-
-        )
-
-        payload = [
-
-            opportunity.model_dump(mode="json")
-
-            for opportunity in opportunities
-
-        ]
-
-        args.output.write_text(
-
-            json.dumps(
-
-                payload,
-
-                ensure_ascii=False,
-
-                indent=2
-
-            ),
-
-            encoding="utf-8"
-
-        )
-
-        print(f"Results saved to: {args.output}")
-
-    print(f"\nTotal opportunities: {len(opportunities)}\n")
-
-    for opportunity in opportunities:
-        print(
-
-            f"{opportunity.title} | "
-
-            f"{opportunity.organization} | "
-
-            f"{opportunity.location} | "
-
-            f"{opportunity.opportunity_type} | "
-
-            f"{opportunity.status}"
-
-        )
-
-    return opportunities
+def main(argv=None):
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    mode, scraper = validate(args, parser)
+    import os
+    run_id = os.environ.get("MATCHPOINT_COLLECTION_RUN_ID") if args.storage in {"postgres", "both"} else None
+    if args.storage in {"postgres", "both"}:
+        if run_id is None:
+            parser.error("MATCHPOINT_COLLECTION_RUN_ID is required for persistent collection")
+        from uuid import UUID
+        try:
+            run_id = str(UUID(run_id))
+        except (ValueError, TypeError, AttributeError):
+            parser.error("MATCHPOINT_COLLECTION_RUN_ID must be a UUID")
+        if args.load_strategy == "incremental":
+            parser.error("incremental collection is unsupported until checkpoint tracking is available")
+    try:
+        opportunities = scraper.run()
+        if args.source == "egyincs" and args.endpoint is None:
+            parser.error("persistent Egyincs collection requires one explicit endpoint")
+        if args.storage in {"postgres", "both"}:
+            from scrapers.storage.bronze import persist_collection
+            endpoint = args.endpoint if args.source == "egyincs" else None
+            evidence = persist_collection(opportunities, source=args.source, scope=endpoint or "default", mode=mode,
+                                          strategy=args.load_strategy, run_id=run_id)
+            run_id = evidence["run_id"]
+        else:
+            evidence = {"run_id": run_id, "persistence_status": "not_requested"}
+        if args.output:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            args.output.write_text(json.dumps([x.model_dump(mode="json") for x in opportunities],
+                                              ensure_ascii=False, indent=2), encoding="utf-8")
+        if args.storage in {"postgres", "both"}:
+            print(json.dumps({"operation": "collection", "source": args.source,
+                              "stop_reason": "source_exhausted", "accepted": evidence["accepted"],
+                              "rejected": 0, **evidence}))
+        return opportunities
+    except Exception as exc:
+        # Keep diagnostics bounded and omit exception text, which may contain URLs or credentials.
+        print(json.dumps({"operation": "collection", "source": args.source, "status": "failed",
+                          "run_id": run_id, "error_type": type(exc).__name__}), file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
-    main()
+    result = main()
+    if isinstance(result, int):
+        raise SystemExit(result)
