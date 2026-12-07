@@ -116,6 +116,21 @@ class ITIDAScraper(BaseScraper):
         return list(links.values())
 
     @classmethod
+    def count_unsupported_program_links(cls, html):
+        soup = ITIDAMapper.clean_soup(html)
+        slugs = set()
+        for anchor in soup.select("a[href]"):
+            try:
+                url = ITIDAMapper.normalize_url(urljoin(cls.PROGRAMS_URL, anchor["href"]))
+                page_type, slug = ITIDAMapper.extract_identity(url)
+            except ValueError:
+                continue
+            if (page_type == "program" and slug not in ITIDAMapper.PROGRAM_TYPES
+                    and slug not in ITIDAMapper.OUT_OF_SCOPE_PROGRAM_SLUGS):
+                slugs.add(slug)
+        return len(slugs)
+
+    @classmethod
     def extract_event_links(cls, soup):
 
         links = {}
@@ -312,7 +327,10 @@ class ITIDAScraper(BaseScraper):
 
         except (ValueError, TypeError) as error:
 
-            self.stats["invalid"] += 1
+            if str(error) in {"Unsupported program type", "Unsupported event category"}:
+                self.stats["unsupported"] += 1
+            else:
+                self.stats["invalid"] += 1
 
             self.record_invalid(
                 raw_payload={
@@ -336,6 +354,7 @@ class ITIDAScraper(BaseScraper):
     def collect_programs(self, limit, seen_ids):
 
         results = []
+        self.program_stop_reason = "requested_limit"
 
         if limit == 0:
             return results
@@ -345,6 +364,7 @@ class ITIDAScraper(BaseScraper):
         )
 
         links = self.extract_program_links(html)
+        self.stats["unsupported"] += self.count_unsupported_program_links(html)
 
         self.stats["programs_discovered"] = len(links)
 
@@ -360,11 +380,14 @@ class ITIDAScraper(BaseScraper):
             if opportunity is not None:
                 results.append(opportunity)
 
+        self.program_stop_reason = ("requested_limit" if len(results) >= limit
+                                    and len(seen_ids) < len(links) else "source_exhausted")
         return results
 
     def collect_events(self, limit, seen_ids):
 
         results = []
+        self.event_stop_reason = "requested_limit"
 
         if limit == 0:
             return results
@@ -390,6 +413,7 @@ class ITIDAScraper(BaseScraper):
                         "No event links found"
                     )
 
+                self.event_stop_reason = "source_exhausted"
                 break
 
             new_links = []
@@ -412,6 +436,7 @@ class ITIDAScraper(BaseScraper):
             )
 
             if not new_links:
+                self.event_stop_reason = "repeated_page"
                 break
 
             # Preserve the listing session and its state
@@ -441,9 +466,13 @@ class ITIDAScraper(BaseScraper):
                     results.append(opportunity)
 
             if len(results) >= limit:
+                if len(new_links) <= remaining and self.extract_postback(soup, page + 1) is None:
+                    self.event_stop_reason = "source_exhausted"
                 break
 
             if page >= self.max_pages:
+                if self.extract_postback(soup, page + 1) is None:
+                    self.event_stop_reason = "source_exhausted"
                 break
 
             if next_soup is None:
@@ -453,6 +482,7 @@ class ITIDAScraper(BaseScraper):
                 )
 
             if next_soup is None:
+                self.event_stop_reason = "source_exhausted"
                 break
 
             soup = next_soup
@@ -469,6 +499,7 @@ class ITIDAScraper(BaseScraper):
             "duplicates": 0,
             "unavailable": 0,
             "invalid": 0,
+            "unsupported": 0,
             "accepted": 0,
             "programs": 0,
             "events": 0,
@@ -497,6 +528,12 @@ class ITIDAScraper(BaseScraper):
         )
 
         results = programs + events
+
+        reasons = {self.program_stop_reason, self.event_stop_reason}
+        self.stop_reason = ("repeated_page" if "repeated_page" in reasons else
+                            "requested_limit" if "requested_limit" in reasons else
+                            "unsupported_record" if self.stats["unsupported"] else
+                            "source_exhausted")
 
         self.logger.info(
             f"ITIDA collection stats: {self.stats}"

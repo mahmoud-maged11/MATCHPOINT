@@ -207,6 +207,7 @@ class EgyincsScraper(BaseScraper):
     ):
 
         opportunities = []
+        stop_reason = "requested_limit"
 
         # Keep page size fixed during pagination.
         page_size = min(self.page_size, limit)
@@ -223,6 +224,7 @@ class EgyincsScraper(BaseScraper):
             self.stats["fetched"] += len(records)
 
             if not records:
+                stop_reason = "source_exhausted"
                 break
 
             new_ids = 0
@@ -313,19 +315,26 @@ class EgyincsScraper(BaseScraper):
                     self.stats["unknown_status"] += 1
 
             if len(opportunities) >= limit:
+                if (total_pages is not None and page >= total_pages
+                        and len(records) <= limit):
+                    stop_reason = "source_exhausted"
                 break
 
             if new_ids == 0:
+                stop_reason = "repeated_page"
                 break
 
             if total_pages is not None:
 
                 if page >= total_pages:
+                    stop_reason = "source_exhausted"
                     break
 
             elif len(records) < page_size:
+                stop_reason = "source_exhausted"
                 break
 
+        self.endpoint_stop_reasons[endpoint] = stop_reason
         return opportunities
 
     def scrape(self):
@@ -348,6 +357,7 @@ class EgyincsScraper(BaseScraper):
 
         seen_ids = set()
         opportunities = []
+        self.endpoint_stop_reasons = {}
 
         if self.endpoint == "all":
 
@@ -382,5 +392,10 @@ class EgyincsScraper(BaseScraper):
             "Egyincs collection statistics: %s",
             self.stats,
         )
+
+        reasons = set(self.endpoint_stop_reasons.values())
+        self.stop_reason = ("source_exhausted" if reasons == {"source_exhausted"}
+                            else "repeated_page" if "repeated_page" in reasons
+                            else "requested_limit")
 
         return opportunities

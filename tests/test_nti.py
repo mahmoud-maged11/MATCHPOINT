@@ -403,6 +403,7 @@ def test_full_collection(scraper):
     assert scraper.stats["listing_pages"] == 3
     assert scraper.stats["details_fetched"] == 3
     assert scraper.stats["career_details_fetched"] == 1
+    assert scraper.stop_reason == "source_exhausted"
 
     assert len({
         item.source_opportunity_id for item in results
@@ -418,6 +419,7 @@ def test_max_jobs(scraper):
     results = scraper.run()
 
     assert len(results) == 2
+    assert scraper.stop_reason == "requested_limit"
 
 
 def test_max_pages(scraper):
@@ -430,6 +432,7 @@ def test_max_pages(scraper):
 
     assert len(results) == 1
     assert scraper.stats["listing_pages"] == 1
+    assert scraper.stop_reason == "requested_limit"
 
 
 def test_duplicate_courses(scraper):

@@ -98,6 +98,7 @@ def test_pagination():
     results = scraper.run()
 
     assert len(results) == 4
+    assert scraper.stop_reason == "requested_limit"
 
     assert scraper.fetch_page.call_args_list[0].args == (0, 2)
     assert scraper.fetch_page.call_args_list[1].args == (2, 2)
@@ -124,6 +125,7 @@ def test_duplicate_jobs():
     results = scraper.run()
 
     assert len(results) == 2
+    assert scraper.stop_reason == "repeated_page"
 
 
 def test_empty_page():
@@ -133,6 +135,7 @@ def test_empty_page():
     scraper.fetch_page = Mock(return_value=[])
 
     assert scraper.run() == []
+    assert scraper.stop_reason == "source_exhausted"
 
 
 def test_inactive_job():

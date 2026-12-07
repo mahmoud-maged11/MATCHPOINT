@@ -175,6 +175,7 @@ class WuzzufAPIScraper(BaseScraper):
         }
 
         offset = 0
+        self.stop_reason = "requested_limit"
 
         for page_number in range(self.max_pages):
 
@@ -193,6 +194,7 @@ class WuzzufAPIScraper(BaseScraper):
             self.stats["fetched"] += len(records)
 
             if not records:
+                self.stop_reason = "source_exhausted"
                 break
 
             self.logger.info(
@@ -310,11 +312,13 @@ class WuzzufAPIScraper(BaseScraper):
                     "Pagination returned only duplicate records"
                 )
 
+                self.stop_reason = "repeated_page"
                 break
 
             offset += len(records)
 
             if len(records) < limit:
+                self.stop_reason = "source_exhausted"
                 break
 
         self.logger.info(

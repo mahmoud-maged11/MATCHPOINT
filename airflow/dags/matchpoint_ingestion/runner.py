@@ -71,7 +71,7 @@ _SAFE_OPERATIONS = frozenset({"collection", "recovery"})
 _SAFE_PERSISTENCE = frozenset({"finalized", "pending", "not_requested"})
 _SAFE_STOP_REASONS = frozenset({
     "source_exhausted", "requested_limit", "input_exhausted", "source_error",
-    "parsing_error", "interrupted", "unknown",
+    "parsing_error", "interrupted", "unknown", "repeated_page", "unsupported_record",
 })
 _SAFE_COUNTERS = frozenset({"records_inserted", "records_rejected", "received", "accepted", "rejected"})
 

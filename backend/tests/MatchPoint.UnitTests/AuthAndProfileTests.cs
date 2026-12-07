@@ -55,6 +55,13 @@ public class AuthAndProfileTests
     }
 
     [Fact]
+    public void ProfileValidator_GrantPreference_Passes()
+    {
+        var req = new UpdateCareerProfileRequest { PreferredOpportunityTypes = ["grant"] };
+        Assert.True(_profileValidator.Validate(req).IsValid);
+    }
+
+    [Fact]
     public void ProfileValidator_InvalidExperienceLevelOrUrl_Fails()
     {
         var req = new UpdateCareerProfileRequest

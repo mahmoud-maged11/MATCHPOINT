@@ -353,6 +353,7 @@ class NTIScraper(BaseScraper):
 
         # Discover each initiative before collecting details.
         queues = []
+        total_listing_pages = 0
 
         for initiative, path, endpoint, parameter in self.DISCOVERY:
 
@@ -374,6 +375,7 @@ class NTIScraper(BaseScraper):
                     f"No listing pages found for {initiative}"
                 )
 
+            total_listing_pages += len(pages)
             queues.append((initiative, iter(pages)))
 
         opportunities = []
@@ -441,5 +443,9 @@ class NTIScraper(BaseScraper):
             queues = remaining_queues
 
         self.logger.info("NTI stats: %s", self.stats)
+
+        self.stop_reason = ("source_exhausted" if
+                            self.stats["listing_pages"] == total_listing_pages
+                            and len(opportunities) < self.max_jobs else "requested_limit")
 
         return opportunities
