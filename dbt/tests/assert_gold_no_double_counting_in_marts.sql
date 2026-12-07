@@ -1,6 +1,6 @@
 -- Fails if Gold analytical marts double-count or drop canonical opportunities or source listings:
 -- 1. SUM(primary_canonical_opportunities) across mart_opportunities_by_source == COUNT(*) in fct_opportunities.
--- 2. SUM(primary_active/expired/closed/unknown_opportunities) across mart_opportunities_by_source == fct_opportunities status counts.
+-- 2. SUM(primary_active_opportunities) matches current eligible active facts; the other lifecycle measures remain historical.
 -- 3. SUM(total_source_listings) across mart_opportunities_by_source == COUNT(*) in fct_opportunity_sources.
 -- 4. SUM(canonical_opportunity_count) across mart_opportunities_by_location (including 'unreported') == COUNT(*) in fct_opportunities.
 -- 5. SUM(canonical_opportunity_count) across mart_opportunity_lifecycle_trends == COUNT(*) with non-null published_date_key in fct_opportunities.
@@ -18,7 +18,7 @@ WITH checks AS (
     SELECT
         'mart_by_source_primary_active'::TEXT,
         COALESCE((SELECT SUM(primary_active_opportunities) FROM {{ ref('mart_opportunities_by_source') }}), 0),
-        (SELECT COUNT(*) FROM {{ ref('fct_opportunities') }} WHERE is_active)
+        (SELECT COUNT(*) FROM {{ ref('fct_opportunities') }} WHERE is_active AND is_operationally_eligible)
 
     UNION ALL
 

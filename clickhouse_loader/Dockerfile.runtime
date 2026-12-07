@@ -1,0 +1,5 @@
+ARG LOADER_BASE_IMAGE=python:3.12.14-slim-bookworm
+FROM ${LOADER_BASE_IMAGE}
+WORKDIR /opt/matchpoint-loader
+COPY clickhouse_loader/requirements.txt ./requirements.txt
+RUN /usr/local/bin/python3 -m pip freeze --all > /tmp/base-constraints.txt && /usr/local/bin/python3 -m pip install --no-cache-dir --disable-pip-version-check -c /tmp/base-constraints.txt -r requirements.txt && /usr/local/bin/python3 -m pip check

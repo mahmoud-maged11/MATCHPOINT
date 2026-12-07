@@ -2,7 +2,7 @@ SELECT
     dc.category_key,
     dc.category_name,
     COUNT(DISTINCT bc.opportunity_id) AS canonical_opportunity_count,
-    COUNT(DISTINCT bc.opportunity_id) FILTER (WHERE fo.is_active) AS active_opportunity_count,
+    COUNT(DISTINCT bc.opportunity_id) FILTER (WHERE fo.is_active AND fo.is_operationally_eligible) AS active_opportunity_count,
     COUNT(DISTINCT bc.opportunity_id) FILTER (WHERE fo.is_expired) AS expired_opportunity_count,
     COUNT(DISTINCT bc.opportunity_id) FILTER (WHERE fo.is_closed) AS closed_opportunity_count,
     COUNT(DISTINCT bc.opportunity_id) FILTER (WHERE fo.is_unknown_status) AS unknown_opportunity_count,

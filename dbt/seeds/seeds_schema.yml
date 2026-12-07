@@ -91,11 +91,13 @@ seeds:
 
   - name: supported_sources
     description: >
-      Single source of truth for the eight approved MATCHPOINT data sources (Data Contract v3.0.0),
-      their display names, deterministic source authority rankings, and documented collection approaches.
+      Historical source registry for all eight MATCHPOINT sources. Active collection and current
+      opportunity eligibility are explicit flags so retired-source history remains addressable.
     config:
       column_types:
         source_authority_rank: integer
+        is_active_collection: boolean
+        is_current_opportunity_eligible: boolean
     columns:
       - name: source_name
         description: "Approved Data Contract v3.0.0 source identifier."
@@ -123,5 +125,29 @@ seeds:
           - not_null
       - name: collection_approach
         description: "Documented collection methodology for the source adapter."
+        data_tests:
+          - not_null
+      - name: is_active_collection
+        description: "Whether new operational collection is authorized for this source."
+        data_tests:
+          - not_null
+          - accepted_values:
+              values: [true, false]
+      - name: is_current_opportunity_eligible
+        description: "Whether listings from this source can qualify a canonical opportunity for current serving."
+        data_tests:
+          - not_null
+          - accepted_values:
+              values: [true, false]
+
+  - name: active_collection_units
+    description: "Exact versioned operational collection units; historical recovery units are validated separately."
+    columns:
+      - name: source_name
+        data_tests:
+          - not_null
+          - accepted_values:
+              values: [wuzzuf, forasna, egyincs, itida, nti, devpost]
+      - name: collection_scope
         data_tests:
           - not_null

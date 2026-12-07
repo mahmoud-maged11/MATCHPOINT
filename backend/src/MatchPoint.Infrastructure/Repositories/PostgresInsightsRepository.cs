@@ -36,7 +36,7 @@ public class PostgresInsightsRepository : IInsightsRepository
             var sql = $"""
                 SELECT
                     COUNT(*) AS TotalCanonicalOpportunities,
-                    COUNT(*) FILTER (WHERE fo.is_active) AS ActiveCanonicalOpportunities,
+                    COUNT(*) FILTER (WHERE fo.is_active AND fo.is_operationally_eligible) AS ActiveCanonicalOpportunities,
                     COUNT(*) FILTER (WHERE fo.is_expired) AS ExpiredCanonicalOpportunities,
                     COUNT(*) FILTER (WHERE fo.is_closed) AS ClosedCanonicalOpportunities,
                     COUNT(*) FILTER (WHERE fo.is_unknown_status) AS UnknownStatusCanonicalOpportunities,
@@ -49,7 +49,7 @@ public class PostgresInsightsRepository : IInsightsRepository
                 SELECT
                     fo.opportunity_type AS Label,
                     COUNT(*) AS CanonicalCount,
-                    COUNT(*) FILTER (WHERE fo.is_active) AS ActiveCount
+                    COUNT(*) FILTER (WHERE fo.is_active AND fo.is_operationally_eligible) AS ActiveCount
                 FROM gold.fct_opportunities fo
                 {categoryFilter}
                 GROUP BY fo.opportunity_type
@@ -58,7 +58,7 @@ public class PostgresInsightsRepository : IInsightsRepository
                 SELECT
                     COALESCE(fo.experience_level, 'unknown') AS Label,
                     COUNT(*) AS CanonicalCount,
-                    COUNT(*) FILTER (WHERE fo.is_active) AS ActiveCount
+                    COUNT(*) FILTER (WHERE fo.is_active AND fo.is_operationally_eligible) AS ActiveCount
                 FROM gold.fct_opportunities fo
                 {categoryFilter}
                 GROUP BY COALESCE(fo.experience_level, 'unknown')
@@ -119,7 +119,7 @@ public class PostgresInsightsRepository : IInsightsRepository
                     ds.skill_group AS SkillGroup,
                     ds.is_candidate_skill AS IsCandidateSkill,
                     COUNT(DISTINCT bs.opportunity_id) AS CanonicalOpportunityCount,
-                    COUNT(DISTINCT bs.opportunity_id) FILTER (WHERE fo.is_active) AS ActiveOpportunityCount,
+                    COUNT(DISTINCT bs.opportunity_id) FILTER (WHERE fo.is_active AND fo.is_operationally_eligible) AS ActiveOpportunityCount,
                     NULL::NUMERIC AS ShareOfOpportunitiesWithSkills
                 FROM gold.dim_skills ds
                 INNER JOIN gold.bridge_opportunity_skills bs
@@ -332,6 +332,7 @@ public class PostgresInsightsRepository : IInsightsRepository
                     multi_source_listings AS MultiSourceListings,
                     primary_active_opportunities AS PrimaryActiveOpportunities
                 FROM gold.mart_opportunities_by_source
+                WHERE is_active_collection = TRUE
                 ORDER BY source_authority_rank ASC;
                 """;
 

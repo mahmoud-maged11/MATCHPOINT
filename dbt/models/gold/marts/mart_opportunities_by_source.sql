@@ -1,6 +1,7 @@
 -- Source contribution, deduplication overlap, lifecycle breakdown, and run quality metrics.
 -- Aggregation semantics:
---   - primary_* columns are strictly ADDITIVE across all eight sources (sum = gold.fct_opportunities totals).
+--   - primary_* columns are strictly ADDITIVE across all eight historical source rows.
+--     Current active counts require operational eligibility; historical rows remain present.
 --   - *_contributed_* columns are NON-ADDITIVE across sources because a multi-source opportunity
 --     contributes to every participating source row.
 
@@ -13,19 +14,21 @@ WITH source_opp_metrics AS (
         COUNT(*) FILTER (WHERE fo.is_multi_source) AS multi_source_listings,
 
         -- Strictly additive primary-source lifecycle counts (SUM across sources = fct_opportunities status totals)
-        COUNT(*) FILTER (WHERE fos.is_primary_source AND fo.is_active) AS primary_active_opportunities,
+        COUNT(*) FILTER (WHERE fos.is_primary_source AND fo.is_active AND fo.is_operationally_eligible) AS primary_active_opportunities,
         COUNT(*) FILTER (WHERE fos.is_primary_source AND fo.is_expired) AS primary_expired_opportunities,
         COUNT(*) FILTER (WHERE fos.is_primary_source AND fo.is_closed) AS primary_closed_opportunities,
         COUNT(*) FILTER (WHERE fos.is_primary_source AND fo.is_unknown_status) AS primary_unknown_opportunities,
 
         -- Non-additive contributed lifecycle counts (an opportunity on 2 sources counts under both)
-        COUNT(DISTINCT fos.opportunity_id) FILTER (WHERE fo.is_active) AS active_contributed_opportunities,
+        COUNT(DISTINCT fos.opportunity_id) FILTER (WHERE fo.is_active AND fo.is_operationally_eligible AND ss.is_current_opportunity_eligible) AS active_contributed_opportunities,
         COUNT(DISTINCT fos.opportunity_id) FILTER (WHERE fo.is_expired) AS expired_contributed_opportunities,
         COUNT(DISTINCT fos.opportunity_id) FILTER (WHERE fo.is_closed) AS closed_contributed_opportunities,
         COUNT(DISTINCT fos.opportunity_id) FILTER (WHERE fo.is_unknown_status) AS unknown_contributed_opportunities
     FROM {{ ref('fct_opportunity_sources') }} fos
     INNER JOIN {{ ref('fct_opportunities') }} fo
         ON fos.opportunity_id = fo.opportunity_id
+    INNER JOIN {{ ref('supported_sources') }} ss
+        ON ss.source_name = fos.source_name
     GROUP BY fos.source_name
 ),
 
@@ -47,6 +50,8 @@ SELECT
     ds.source_display_name,
     ds.source_authority_rank,
     ds.collection_approach,
+    ds.is_active_collection,
+    ds.is_current_opportunity_eligible,
     COALESCE(som.total_source_listings, 0) AS total_source_listings,
     COALESCE(som.canonical_opportunities_contributed, 0) AS canonical_opportunities_contributed,
     COALESCE(som.primary_canonical_opportunities, 0) AS primary_canonical_opportunities,

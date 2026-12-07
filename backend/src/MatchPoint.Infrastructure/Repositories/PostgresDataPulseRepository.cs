@@ -22,11 +22,14 @@ public class PostgresDataPulseRepository : IDataPulseRepository
 
             const string sql = """
                 SELECT
-                    (SELECT COUNT(*) FROM gold.dim_sources)::int AS SupportedSourcesCount,
+                    (SELECT COUNT(*) FROM gold.dim_sources WHERE is_active_collection = TRUE)::int AS SupportedSourcesCount,
                     (SELECT COUNT(*) FROM gold.fct_opportunity_sources) AS TotalSourceListings,
                     COUNT(*) AS TotalCanonicalOpportunities,
                     COUNT(*) FILTER (WHERE is_multi_source) AS MultiSourceOpportunities,
-                    (SELECT MAX(finished_at) FROM gold.fct_collection_runs WHERE run_status = 'completed') AS LastSuccessfulCollectionAt,
+                    (SELECT MAX(r.finished_at)
+                     FROM gold.fct_collection_runs r
+                     INNER JOIN gold.dim_sources s ON s.source_name = r.source_name
+                     WHERE r.run_status = 'completed' AND s.is_active_collection = TRUE) AS LastSuccessfulCollectionAt,
                     MAX(lifecycle_evaluated_at) AS LastValidatedWarehouseRefreshAt,
                     MAX(last_seen_at) AS LatestObservedListingAt,
                     (SELECT COUNT(*) FROM gold.fct_collection_runs) AS TotalCollectionRuns,
@@ -76,6 +79,7 @@ public class PostgresDataPulseRepository : IDataPulseRepository
                 FROM gold.mart_opportunities_by_source m
                 LEFT JOIN latest_runs lr
                     ON m.source_name = lr.source_name
+                WHERE m.is_active_collection = TRUE
                 ORDER BY m.source_authority_rank ASC;
                 """;
 
