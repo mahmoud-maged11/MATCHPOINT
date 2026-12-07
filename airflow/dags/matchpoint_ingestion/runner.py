@@ -12,6 +12,7 @@ run goes through --recover-run-id and is a separate, deliberate step.
 from __future__ import annotations
 
 import json
+import uuid
 import os
 import re
 import subprocess
@@ -37,6 +38,7 @@ _COLLECTOR_ENV = _COMMON_ENV | frozenset({
     "PLAYWRIGHT_BROWSERS_PATH",
     "POSTGRES_HOST", "POSTGRES_PORT", "POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD",
     "REJECTION_FINGERPRINT_KEY", "SNAPSHOT_ENCRYPTION_KEY", "SNAPSHOT_DIRECTORY", "MATCHPOINT_LOCK_DIR",
+    "MATCHPOINT_COLLECTION_RUN_ID",
 })
 _DATABASE_ENV = frozenset({
     "PATH", "POSTGRES_HOST", "POSTGRES_PORT", "POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD",
@@ -172,7 +174,8 @@ class Result:
 
 def build_command(source: str, mode: str, strategy: str, endpoint: Optional[str] = None,
                   max_jobs: Optional[int] = None, max_pages: Optional[int] = None,
-                  bootstrap: bool = False, python: Optional[str] = None) -> list:
+                  bootstrap: bool = False, python: Optional[str] = None,
+                  run_id: Optional[str] = None) -> list:
     """Every flag is explicit: the CLI defaults (json storage, bounded 20/10) are traps."""
     python = resolve_collectors_python() if python is None else resolve_collectors_python({"COLLECTORS_PYTHON": python})
     if strategy not in ("bounded", "full", "incremental"):
@@ -181,6 +184,11 @@ def build_command(source: str, mode: str, strategy: str, endpoint: Optional[str]
         raise ValueError("--bootstrap only applies to incremental runs")
     if strategy == "incremental" and (source != "egyincs" or endpoint is None):
         raise ValueError("incremental is supported for egyincs with an explicit endpoint only")
+    run_id = str(uuid.uuid4()) if run_id is None else str(run_id)
+    try:
+        run_id = str(uuid.UUID(run_id))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError("run_id must be a UUID") from exc
     cmd = [python, "-m", "scrapers.main", "--source", source, "--mode", mode,
            "--storage", "postgres", "--load-strategy", strategy]
     if endpoint is not None:
@@ -272,10 +280,12 @@ def _safe_source_diagnostic(line):
 
 
 def run_collector(cmd, cwd=CODE_DIR, timeout_seconds=None, emit: Callable[[str], None] = print,
-                  env=None, grace_seconds=60) -> Result:
+                  env=None, grace_seconds=60, run_id=None) -> Result:
     """Run the CLI with an explicit environment and structured, allowlisted diagnostics."""
     validate_collectors_python(cmd[0])
     child_env = build_child_environment("collector", env)
+    if run_id is not None:
+        child_env["MATCHPOINT_COLLECTION_RUN_ID"] = str(uuid.UUID(str(run_id)))
     proc = subprocess.Popen(cmd, cwd=cwd, env=child_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True, bufsize=1, errors="replace")
     state = {"timed_out": False}
@@ -421,10 +431,12 @@ def collect(unit_source: str, mode: str, endpoint: Optional[str], strategy: str,
                 f"load and was not approved (nothing was collected; pass allow_bootstrap=true to approve it)")
         bootstrap = not has_checkpoint
         emit(_safe_event("checkpoint_checked", action="bootstrap_approved" if bootstrap else "checkpoint_found"))
-    cmd = build_command(unit_source, mode, strategy, endpoint, max_jobs, max_pages, bootstrap)
+    collection_run_id = str(uuid.uuid4())
+    cmd = build_command(unit_source, mode, strategy, endpoint, max_jobs, max_pages, bootstrap,
+                        run_id=collection_run_id)
     minutes = bounded_timeout_minutes if strategy == "bounded" else full_timeout_minutes
     emit(_safe_event("collector_started", operation="collection"))
-    res = runner(cmd, timeout_seconds=(minutes - 1) * 60, emit=emit)
+    res = runner(cmd, timeout_seconds=(minutes - 1) * 60, emit=emit, run_id=collection_run_id)
     verdict, reason = classify(res.exit_code, res.parsed)
     run_id = res.parsed.run_id
     emit(_safe_event("collector_finished", run_id=run_id or "", status=verdict))
