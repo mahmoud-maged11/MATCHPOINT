@@ -5,6 +5,7 @@ import requests
 
 from scrapers.base_scraper import BaseScraper
 from scrapers.sources.egyincs_mapper import EgyincsMapper
+from scrapers.incremental_window import IncrementalWindow, PaginationEvidence
 
 
 class EgyincsScraper(BaseScraper):
@@ -53,6 +54,7 @@ class EgyincsScraper(BaseScraper):
         page_size=20,
         max_pages=10,
         endpoint="all",
+        incremental_window=None,
     ):
 
         if max_jobs <= 0 or max_pages <= 0:
@@ -70,6 +72,15 @@ class EgyincsScraper(BaseScraper):
         self.page_size = page_size
         self.max_pages = max_pages
         self.endpoint = endpoint
+
+        if incremental_window is not None:
+            if not isinstance(incremental_window, IncrementalWindow):
+                raise TypeError("Invalid incremental window")
+            if endpoint not in {"jobs", "lp_course"}:
+                raise ValueError("Incremental collection requires one endpoint")
+
+        self.incremental_window = incremental_window
+        self.pagination_evidence = None
 
         self.company_cache = {}
         self.stats = {}
@@ -112,37 +123,67 @@ class EgyincsScraper(BaseScraper):
 
     def fetch_page(self, endpoint, page, limit):
 
+        incremental = self.incremental_window is not None
+
+        if incremental:
+            if endpoint != self.endpoint:
+                raise ValueError("Incremental endpoint mismatch")
+
+            if page == 1:
+                self.pagination_evidence = PaginationEvidence(
+                    self.incremental_window,
+                    limit,
+                )
+            elif (
+                self.pagination_evidence is None
+                or self.pagination_evidence.page_size != limit
+            ):
+                raise ValueError("Invalid incremental pagination state")
+
         fields = (
             self.JOB_FIELDS
             if endpoint == "jobs"
             else self.COURSE_FIELDS
         )
 
-        response = self.fetch(
-            endpoint,
-            {
-                "per_page": limit,
-                "page": page,
-                "orderby": "date",
-                "order": "desc",
-                "_embed": "wp:term",
-                "_fields": fields,
-            },
-        )
+        params = {
+            "per_page": limit,
+            "page": page,
+            "orderby": "date",
+            "order": "desc",
+            "_embed": "wp:term",
+            "_fields": fields + (",modified_gmt" if incremental else ""),
+        }
 
+        if incremental:
+            params.update(self.incremental_window.api_params())
+            params["orderby"] = "id"
+            params["order"] = "asc"
+
+        response = self.fetch(endpoint, params)
         records = response.json()
 
         if not isinstance(records, list):
-            raise ValueError(
-                "Unexpected Egyincs API response"
+            raise ValueError("Unexpected Egyincs API response")
+
+        raw_pages = response.headers.get("X-WP-TotalPages")
+        total_pages = int(raw_pages) if raw_pages is not None else None
+
+        if total_pages is not None and total_pages < 0:
+            raise ValueError("Invalid pagination metadata")
+
+        if incremental:
+            raw_total = response.headers.get("X-WP-Total")
+
+            if raw_total is None or total_pages is None:
+                raise ValueError("Missing incremental pagination metadata")
+
+            self.pagination_evidence.observe(
+                page=page,
+                records=records,
+                total=int(raw_total),
+                total_pages=total_pages,
             )
-
-        total_pages = response.headers.get(
-            "X-WP-TotalPages"
-        )
-
-        if total_pages is not None:
-            total_pages = int(total_pages)
 
         return records, total_pages
 
@@ -337,9 +378,29 @@ class EgyincsScraper(BaseScraper):
         self.endpoint_stop_reasons[endpoint] = stop_reason
         return opportunities
 
+    def incremental_coverage_verified(self):
+        evidence = self.pagination_evidence
+        stats = self.stats
+
+        return (
+            self.incremental_window is not None
+            and isinstance(evidence, PaginationEvidence)
+            and evidence.window == self.incremental_window
+            and evidence.boundary_verified
+            and getattr(self, "stop_reason", None) == "source_exhausted"
+            and not getattr(self, "invalid_records", ())
+            and stats.get("invalid", 0) == 0
+            and stats.get("duplicates", 0) == 0
+            and stats.get("unpublished", 0) == 0
+            and stats.get("company_access_failures", 0) == 0
+            and stats.get("company_enrichment_deferred", 0) == 0
+            and stats.get("accepted", 0) == evidence.expected_total
+        )
+
     def scrape(self):
 
         self.company_cache.clear()
+        self.pagination_evidence = None
 
         self.stats = {
             "pages": 0,
