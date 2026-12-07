@@ -8,6 +8,8 @@ from scrapers.storage import bronze
 
 
 def test_airflow_invocation_arguments_are_accepted(monkeypatch, capsys):
+    monkeypatch.setenv("REJECTION_FINGERPRINT_KEY", "test-only-rejection-fingerprint-key-32-bytes-minimum")
+    monkeypatch.setattr(bronze, "persist_running_run", lambda **kw: kw["run_id"])
     monkeypatch.setenv("MATCHPOINT_COLLECTION_RUN_ID", "00000000-0000-0000-0000-000000000099")
     monkeypatch.setattr(main, "WuzzufAPIScraper", lambda **kw: SimpleNamespace(run=lambda **kwargs: []))
     monkeypatch.setattr(bronze, "persist_collection", lambda *a, **kw: {
@@ -25,6 +27,8 @@ def test_airflow_invocation_arguments_are_accepted(monkeypatch, capsys):
 
 
 def test_proven_exhaustion_is_completed(monkeypatch, capsys):
+    monkeypatch.setenv("REJECTION_FINGERPRINT_KEY", "test-only-rejection-fingerprint-key-32-bytes-minimum")
+    monkeypatch.setattr(bronze, "persist_running_run", lambda **kw: kw["run_id"])
     monkeypatch.setenv("MATCHPOINT_COLLECTION_RUN_ID", "00000000-0000-0000-0000-000000000099")
     scraper = SimpleNamespace(run=lambda **kwargs: [], stop_reason="source_exhausted", invalid_records=[])
     monkeypatch.setattr(main, "WuzzufAPIScraper", lambda **kw: scraper)
@@ -92,6 +96,8 @@ def test_bronze_writer_rejects_retired_source_before_connect(monkeypatch):
 
 
 def test_cli_forwards_rejections_with_authoritative_run_id(monkeypatch, capsys):
+    monkeypatch.setenv("REJECTION_FINGERPRINT_KEY", "test-only-rejection-fingerprint-key-32-bytes-minimum")
+    monkeypatch.setattr(bronze, "persist_running_run", lambda **kw: kw["run_id"])
     from scrapers.utils.invalid_records import InvalidRecord
 
     run_id = "00000000-0000-0000-0000-000000000099"
@@ -177,3 +183,36 @@ def test_rejection_requires_secure_key_before_database(monkeypatch, key):
             mode="api", strategy="full", run_id=run_id,
             invalid_records=[record],
         )
+
+
+def test_scraper_failure_finalizes_registered_run(monkeypatch, capsys):
+    run_id = "00000000-0000-0000-0000-000000000099"
+    events = []
+
+    monkeypatch.setenv("REJECTION_FINGERPRINT_KEY", "test-only-rejection-fingerprint-key-32-bytes-minimum")
+    monkeypatch.setenv("MATCHPOINT_COLLECTION_RUN_ID", run_id)
+
+    def fail(**kwargs):
+        events.append("scrape")
+        raise RuntimeError("sensitive diagnostic must not leak")
+
+    monkeypatch.setattr(
+        main, "WuzzufAPIScraper",
+        lambda **kw: SimpleNamespace(run=fail),
+    )
+    monkeypatch.setattr(
+        bronze, "persist_running_run",
+        lambda **kw: events.append("registered"),
+    )
+    monkeypatch.setattr(
+        bronze, "mark_run_failed",
+        lambda **kw: events.append(("failed", kw["error_type"])) or True,
+    )
+
+    result = main.main(["--source", "wuzzuf", "--storage", "postgres"])
+    captured = capsys.readouterr()
+
+    assert result == 1
+    assert events == ["registered", "scrape", ("failed", "RuntimeError")]
+    assert "sensitive diagnostic" not in captured.err
+    assert "run_failure_recorded" in captured.err

@@ -86,7 +86,6 @@ def validate(args, parser):
 def main(argv=None):
     parser = build_parser()
     args = parser.parse_args(argv)
-    mode, scraper = validate(args, parser)
     import os
     run_id = os.environ.get("MATCHPOINT_COLLECTION_RUN_ID") if args.storage in {"postgres", "both"} else None
     if args.storage in {"postgres", "both"}:
@@ -99,7 +98,28 @@ def main(argv=None):
             parser.error("MATCHPOINT_COLLECTION_RUN_ID must be a UUID")
         if args.load_strategy == "incremental":
             parser.error("incremental collection is unsupported until checkpoint tracking is available")
+
+        if not os.environ.get("REJECTION_FINGERPRINT_KEY"):
+            parser.error("REJECTION_FINGERPRINT_KEY is required for persistent collection")
+        if len(os.environ["REJECTION_FINGERPRINT_KEY"].encode("utf-8")) < 32:
+            parser.error("REJECTION_FINGERPRINT_KEY must contain at least 32 bytes")
+
+    mode, scraper = validate(args, parser)
+    run_registered = False
+
     try:
+        if run_id is not None:
+            from scrapers.storage.bronze import persist_running_run
+            scope = args.endpoint if args.source == "egyincs" else "default"
+            persist_running_run(
+                run_id=run_id,
+                source=args.source,
+                scope=scope,
+                mode=mode,
+                strategy=args.load_strategy,
+            )
+            run_registered = True
+
         opportunities = scraper.run(run_id=run_id) if run_id is not None else scraper.run()
         stop_reason = getattr(scraper, "stop_reason", "requested_limit")
         if stop_reason == "source_exhausted" and getattr(scraper, "invalid_records", []):
@@ -127,9 +147,27 @@ def main(argv=None):
                               "rejected": evidence.get("rejected", 0), **evidence}))
         return opportunities
     except Exception as exc:
-        # Keep diagnostics bounded and omit exception text, which may contain URLs or credentials.
-        print(json.dumps({"operation": "collection", "source": args.source, "status": "failed",
-                          "run_id": run_id, "error_type": type(exc).__name__}), file=sys.stderr)
+        # Finalize through an independent transaction; never expose raw exception text.
+        failure_recorded = False
+        if run_registered:
+            try:
+                from scrapers.storage.bronze import mark_run_failed
+                failure_recorded = mark_run_failed(
+                    run_id=run_id,
+                    error_type=type(exc).__name__,
+                )
+            except Exception:
+                # Preserve the original error and suppress secondary DB diagnostics.
+                failure_recorded = False
+
+        print(json.dumps({
+            "operation": "collection",
+            "source": args.source,
+            "status": "failed",
+            "run_id": run_id,
+            "error_type": type(exc).__name__,
+            "run_failure_recorded": failure_recorded,
+        }), file=sys.stderr)
         return 1
 
 

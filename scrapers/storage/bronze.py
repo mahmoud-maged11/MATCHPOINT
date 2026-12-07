@@ -30,6 +30,43 @@ def connect():
     )
 
 
+def mark_run_failed(*, run_id, error_type):
+    """Finalize a registered running collection with sanitized error metadata."""
+    from uuid import UUID
+
+    try:
+        normalized = str(UUID(str(run_id)))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ValueError("collection run ID must be a UUID") from exc
+
+    safe_type = (
+        error_type
+        if isinstance(error_type, str)
+        and error_type.isascii()
+        and error_type.isidentifier()
+        and len(error_type) <= 80
+        else "CollectionError"
+    )
+
+    conn = connect()
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE bronze.collection_runs "
+                    "SET status='failed', finished_at=NOW(), error_message=%s "
+                    "WHERE run_id=%s AND status='running'",
+                    (safe_type, normalized),
+                )
+                updated = cur.rowcount
+        return updated == 1
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 def persist_running_run(*, run_id, source, scope, mode, strategy):
     """Create the authoritative running evidence before source collection begins."""
     from uuid import UUID
