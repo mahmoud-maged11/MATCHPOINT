@@ -78,3 +78,16 @@ PR delivery and post-merge verification.
 
 ## 11. Handoff
 Continue with runtime compatibility, protected live collection and operational acceptance.
+## Warehouse Lookup Runtime Correction
+
+- Root cause: Airflow warehouse lookup and orphan handling require psycopg 3, which was missing from the collectors environment.
+- Fix: pin psycopg[binary]==3.2.13, retain psycopg2==2.9.11, and enforce both imports during image construction.
+- Regression: 8 tests passed.
+- Image construction and pip dependency validation passed.
+- Actual PostgreSQL lookup acceptance passed for run status, details, running runs and checkpoint existence.
+- Existing bounded run: 6cb0b54c-ce13-4a6a-8f86-0daa55dcf1e6.
+- Persisted result: partial; received 5, unchanged 5, all other counters zero.
+- Historical checkpoint predecessor preserved.
+- No additional collection, database writes or downstream publication.
+- Validated image revision: 1fe7b1443c6946dc183db0eb0973e48fdb92db52.
+- Production deployment and full operational acceptance remain pending.

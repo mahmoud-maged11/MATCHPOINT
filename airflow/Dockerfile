@@ -16,7 +16,8 @@ RUN python -c "import sys; assert sys.version_info[:2] == (3, 12), sys.version"
 COPY --chown=airflow:0 scrapers/requirements.txt /tmp/collectors-requirements.txt
 RUN python -m venv /opt/collectors-venv \
     && /opt/collectors-venv/bin/python -m pip install --no-cache-dir -r /tmp/collectors-requirements.txt \
-    && /opt/collectors-venv/bin/python -m pip check
+    && /opt/collectors-venv/bin/python -m pip check \
+    && /opt/collectors-venv/bin/python -c "import psycopg, psycopg2"
 
 USER root
 RUN apt-get update \
