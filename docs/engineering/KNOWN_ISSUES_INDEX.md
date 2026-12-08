@@ -39,3 +39,18 @@ Detailed records live in `troubleshooting/`. Status reflects available evidence 
 | MP-WS01-006 | Devpost multi-unit diagnostic summary was not captured | Collector diagnostic runtime | VERIFIED for the source: corrected single-unit run emitted both status scopes; old temporary log container was unavailable during final inspection, with no source retry |
 | MP-WS01-007 | Devpost rejected-record category absent from retained aggregate evidence | Collector coverage | VERIFIED; one `missing_description` source record was rejected, 83 affected tests passed, and both declared listing scopes were traversed to observed exhaustion; detail extraction remains bounded |
 | MP-INT-001 | PR #5 Compose conflict omitted retained SQL Server named-volume declaration | Isolated PR compatibility | FIXED in isolated worktree; read-only Compose parsing passes; no services started |
+
+## WS03-P00 runtime findings - 2026-12-08
+
+- RESOLVED: standalone PowerShell guard variables were missing.
+  Self-contained execution blocks corrected the invocation.
+- RESOLVED: Docker metadata inspection failed with exit 64.
+  Separate inspections passed without weakening isolation.
+- RESOLVED: dotenv historical-version mismatch. Version 1.2.4
+  passed functional and regression validation and was pinned.
+- OPEN: specialized dependency vulnerability assessment unavailable.
+- OPEN: complete transitive dependency and base-image locking.
+- OPEN: retain a reusable database roundtrip acceptance harness.
+- DEFERRED TO WS03-P01: full loader publication, coverage,
+  reconciliation, activation and rollback acceptance.
+- DEFERRED TO WS03-P02: backend and Power BI consumer acceptance.
