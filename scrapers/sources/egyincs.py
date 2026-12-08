@@ -123,7 +123,23 @@ class EgyincsScraper(BaseScraper):
                 "Egyincs API URL disallowed by robots.txt"
             )
 
-        return self.client.get(url, params=params)
+        try:
+            return self.client.get(url, params=params)
+        except requests.HTTPError as exc:
+            response = exc.response
+            status = response.status_code if response is not None else 0
+            if type(status) is not int or not 100 <= status <= 599:
+                status = 0
+            operation = "company" if endpoint.startswith("company/") else "listing"
+            page = (params or {}).get("page", 0)
+            if type(page) is not int or page < 0:
+                page = 0
+            self.logger.error(
+                "MATCHPOINT_SOURCE_DIAGNOSTIC rule_id=egyincs_http_failure"
+                " | operation=%s | http_status=%d | page=%d",
+                operation, status, page,
+            )
+            raise
 
     def fetch_page(self, endpoint, page, limit):
 
@@ -324,6 +340,20 @@ class EgyincsScraper(BaseScraper):
                     KeyError,
                     AttributeError,
                 ) as exc:
+
+                    reason = {
+                        "Missing or ambiguous opportunity type": "opportunity_type",
+                        "Missing opportunity title": "title",
+                        "Missing source URL": "source_url",
+                        "Invalid Egyincs source URL": "source_url",
+                        "Invalid source ID": "source_id",
+                    }.get(str(exc), "other_validation")
+
+                    self.logger.warning(
+                        "MATCHPOINT_SOURCE_DIAGNOSTIC rule_id=egyincs_invalid_record"
+                        " | reason=%s | page=%d",
+                        reason, page,
+                    )
 
                     self.stats["invalid"] += 1
 
