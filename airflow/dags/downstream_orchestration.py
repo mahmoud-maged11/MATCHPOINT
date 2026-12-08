@@ -591,6 +591,100 @@ def _finish_output_drainers(
     )
 
 
+def build_downstream_child_environment(
+    command: Sequence[str],
+) -> dict[str, str]:
+    """Restrict credentials to their intended downstream subprocess."""
+    common = {
+        "PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL",
+        "LC_CTYPE", "TZ", "TMPDIR", "TEMP", "TMP",
+        "SYSTEMROOT", "SystemRoot", "WINDIR", "COMSPEC",
+        "PATHEXT", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
+        "PYTHONPATH", "PYTHONUTF8", "PYTHONIOENCODING",
+        "PYTHONUNBUFFERED", "VIRTUAL_ENV",
+        "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE",
+    }
+
+    dbt = {
+        "POSTGRES_HOST", "POSTGRES_PORT", "POSTGRES_DB",
+        "POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_TEST_DB",
+        "DBT_TARGET", "DBT_SCHEMA", "DBT_THREADS",
+        "DBT_TARGET_PATH", "DBT_LOG_PATH", "MATCHPOINT_DBT_JIT",
+        "MATCHPOINT_SUBPROCESS_TIMEOUT_SECONDS",
+        "PGOPTIONS",
+    }
+
+    loader = {
+        "PG_HOST", "PG_PORT", "PG_DATABASE",
+        "PG_USER", "PG_PASSWORD", "PG_GOLD_SCHEMA",
+        "CH_HOST", "CH_PORT", "CH_DATABASE",
+        "CH_USER", "CH_PASSWORD",
+        "CLICKHOUSE_HOST", "CLICKHOUSE_PORT", "CLICKHOUSE_DB",
+        "CLICKHOUSE_USER", "CLICKHOUSE_PASSWORD",
+    }
+
+    allowed = set(common)
+    script = Path(command[1]).name if len(command) > 1 else ""
+
+    if script == "run_dbt.py":
+        allowed.update(dbt)
+    elif script == "gold_loader.py":
+        allowed.update(loader)
+
+    environment = {
+        key: value for key, value in os.environ.items()
+        if key in allowed
+    }
+
+    if script == "gold_loader.py":
+        runtime_environment = os.environ.get(
+            "MATCHPOINT_ENVIRONMENT", ""
+        ).strip().lower()
+
+        environment["MATCHPOINT_ENVIRONMENT"] = runtime_environment
+
+        if runtime_environment == "production":
+            required = (
+                "PG_HOST", "PG_PORT", "PG_DATABASE",
+                "PG_USER", "PG_PASSWORD",
+                "CH_HOST", "CH_PORT", "CH_DATABASE",
+                "CH_USER", "CH_PASSWORD",
+            )
+
+            if any(not environment.get(key) for key in required):
+                raise ConfigurationError(
+                    "Dedicated production loader configuration is incomplete"
+                )
+
+            if (
+                environment["PG_USER"] == os.environ.get("POSTGRES_USER")
+                or environment["PG_PASSWORD"] == os.environ.get("POSTGRES_PASSWORD")
+            ):
+                raise ConfigurationError(
+                    "Production loader credentials must be isolated"
+                )
+
+            environment["MATCHPOINT_PROCESS_TREE_ROOT"] = "1"
+            return environment
+
+        if "MATCHPOINT_ALLOW_GOLD_SCHEMA_DISCOVERY" in os.environ:
+            environment["MATCHPOINT_ALLOW_GOLD_SCHEMA_DISCOVERY"] = (
+                os.environ["MATCHPOINT_ALLOW_GOLD_SCHEMA_DISCOVERY"]
+            )
+
+        for target, fallback in (
+            ("PG_HOST", "POSTGRES_HOST"),
+            ("PG_PORT", "POSTGRES_PORT"),
+            ("PG_DATABASE", "POSTGRES_DB"),
+            ("PG_USER", "POSTGRES_USER"),
+            ("PG_PASSWORD", "POSTGRES_PASSWORD"),
+        ):
+            if target not in environment and fallback in os.environ:
+                environment[target] = os.environ[fallback]
+
+    environment["MATCHPOINT_PROCESS_TREE_ROOT"] = "1"
+    return environment
+
 def _run_owned_process(
     command: Sequence[str],
     cwd: Path,
@@ -615,10 +709,7 @@ def _run_owned_process(
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
-        env={
-            **os.environ,
-            "MATCHPOINT_PROCESS_TREE_ROOT": "1",
-        },
+        env=build_downstream_child_environment(command),
     )
     collectors, threads = _start_output_drainers(process)
     failure: BaseException | None = None
@@ -679,6 +770,89 @@ def run_command(
     )
 
 
+def verify_packaged_provenance(
+    repo_root: Path,
+    declared_git_sha: str,
+) -> str:
+    """Verify packaged runtime identity and source integrity."""
+    import hashlib
+    import json
+
+    manifest_path = repo_root / "runtime-provenance.json"
+
+    try:
+        manifest = json.loads(
+            manifest_path.read_text(encoding="utf-8")
+        )
+
+        runtime_sha = manifest["git_sha"]
+        files = manifest["files"]
+
+        if not re.fullmatch(r"[0-9a-f]{40}", runtime_sha):
+            raise ValueError("Invalid runtime revision")
+
+        if not runtime_sha.startswith(declared_git_sha.lower()):
+            raise ConfigurationError(
+                "Runtime Git provenance does not match handoff metadata"
+            )
+
+        if not isinstance(files, dict) or not files:
+            raise ValueError("Missing runtime inventory")
+
+        roots = (
+            repo_root / "scrapers",
+            repo_root / "database",
+            repo_root / "dbt",
+            repo_root / "clickhouse_loader",
+            repo_root / "clickhouse" / "contracts",
+            Path("/opt/airflow/dags"),
+        )
+
+        allowed = {
+            (repo_root / "matchpoint_process_tree.py").resolve()
+        }
+
+        for root in roots:
+            for path in root.rglob("*"):
+                if not path.is_file():
+                    continue
+                if any(
+                    part in {
+                        "__pycache__", "target", "logs",
+                        ".pytest_cache", "dbt_packages"
+                    }
+                    for part in path.relative_to(root).parts
+                ):
+                    continue
+                if path.suffix == ".pyc":
+                    continue
+                allowed.add(path.resolve())
+
+        expected = {str(path) for path in allowed}
+
+        if set(files) != expected:
+            raise ValueError("Runtime inventory mismatch")
+
+        for filename, digest in files.items():
+            path = Path(filename)
+
+            if not re.fullmatch(r"[0-9a-f]{64}", digest):
+                raise ValueError("Invalid source digest")
+
+            actual = hashlib.sha256(path.read_bytes()).hexdigest()
+
+            if actual != digest:
+                raise ValueError("Runtime source integrity mismatch")
+
+    except ConfigurationError:
+        raise
+    except (OSError, ValueError, KeyError, TypeError):
+        raise ConfigurationError(
+            "Packaged runtime provenance could not be verified"
+        ) from None
+
+    return runtime_sha
+
 def verify_runtime_git_provenance(
     repo_root: Path,
     declared_git_sha: str,
@@ -692,6 +866,12 @@ def verify_runtime_git_provenance(
 
     if not re.fullmatch(r"[0-9a-fA-F]{7,64}", declared_git_sha):
         raise ConfigurationError("Declared Git provenance is invalid")
+
+    if (os.environ.get("MATCHPOINT_PACKAGED_RUNTIME") == "1" or (repo_root / "runtime-provenance.json").exists()):
+        return verify_packaged_provenance(
+            repo_root, declared_git_sha
+        )
+
     try:
         result = subprocess.run(
             ["git", "rev-parse", "--verify", "HEAD"],
