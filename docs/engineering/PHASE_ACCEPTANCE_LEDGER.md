@@ -8,7 +8,8 @@ Section 21 applies to all 65 phases and ten workstreams. Each phase must publish
 | WS01-P02 | COMPLETE_SCOPED | PASSED | PASSED | PASSED_FIXTURE | PASSED_ISOLATED | PASSED_BOUNDED | ACCEPTED_SCOPED | MERGED_PR_17 |
 | WS01-P03 | COMPLETE_SCOPED | PASSED | PASSED | PASSED_SCOPED | PASSED_ISOLATED | PASSED_BOUNDED | ACCEPTED_SCOPED | MERGED_PR_18 |
 | WS01-P04 | COMPLETE_SCOPED | PASSED | PASSED | PASSED_SCOPED | PASSED_ISOLATED | PASSED_BOUNDED | ACCEPTED_SCOPED | MERGED_PR_19 |
-| WS02-P00 | COMPLETE_SCOPED | PASSED_SCOPED | PASSED | PASSED_ISOLATED | PASSED_FINAL_IMAGE | PASSED_ISOLATED | ACCEPTED_SCOPED | PENDING |
+| WS02-P00 | COMPLETE_SCOPED | PASSED_SCOPED | PASSED | PASSED_ISOLATED | PASSED_FINAL_IMAGE | PASSED_ISOLATED | ACCEPTED_SCOPED | MERGED_PR_20 |
+| WS02-P01 | COMPLETE_SCOPED | PASSED | PASSED_DBT_SQL_CASES | PASSED_ISOLATED | PASSED | PASSED_HISTORICAL_REAL_DATA_REPLAY | ACCEPTED_SCOPED | PENDING |
 
 WS01-P01 detail and evidence are in [the phase checkpoint](WS01_P01_SOURCE_COVERAGE_EXTRACTION.md). All seven units have bounded extraction evidence. NTI final current-code acceptance returned 20 records, three listing pages, zero missing required fields, invalid or unsupported records, requested_limit and exit 0. Eight acceptance guard scenarios passed. Earlier NTI timeouts remain documented with unconfirmed root cause; Devpost had one malformed record. Full collection is not certified. Final security review passed. PR #16 merged. Phase commit 2062036951b9f9e1c726cf00a0a61ca4fa7ffc06 verified as an ancestor of main cca6407ed7963e8220a13ed42a94a11df0b38fe6.
 
@@ -42,3 +43,13 @@ WS02 is consolidated into four approved phases.
 The overall roadmap phase count requires reconciliation.
 
 WS02-P00 evidence: [Database Foundation](WS02_P00_DATABASE_FOUNDATION.md).
+
+
+WS02-P00 delivery verified: PR20, main
+9448f62f80d6d6892beb68f319a2f0deceebaf0e.
+
+WS02-P01 evidence: [Bronze and Silver Integration](WS02_P01_BRONZE_SILVER_INTEGRATION.md).
+44 models, 6 seeds and 506 dbt tests passed.
+Two targeted fixture regression tests passed.
+Canonical mapping and Bronze content parity passed.
+Downstream release compatibility remains a publication gate.

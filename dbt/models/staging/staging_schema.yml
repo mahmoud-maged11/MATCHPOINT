@@ -5,7 +5,8 @@ models:
     description: >
       One-to-one staging view over bronze.source_listings with explicit column selection,
       safe whitespace trimming, empty-string-to-NULL normalization on optional text columns,
-      and preservation of raw payloads, source attribution, and NULL vs empty JSONB arrays.
+      and exact preservation of source identity, original raw evidence,
+      raw payloads, and NULL vs empty JSONB arrays.
     columns:
       - name: source_listing_id
         description: "Primary key UUID from bronze.source_listings."
@@ -17,15 +18,16 @@ models:
         data_tests:
           - not_null
           - accepted_values:
-              values:
-                - wuzzuf
-                - forasna
-                - egyincs
-                - itida
-                - nti
-                - bayt
-                - devpost
-                - un_volunteers
+              arguments:
+                values:
+                  - wuzzuf
+                  - forasna
+                  - egyincs
+                  - itida
+                  - nti
+                  - bayt
+                  - devpost
+                  - un_volunteers
       - name: source_opportunity_id
         description: "Non-empty source-provided identifier."
         data_tests:
@@ -47,67 +49,72 @@ models:
         data_tests:
           - not_null
           - accepted_values:
-              values:
-                - job
-                - internship
-                - graduate_program
-                - training
-                - scholarship
-                - grant
-                - competition
-                - hackathon
-                - freelance
-                - volunteering
-                - event
+              arguments:
+                values:
+                  - job
+                  - internship
+                  - graduate_program
+                  - training
+                  - scholarship
+                  - grant
+                  - competition
+                  - hackathon
+                  - freelance
+                  - volunteering
+                  - event
       - name: experience_level
         description: "Standardized experience level when present."
         data_tests:
           - accepted_values:
-              values:
-                - entry_level
-                - junior
-                - mid_level
-                - senior
-                - lead
-                - manager
-                - executive
-                - unknown
+              arguments:
+                values:
+                  - entry_level
+                  - junior
+                  - mid_level
+                  - senior
+                  - lead
+                  - manager
+                  - executive
+                  - unknown
               config:
                 where: "experience_level IS NOT NULL"
       - name: salary_period
         description: "Standardized salary period when present."
         data_tests:
           - accepted_values:
-              values:
-                - hourly
-                - daily
-                - weekly
-                - monthly
-                - yearly
-                - project
-                - unknown
+              arguments:
+                values:
+                  - hourly
+                  - daily
+                  - weekly
+                  - monthly
+                  - yearly
+                  - project
+                  - unknown
               config:
                 where: "salary_period IS NOT NULL"
       - name: published_at_precision
         description: "Date precision for published_at when present."
         data_tests:
           - accepted_values:
-              values:
-                - exact
-                - date_only
-                - relative
-                - unknown
+              arguments:
+                values:
+                  - exact
+                  - date_only
+                  - relative
+                  - unknown
               config:
                 where: "published_at_precision IS NOT NULL"
       - name: deadline_precision
         description: "Date precision for deadline when present."
         data_tests:
           - accepted_values:
-              values:
-                - exact
-                - date_only
-                - relative
-                - unknown
+              arguments:
+                values:
+                  - exact
+                  - date_only
+                  - relative
+                  - unknown
               config:
                 where: "deadline_precision IS NOT NULL"
       - name: observed_status
@@ -115,11 +122,12 @@ models:
         data_tests:
           - not_null
           - accepted_values:
-              values:
-                - active
-                - expired
-                - closed
-                - unknown
+              arguments:
+                values:
+                  - active
+                  - expired
+                  - closed
+                  - unknown
       - name: collected_at
         data_tests:
           - not_null
@@ -136,8 +144,9 @@ models:
         data_tests:
           - not_null
           - accepted_values:
-              values: [1]
-              quote: false
+              arguments:
+                values: ["{{ var('supported_hash_version') }}"]
+                quote: false
       - name: content_version
         data_tests:
           - not_null
@@ -145,8 +154,9 @@ models:
         data_tests:
           - not_null
           - relationships:
-              to: ref('stg_bronze__collection_runs')
-              field: run_id
+              arguments:
+                to: ref('stg_bronze__collection_runs')
+                field: run_id
       - name: raw_payload
         data_tests:
           - not_null
@@ -162,8 +172,9 @@ models:
         data_tests:
           - not_null
           - relationships:
-              to: ref('stg_bronze__source_listings')
-              field: source_listing_id
+              arguments:
+                to: ref('stg_bronze__source_listings')
+                field: source_listing_id
       - name: content_version
         data_tests:
           - not_null
@@ -174,17 +185,22 @@ models:
         data_tests:
           - not_null
           - accepted_values:
-              values: [1]
-              quote: false
+              arguments:
+                values: ["{{ var('supported_hash_version') }}"]
+                quote: false
       - name: contract_version
         data_tests:
           - not_null
+          - accepted_values:
+              arguments:
+                values: ["{{ var('contract_version') }}"]
       - name: collection_run_id
         data_tests:
           - not_null
           - relationships:
-              to: ref('stg_bronze__collection_runs')
-              field: run_id
+              arguments:
+                to: ref('stg_bronze__collection_runs')
+                field: run_id
       - name: standardized_payload
         data_tests:
           - not_null
@@ -203,15 +219,16 @@ models:
         data_tests:
           - not_null
           - accepted_values:
-              values:
-                - wuzzuf
-                - forasna
-                - egyincs
-                - itida
-                - nti
-                - bayt
-                - devpost
-                - un_volunteers
+              arguments:
+                values:
+                  - wuzzuf
+                  - forasna
+                  - egyincs
+                  - itida
+                  - nti
+                  - bayt
+                  - devpost
+                  - un_volunteers
       - name: collection_scope
         data_tests:
           - not_null
@@ -219,32 +236,38 @@ models:
         data_tests:
           - not_null
           - accepted_values:
-              values:
-                - api
-                - html
-                - live
+              arguments:
+                values:
+                  - api
+                  - html
+                  - live
       - name: run_status
         data_tests:
           - not_null
           - accepted_values:
-              values:
-                - running
-                - completed
-                - partial
-                - failed
-                - aborted
+              arguments:
+                values:
+                  - running
+                  - completed
+                  - partial
+                  - failed
+                  - aborted
       - name: started_at
         data_tests:
           - not_null
       - name: contract_version
         data_tests:
           - not_null
+          - accepted_values:
+              arguments:
+                values: ["{{ var('contract_version') }}"]
       - name: hash_version
         data_tests:
           - not_null
           - accepted_values:
-              values: [1]
-              quote: false
+              arguments:
+                values: ["{{ var('supported_hash_version') }}"]
+                quote: false
 
   - name: stg_bronze__invalid_records
     description: "One-to-one staging view over bronze.invalid_records retained separately from accepted listings (ADR-009, ADR-046)."
@@ -257,18 +280,20 @@ models:
         data_tests:
           - not_null
           - relationships:
-              to: ref('stg_bronze__collection_runs')
-              field: run_id
+              arguments:
+                to: ref('stg_bronze__collection_runs')
+                field: run_id
       - name: failure_stage
         data_tests:
           - not_null
           - accepted_values:
-              values:
-                - extraction
-                - mapping
-                - validation
-                - identity
-                - ingestion
+              arguments:
+                values:
+                  - extraction
+                  - mapping
+                  - validation
+                  - identity
+                  - ingestion
       - name: error_code
         data_tests:
           - not_null
