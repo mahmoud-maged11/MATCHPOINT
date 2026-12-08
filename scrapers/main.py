@@ -24,9 +24,9 @@ def build_parser():
     parser.add_argument("--html-path")
     parser.add_argument("--details-dir")
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--max-jobs", type=int, default=20)
+    parser.add_argument("--max-jobs", type=int, default=None)
     parser.add_argument("--page-size", type=int, default=20)
-    parser.add_argument("--max-pages", type=int, default=10)
+    parser.add_argument("--max-pages", type=int, default=None)
     parser.add_argument("--endpoint", choices=["all", "jobs", "lp_course"])
     return parser
 
@@ -102,6 +102,17 @@ def validate(args, parser, incremental_window=None, *, validation_only=False):
 def main(argv=None):
     parser = build_parser()
     args = parser.parse_args(argv)
+
+    for field in ("max_jobs", "max_pages"):
+        value = getattr(args, field)
+        if value is not None and value <= 0:
+            parser.error(f"{field} must be positive")
+
+    if args.load_strategy == "bounded":
+        if args.max_jobs is None:
+            args.max_jobs = 20
+        if args.max_pages is None:
+            args.max_pages = 10
     import os
     run_id = os.environ.get("MATCHPOINT_COLLECTION_RUN_ID") if args.storage in {"postgres", "both"} else None
     if args.storage in {"postgres", "both"}:
@@ -172,7 +183,7 @@ def main(argv=None):
         if stop_reason == "source_exhausted" and getattr(scraper, "invalid_records", []):
             stop_reason = "parsing_error"
         if stop_reason not in {"source_exhausted", "requested_limit", "repeated_page",
-                               "unsupported_record", "parsing_error"}:
+                               "unsupported_record", "parsing_error", "source_error"}:
             raise ValueError("Invalid collection stop reason")
 
         if checkpoint_intent is not None:

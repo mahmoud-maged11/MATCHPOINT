@@ -2,6 +2,10 @@ from datetime import datetime, timezone
 
 import requests
 
+from scrapers.collection_limits import (
+    validate_limit, limit_reached, below_limit,
+    remaining_limit, limited_page_size, page_numbers,
+)
 from scrapers.base_scraper import BaseScraper
 from scrapers.models import Opportunity
 from scrapers.sources.wuzzuf_mapper import WuzzufMapper
@@ -18,14 +22,12 @@ class WuzzufAPIScraper(BaseScraper):
 
         super().__init__("wuzzuf")
 
-        if max_jobs <= 0:
-            raise ValueError("max_jobs must be positive")
+        validate_limit(max_jobs, "max_jobs")
 
         if not 1 <= page_size <= 20:
             raise ValueError("page_size must be 1-20")
 
-        if max_pages <= 0:
-            raise ValueError("max_pages must be positive")
+        validate_limit(max_pages, "max_pages")
 
         self.max_jobs = max_jobs
         self.page_size = page_size
@@ -177,14 +179,14 @@ class WuzzufAPIScraper(BaseScraper):
         offset = 0
         self.stop_reason = "requested_limit"
 
-        for page_number in range(self.max_pages):
+        for page_number in page_numbers(self.max_pages, start=0):
 
-            remaining = self.max_jobs - len(opportunities)
+            remaining = remaining_limit(self.max_jobs, len(opportunities))
 
-            if remaining <= 0:
+            if remaining == 0:
                 break
 
-            limit = min(self.page_size, remaining)
+            limit = limited_page_size(self.page_size, remaining)
 
             records = self.fetch_page(offset, limit)
 
@@ -207,7 +209,7 @@ class WuzzufAPIScraper(BaseScraper):
 
             for job in records:
 
-                if len(opportunities) >= self.max_jobs:
+                if limit_reached(len(opportunities), self.max_jobs):
                     break
 
                 api_id = None

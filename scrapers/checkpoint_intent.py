@@ -6,6 +6,7 @@ from scrapers.incremental_window import (
     IncrementalWindow,
     format_utc,
     parse_modified_gmt,
+    parse_checkpoint_watermark,
     require_utc,
 )
 
@@ -113,10 +114,8 @@ class CheckpointIntent:
             if checkpoint["type"] != "timestamp":
                 raise ValueError("Incremental collection requires a timestamp checkpoint")
             value = checkpoint["value"]
-            if not isinstance(value, dict) or set(value) != {"modified_gmt"}:
-                raise ValueError("Invalid persisted checkpoint value")
             previous_run_id = UUID(str(checkpoint["last_successful_run_id"]))
-            previous_watermark = parse_modified_gmt(value["modified_gmt"])
+            previous_watermark = parse_checkpoint_watermark(value)
 
         window = IncrementalWindow.from_checkpoint(
             previous_watermark,

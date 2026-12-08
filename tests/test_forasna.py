@@ -325,3 +325,18 @@ def test_invalid_limits():
 
     with pytest.raises(ValueError):
         ForasnaScraper(max_pages=0)
+
+
+
+def test_ws04_unlimited_forasna():
+    scraper = make_scraper({
+        SEARCH: search_html([1, 2], NEXT),
+        NEXT: search_html([3]),
+        job_url(1): detail_html(1),
+        job_url(2): detail_html(2),
+        job_url(3): detail_html(3),
+    }, max_jobs=None, max_pages=None)
+
+    assert len(scraper.run()) == 3
+    assert scraper.stats["pages"] == 2
+    assert scraper.stop_reason == "source_exhausted"

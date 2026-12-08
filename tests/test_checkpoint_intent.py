@@ -1,4 +1,4 @@
-﻿from datetime import datetime, timezone
+from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 import pytest
@@ -34,6 +34,49 @@ def test_existing_checkpoint_builds_incremental_intent():
     assert intent.target_watermark == datetime(
         2026, 12, 7, 9, 58, tzinfo=timezone.utc
     )
+
+
+def test_legacy_checkpoint_builds_incremental_intent():
+    checkpoint = {
+        "type": "timestamp",
+        "value": {"timestamp": "2026-12-07T09:00:00+00:00"},
+        "last_successful_run_id": str(PREVIOUS_RUN_ID),
+    }
+
+    intent = CheckpointIntent.build(
+        run_id=RUN_ID,
+        source_name="egyincs",
+        collection_scope="lp_course",
+        checkpoint=checkpoint,
+        bootstrap=False,
+        now=NOW,
+    )
+
+    assert intent.previous_run_id == PREVIOUS_RUN_ID
+    assert intent.previous_watermark == datetime(
+        2026, 12, 7, 9, 0, tzinfo=timezone.utc
+    )
+
+
+def test_ambiguous_checkpoint_keys_rejected():
+    checkpoint = {
+        "type": "timestamp",
+        "value": {
+            "timestamp": "2026-12-07T09:00:00Z",
+            "modified_gmt": "2026-12-07T09:00:00Z",
+        },
+        "last_successful_run_id": str(PREVIOUS_RUN_ID),
+    }
+
+    with pytest.raises(ValueError):
+        CheckpointIntent.build(
+            run_id=RUN_ID,
+            source_name="egyincs",
+            collection_scope="jobs",
+            checkpoint=checkpoint,
+            bootstrap=False,
+            now=NOW,
+        )
 
 
 def test_missing_checkpoint_requires_explicit_bootstrap():

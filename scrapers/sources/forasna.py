@@ -6,6 +6,10 @@ import requests
 
 from bs4 import BeautifulSoup
 
+from scrapers.collection_limits import (
+    validate_limit, limit_reached, below_limit,
+    remaining_limit, limited_page_size, page_numbers,
+)
 from scrapers.base_scraper import BaseScraper
 from scrapers.models import Opportunity
 from scrapers.sources.forasna_mapper import ForasnaMapper
@@ -28,11 +32,9 @@ class ForasnaScraper(BaseScraper):
         max_jobs=20,
         max_pages=10,
     ):
-        if max_jobs < 1:
-            raise ValueError("max_jobs must be positive")
+        validate_limit(max_jobs, "max_jobs")
 
-        if max_pages < 1:
-            raise ValueError("max_pages must be positive")
+        validate_limit(max_pages, "max_pages")
 
         super().__init__("forasna")
 
@@ -149,8 +151,8 @@ class ForasnaScraper(BaseScraper):
 
         while (
             page_url
-            and self.stats["pages"] < self.max_pages
-            and len(opportunities) < self.max_jobs
+            and below_limit(self.stats["pages"], self.max_pages)
+            and below_limit(len(opportunities), self.max_jobs)
         ):
 
             if page_url in visited_pages:
@@ -191,7 +193,7 @@ class ForasnaScraper(BaseScraper):
 
             for source_id, job_url in links.items():
 
-                if len(opportunities) >= self.max_jobs:
+                if limit_reached(len(opportunities), self.max_jobs):
                     break
 
                 if source_id in seen_ids:
@@ -296,7 +298,7 @@ class ForasnaScraper(BaseScraper):
                 self.stop_reason = "repeated_page"
                 break
 
-            if len(opportunities) >= self.max_jobs:
+            if limit_reached(len(opportunities), self.max_jobs):
                 if len(links) == new_ids and self.extract_next_page(soup) is None:
                     self.stop_reason = "source_exhausted"
                 break

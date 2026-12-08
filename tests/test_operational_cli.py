@@ -393,3 +393,60 @@ def test_incremental_cli_rejects_unsupported_execution(
         main.main([*args, "--load-strategy", "incremental"])
 
     assert not events
+
+
+@pytest.mark.parametrize("strategy,extra,expected", [
+    ("bounded", [], (20, 10)),
+    ("bounded", ["--max-jobs", "7", "--max-pages", "3"], (7, 3)),
+    ("full", [], (None, None)),
+    ("full", ["--max-jobs", "7"], (7, None)),
+])
+def test_ws04_cli_limits(monkeypatch, strategy, extra, expected):
+    captured = {}
+
+    def factory(**kwargs):
+        captured.update(kwargs)
+        return SimpleNamespace(
+            run=lambda **kw: [],
+            stop_reason="requested_limit",
+            invalid_records=[],
+        )
+
+    monkeypatch.setattr(main, "WuzzufAPIScraper", factory)
+
+    main.main([
+        "--source", "wuzzuf", "--mode", "api",
+        "--storage", "json", "--load-strategy", strategy,
+        *extra,
+    ])
+
+    assert (captured["max_jobs"], captured["max_pages"]) == expected
+
+
+@pytest.mark.parametrize("endpoint", ["jobs", "lp_course"])
+def test_ws04_incremental_unlimited(incremental_cli, endpoint):
+    state, events, invoke = incremental_cli
+
+    assert invoke(endpoint) == []
+
+    calls = dict(events)
+    assert calls["collector"]["max_jobs"] is None
+    assert calls["collector"]["max_pages"] is None
+    assert calls["persist"]["status"] == "completed"
+
+
+def test_ws04_source_error_remains_partial(incremental_cli):
+    state, events, invoke = incremental_cli
+    state["stop_reason"] = "source_error"
+
+    assert invoke() == []
+
+    calls = dict(events)
+    assert calls["persist"]["status"] == "partial"
+
+
+@pytest.mark.parametrize("flag", ["--max-jobs", "--max-pages"])
+@pytest.mark.parametrize("value", ["0", "-1"])
+def test_ws04_invalid_limits_rejected(flag, value):
+    with pytest.raises(SystemExit):
+        main.main(["--source", "wuzzuf", flag, value])

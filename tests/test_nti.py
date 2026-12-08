@@ -518,3 +518,14 @@ def test_invalid_limits(max_jobs, max_pages):
             max_jobs=max_jobs,
             max_pages=max_pages,
         )
+
+
+
+def test_ws04_unlimited_nti(scraper):
+    scraper.max_jobs = None
+    scraper.max_pages = None
+    configure_live_mock(scraper)
+
+    assert len(scraper.run()) == 3
+    assert scraper.stats["listing_pages"] == 3
+    assert scraper.stop_reason == "source_exhausted"

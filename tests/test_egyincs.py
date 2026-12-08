@@ -393,3 +393,55 @@ def test_job_fields_configuration():
     assert required_fields.issubset(set(fields))
     assert "" not in fields
     assert len(fields) == len(set(fields))
+
+
+
+def test_ws04_unlimited_egyincs():
+    scraper = make_scraper(
+        endpoint="jobs",
+        max_jobs=None,
+        max_pages=None,
+        page_size=2,
+    )
+    scraper.fetch_page = Mock(
+        side_effect=lambda endpoint, page, limit: (
+            [
+                make_record(i)
+                for i in range(
+                    (page - 1) * 2 + 1,
+                    min(page * 2 + 1, 26),
+                )
+            ],
+            13,
+        )
+    )
+
+    assert len(scraper.run()) == 25
+    assert scraper.stats["pages"] == 13
+    assert scraper.stop_reason == "source_exhausted"
+
+
+def test_ws04_truncated_final_page_is_partial():
+    scraper = make_scraper(
+        endpoint="jobs", max_jobs=3, page_size=2
+    )
+    scraper.fetch_page = Mock(side_effect=[
+        ([make_record(1), make_record(2)], 2),
+        ([make_record(3), make_record(4)], 2),
+    ])
+
+    assert len(scraper.run()) == 3
+    assert scraper.stop_reason == "requested_limit"
+
+
+def test_ws04_exact_final_page_is_complete():
+    scraper = make_scraper(
+        endpoint="jobs", max_jobs=4, page_size=2
+    )
+    scraper.fetch_page = Mock(side_effect=[
+        ([make_record(1), make_record(2)], 2),
+        ([make_record(3), make_record(4)], 2),
+    ])
+
+    assert len(scraper.run()) == 4
+    assert scraper.stop_reason == "source_exhausted"

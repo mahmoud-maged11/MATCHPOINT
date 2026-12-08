@@ -525,3 +525,36 @@ def test_invalid_configuration(kwargs):
     with pytest.raises(ValueError):
 
         ITIDAScraper(**kwargs)
+
+
+
+def test_ws04_unlimited_itida(scraper):
+    scraper.max_jobs = None
+    scraper.max_pages = None
+
+    configure_fetch(
+        scraper,
+        event_listing=make_event_listing(next_page=2),
+        program_listing=f'<main><a href="{PROGRAM_URL}">Training</a></main>'
+    )
+    scraper.client.post.return_value = Mock(
+        url=scraper.EVENTS_URL,
+        text=make_event_listing(
+            slugs=("second-event", "third-event")
+        )
+    )
+
+    assert len(scraper.run()) == 4
+    assert scraper.stats["event_pages"] == 2
+    assert scraper.stop_reason == "source_exhausted"
+    scraper.client.post.assert_called_once()
+
+
+def test_ws04_unlimited_itida_unsupported_blocks_completion(scraper):
+    scraper.max_jobs = None
+    scraper.max_pages = None
+    configure_fetch(scraper)
+
+    assert len(scraper.run()) == 2
+    assert scraper.stats["unsupported"] > 0
+    assert scraper.stop_reason == "unsupported_record"

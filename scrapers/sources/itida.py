@@ -6,6 +6,10 @@ from urllib.robotparser import RobotFileParser
 
 from bs4 import BeautifulSoup
 
+from scrapers.collection_limits import (
+    validate_limit, limit_reached, below_limit,
+    remaining_limit, limited_page_size, page_numbers,
+)
 from scrapers.base_scraper import BaseScraper
 from scrapers.sources.itida_mapper import ITIDAMapper
 
@@ -31,11 +35,9 @@ class ITIDAScraper(BaseScraper):
         max_pages=10
     ):
 
-        if max_jobs < 1:
-            raise ValueError("max_jobs must be positive")
+        validate_limit(max_jobs, "max_jobs")
 
-        if max_pages < 1:
-            raise ValueError("max_pages must be positive")
+        validate_limit(max_pages, "max_pages")
 
         super().__init__("itida")
 
@@ -370,7 +372,7 @@ class ITIDAScraper(BaseScraper):
 
         for url in links:
 
-            if len(results) >= limit:
+            if limit_reached(len(results), limit):
                 break
 
             opportunity = self.collect_detail(
@@ -380,7 +382,7 @@ class ITIDAScraper(BaseScraper):
             if opportunity is not None:
                 results.append(opportunity)
 
-        self.program_stop_reason = ("requested_limit" if len(results) >= limit
+        self.program_stop_reason = ("requested_limit" if limit_reached(len(results), limit)
                                     and len(seen_ids) < len(links) else "source_exhausted")
         return results
 
@@ -400,7 +402,7 @@ class ITIDAScraper(BaseScraper):
 
         discovered = set()
 
-        for page in range(1, self.max_pages + 1):
+        for page in page_numbers(self.max_pages):
 
             self.stats["event_pages"] += 1
 
@@ -441,13 +443,13 @@ class ITIDAScraper(BaseScraper):
 
             # Preserve the listing session and its state
             # before requesting individual detail pages.
-            remaining = limit - len(results)
+            remaining = remaining_limit(limit, len(results))
 
             next_soup = None
 
             if (
-                page < self.max_pages
-                and len(new_links) < remaining
+                below_limit(page, self.max_pages)
+                and (remaining is None or len(new_links) < remaining)
             ):
                 next_soup = self.fetch_next_event_page(
                     soup, page + 1
@@ -455,7 +457,7 @@ class ITIDAScraper(BaseScraper):
 
             for url in new_links:
 
-                if len(results) >= limit:
+                if limit_reached(len(results), limit):
                     break
 
                 opportunity = self.collect_detail(
@@ -465,12 +467,12 @@ class ITIDAScraper(BaseScraper):
                 if opportunity is not None:
                     results.append(opportunity)
 
-            if len(results) >= limit:
-                if len(new_links) <= remaining and self.extract_postback(soup, page + 1) is None:
+            if limit_reached(len(results), limit):
+                if (remaining is None or len(new_links) <= remaining) and self.extract_postback(soup, page + 1) is None:
                     self.event_stop_reason = "source_exhausted"
                 break
 
-            if page >= self.max_pages:
+            if limit_reached(page, self.max_pages):
                 if self.extract_postback(soup, page + 1) is None:
                     self.event_stop_reason = "source_exhausted"
                 break
@@ -513,14 +515,14 @@ class ITIDAScraper(BaseScraper):
 
         seen_ids = set()
 
-        program_limit = self.max_jobs // 2
+        program_limit = None if self.max_jobs is None else self.max_jobs // 2
 
         programs = self.collect_programs(
             program_limit,
             seen_ids
         )
 
-        event_limit = self.max_jobs - len(programs)
+        event_limit = remaining_limit(self.max_jobs, len(programs))
 
         events = self.collect_events(
             event_limit,

@@ -841,8 +841,8 @@ def test_round_robin_and_max_jobs(scraper):
 def test_max_pages_enforced(scraper):
 
     scraper.fetch_listing = Mock(
-        return_value=(
-            [{"id": 1}],
+        side_effect=lambda status, page: (
+            [{"id": f"{status}-{page}"}],
             1000,
             1
         )
@@ -945,3 +945,62 @@ def test_missing_country_blocklist(
         DevpostExcludedOpportunity
     ):
         mapped(record, detail_html)
+
+
+def test_repeated_pages_never_complete(scraper):
+    scraper.max_jobs = None
+    scraper.max_pages = None
+    scraper.fetch_listing = Mock(
+        return_value=([{"id": 1}], 1000, 1)
+    )
+    scraper.collect_record = Mock(return_value=None)
+
+    assert scraper.scrape() == []
+    assert scraper.fetch_listing.call_count == 4
+    assert scraper.stop_reason == "repeated_page"
+
+
+def test_unlimited_collection_exhausts_both_statuses(scraper):
+    scraper.max_jobs = None
+    scraper.max_pages = None
+    scraper.fetch_listing = Mock(
+        side_effect=lambda status, page: (
+            [{"id": f"{status}-{page}"}], 25, 1
+        )
+    )
+    scraper.collect_record = Mock(
+        side_effect=lambda record, **kwargs: record
+    )
+
+    results = scraper.scrape()
+
+    assert len(results) == 50
+    assert scraper.fetch_listing.call_count == 50
+    assert scraper.stop_reason == "source_exhausted"
+
+
+def test_premature_empty_page_never_completes(scraper):
+    scraper.max_jobs = None
+    scraper.max_pages = None
+    scraper.fetch_listing = Mock(
+        return_value=([], 10, 9)
+    )
+    scraper.collect_record = Mock()
+
+    assert scraper.scrape() == []
+    assert scraper.fetch_listing.call_count == 2
+    scraper.collect_record.assert_not_called()
+    assert scraper.stop_reason == "source_error"
+
+
+def test_incomplete_page_never_completes(scraper):
+    scraper.max_jobs = None
+    scraper.max_pages = None
+    scraper.fetch_listing = Mock(
+        return_value=([{"id": 1}], 10, 9)
+    )
+    scraper.collect_record = Mock()
+
+    assert scraper.scrape() == []
+    assert scraper.stop_reason == "source_error"
+    scraper.collect_record.assert_not_called()
