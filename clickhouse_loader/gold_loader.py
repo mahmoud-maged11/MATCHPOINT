@@ -1058,6 +1058,73 @@ def validate_release(pg, ch, database: str, schema: str, table: str,
     return {"table": table, "rows": expected, "fingerprint": fingerprint}
 
 
+class PublicationAuditError(RuntimeError):
+    """The active release was verified but its audit is incomplete."""
+
+
+def _ensure_publication_audit_locked(pg, ch, database, release):
+    """Repair the active release audit without changing its pointer."""
+    _verify_postgres_session(pg, require_publication_lock=True)
+    assert_expected_active_release(ch, database, release)
+    _assert_release_tables_available(ch, database, release)
+
+    relation = q(database) + ".__publication_manifest"
+
+    ch.command(
+        "CREATE TABLE IF NOT EXISTS " + relation +
+        " (release_id String, published_at DateTime64(3, 'UTC'), "
+        "table_count UInt32, status String) ENGINE=MergeTree "
+        "ORDER BY (release_id, published_at)"
+    )
+
+    def existing():
+        return ch.query(
+            f"SELECT table_count, status FROM {relation} "
+            "WHERE release_id = {release:String}",
+            parameters={"release": release},
+        ).result_rows
+
+    rows = existing()
+
+    if rows:
+        if rows != [(len(GOLD_TABLES), "published")]:
+            raise RuntimeError("publication audit metadata is inconsistent")
+        return
+
+    pointer = q(database) + ".__active_release"
+
+    timestamp_rows = ch.query(
+        f"SELECT published_at FROM {pointer} LIMIT 2"
+    ).result_rows
+
+    if len(timestamp_rows) != 1:
+        raise RuntimeError("publication timestamp is unavailable")
+
+    _verify_postgres_session(pg, require_publication_lock=True)
+    assert_expected_active_release(ch, database, release)
+
+    ch.insert(
+        "__publication_manifest",
+        [[release, timestamp_rows[0][0], len(GOLD_TABLES), "published"]],
+        column_names=["release_id", "published_at", "table_count", "status"],
+        database=database,
+    )
+
+    _verify_postgres_session(pg, require_publication_lock=True)
+
+    if existing() != [(len(GOLD_TABLES), "published")]:
+        raise RuntimeError("publication audit verification failed")
+
+
+def reconcile_publication_audit(pg, ch, database, release):
+    """Explicitly reconcile only the currently active published release."""
+    if not re.fullmatch(r"[A-Za-z0-9_]+", release):
+        raise ValueError("Invalid release ID")
+
+    with _publication_lock(pg):
+        _ensure_publication_audit_locked(pg, ch, database, release)
+
+
 def load(args: argparse.Namespace) -> int:
     database = env("CH_DATABASE", "CLICKHOUSE_DB", default="matchpoint_analytics")
     release = args.release_id or datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -1211,8 +1278,14 @@ def load(args: argparse.Namespace) -> int:
         _verify_postgres_session(pg, require_publication_lock=True)
         _publish_release_locked(pg, ch, database, tables, suffix, release, expected_active_release, owner_token, historical_recovery_policy=getattr(args, 'historical_recovery_policy', None), fresh_run_ids=getattr(args, 'fresh_run_ids', None), operational_contract_version=getattr(args, 'operational_contract_version', None), operational_run_ids=getattr(args, 'operational_run_ids', None))
         _verify_postgres_session(pg, require_publication_lock=True)
-        ch.command("CREATE TABLE IF NOT EXISTS " + q(database) + ".__publication_manifest (release_id String, published_at DateTime64(3, 'UTC'), table_count UInt32, status String) ENGINE=MergeTree ORDER BY (release_id, published_at)")
-        ch.insert("__publication_manifest", [[release, datetime.now(timezone.utc), len(reports), "published"]], column_names=["release_id", "published_at", "table_count", "status"], database=database)
+        try:
+            _ensure_publication_audit_locked(pg, ch, database, release)
+        except Exception as audit_error:
+            _verify_postgres_session(pg, require_publication_lock=True)
+            assert_expected_active_release(ch, database, release)
+            raise PublicationAuditError(
+                "Active release verified; publication audit incomplete"
+            ) from audit_error
         return 0
     except BaseException as error:
         primary_error = error
@@ -1293,8 +1366,11 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     try:
         return load(args)
+    except PublicationAuditError:
+        log.error("publication_audit_incomplete active_release_verified=true")
+        return 1
     except Exception:
-        log.exception("ClickHouse Gold load failed; live tables were not intentionally changed")
+        log.exception("ClickHouse Gold load failed; publication outcome requires verification")
         return 1
 
 

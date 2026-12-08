@@ -85,3 +85,19 @@ change was required.
 Direct dependencies are pinned. Full transitive locking and
 final-image database roundtrip remain unverified.
 Publication and consumer acceptance are separate gates.
+
+## WS03-P01 publication compatibility - 2026-12-08
+
+| Component | Validated result |
+|---|---|
+| Final P00 image with mounted P01 source | Passed |
+| PostgreSQL read-only Gold extraction | Passed |
+| ClickHouse Atomic release publication | Passed |
+| Protected rollback and recovery | Passed |
+| Release integrity | 3 releases, 60 tables, 14037 rows |
+| Publication audit reconciliation | Passed |
+| Loader regression | 79/79 passed |
+| Operational source eligibility | 0/7 eligible; full coverage pending |
+
+The P01 source was tested using the final P00 runtime image.
+Final runtime image rebuilt; dependency metadata parity, imports and mounted-source syntax passed. Source remains externally mounted by design.
