@@ -1,0 +1,424 @@
+# WS04-P00: Airflow Runtime Integration and Scoped Acceptance
+
+Date: 2026-12-08
+
+## 1. Objective and scope
+
+Integrate the accepted WS01, WS02 and WS03 implementations
+into the persistent MATCHPOINT runtime.
+
+Establish protected Airflow infrastructure, dedicated execution
+environments, restricted database identities and verified
+runtime provenance.
+
+This phase accepts infrastructure compatibility and connectivity.
+Full collection, automatic handoff, scheduling, publication and
+serving orchestration remain subsequent acceptance gates.
+
+## 2. Initial state and provenance
+
+- Main baseline:
+  47d30ad2ccf1a6164e4e74fb216e58e3c9ecf3dc.
+- Branch: feature/ws04-p00-airflow-runtime.
+- Implementation commit:
+  4df19eddc70fd0a12efab6ac4c5778877bf41551.
+- Historical runtime recovered from 83f80be and adapted to
+  current accepted contracts.
+- Previously accepted workstreams were not reopened.
+- Historical acceptance containers were not promoted.
+- Existing persistent PostgreSQL and ClickHouse were retained
+  after compatibility verification.
+
+## 3. Architecture and runtime
+
+Airflow uses LocalExecutor, a separate metadata PostgreSQL,
+API server, DAG processor and scheduler.
+
+The scheduler joins the existing persistent project network.
+
+Execution environments:
+
+- Collectors: /opt/collectors-venv/bin/python.
+- dbt: /opt/dbt-venv/bin/python.
+- Loader: /opt/loader-venv/bin/python.
+- Repository: /opt/matchpoint.
+- DAGs: /opt/airflow/dags.
+
+Metadata storage and persistent project volumes were preserved.
+The collector pool contains two slots.
+
+Active sources: Wuzzuf, Forasna, EgyIncs, ITIDA, NTI and Devpost.
+EgyIncs contains two collection units, giving seven units total.
+
+Bayt and UN Volunteers remain excluded from active collection.
+AMIDEAST remains inactive. Historical data is retained.
+
+Operational contract: matchpoint-operational-v2.
+Data contract: 3.0.0.
+Content hash version: 1.
+Surrogate key version: 2.
+
+## 4. PostgreSQL backup and upgrade rehearsal
+
+PostgreSQL 16.16 was compared with the accepted WS02 contract.
+
+A custom-format backup was created and successfully restored
+in a network-isolated rehearsal environment.
+
+Backup size: 266707515 bytes.
+
+Backup SHA-256:
+5FB97D5171C04A276A12F40E9A78619D7379F21786613CAE9BBF8A791FEB6D47.
+
+Separate schema and sanitized role metadata backups were retained.
+Role passwords were deliberately excluded.
+
+The restored warehouse was compared with a fresh reference
+containing accepted migrations 001 through 010.
+
+Verified contract evidence:
+
+- 96 Bronze columns.
+- 23 indexes.
+- 82 constraints.
+- 64 CHECK expressions with zero historical violations.
+- 18 primary, foreign and unique constraints.
+
+Historical migration numbering differed from the accepted
+registry. The grant opportunity-type constraint was missing.
+
+The accepted migration implementation resolved the mismatch.
+Equivalent array-cast representations were normalized during
+constraint comparison.
+
+The isolated rehearsal passed before permanent changes.
+
+## 5. Persistent PostgreSQL upgrade
+
+The permanent upgrade used the accepted warehouse advisory lock,
+physical Bronze table locks, transactional rollback rehearsal
+and precommit integrity validation.
+
+The legacy registry was preserved.
+The accepted registry contains migrations 001 through 010.
+
+Three restricted group roles and dedicated login identities
+were provisioned for ingestion, transformation and publication.
+
+Ownership of 49 Silver and Gold relations was aligned with
+the accepted transformation role.
+
+Actual authenticated privilege checks passed for all three
+warehouse identities.
+
+All six Bronze fingerprints remained unchanged.
+Identity parity passed across 25 relation-level comparisons.
+
+Persistent warehouse baseline:
+
+- Source listings: 22202.
+- Canonical opportunities: 22164.
+- Gold tables: 20.
+- Eligible canonical opportunities: 16974.
+- Ineligible canonical opportunities: 5190.
+- Eligible active opportunities: 6631.
+
+No historical backfill was performed.
+Historical identities, checkpoints and records were preserved.
+
+## 6. Actual persistent dbt execution
+
+The accepted dbt implementation executed against the persistent
+warehouse using the restricted transformation identity.
+
+Verified dbt Core: 1.12.7.
+Verified PostgreSQL adapter: 1.11.0.
+
+Actual results:
+
+- Targeted supported_sources seed upgrade: 1/1.
+- Seeds: 6/6.
+- Models: 44/44.
+- Tests: 508/508.
+
+Invocation identifiers:
+
+- Seed upgrade: 71ee282b-06c4-405a-be99-42bb889cea13.
+- Seed: fa640fe8-6e19-4945-8520-8f52479c2157.
+- Run: 94d3f984-d03d-44d6-959e-bf2f2e961164.
+- Test: 2b6e5518-c757-4184-bc43-0ed0a4ff598b.
+
+Execution artifacts are retained in the external engineering
+evidence directory for WS04-P00.
+
+This establishes persistent warehouse compatibility.
+It was not an Airflow-orchestrated transformation run.
+
+## 7. Persistent ClickHouse compatibility
+
+ClickHouse 25.8.33.6 was verified against accepted WS03
+runtime requirements.
+
+The intended analytical database uses the Atomic engine.
+
+A dedicated publication identity was provisioned with scoped
+SELECT, INSERT, CREATE TABLE and DROP TABLE privileges.
+
+Actual authenticated probes verified:
+
+- Target database connectivity.
+- Table creation and insertion.
+- Atomic EXCHANGE.
+- RENAME.
+- DROP and cleanup.
+- Denial of historical database access.
+
+Historical analytical databases were preserved.
+The target database was empty after probe cleanup.
+
+No operational analytical release was published.
+
+## 8. Implementation inventory
+
+Eleven files were introduced or modified:
+
+- airflow/.env.example
+- airflow/Dockerfile
+- airflow/Dockerfile.dockerignore
+- airflow/build_runtime_provenance.py
+- airflow/docker-compose.yml
+- airflow/dags/.airflowignore
+- airflow/dags/ingestion_sources.py
+- airflow/dags/downstream_orchestration.py
+- airflow/dags/matchpoint_downstream.py
+- airflow/dags/matchpoint_ingestion/pool.py
+- airflow/tests/test_runtime_security.py
+
+Dedicated execution environments separate collector, dbt
+and loader dependencies.
+
+Production subprocess environments use explicit allowlists.
+
+Production publication requires dedicated PostgreSQL and
+ClickHouse settings. Legacy credential fallback is rejected.
+
+The downstream orchestration connection uses transformation
+credentials rather than publication credentials.
+
+The dbt subprocess timeout and JIT configuration are preserved.
+
+Upstream collection and handoff generation verify runtime
+provenance. Packaged production execution requires a valid
+source manifest without fallback to local Git.
+
+## 9. Runtime provenance and image protection
+
+The final image was built from a Git archive of the exact
+implementation commit.
+
+Image tag:
+matchpoint-airflow:ws04-p00-4df19eddc70f
+
+Image identity:
+sha256:1fe97bb6dd4cd61cde30aa9e00fcbcdf2dc502f97b8a7d8c6671eb51352ae3c9
+
+The OCI revision label matches the implementation commit.
+
+The packaged manifest records SHA-256 source fingerprints.
+Runtime inventory and file digests are verified.
+
+Application source and DAG files are read-only to the
+non-root execution identity.
+
+Designated dbt runtime output directories remain writable.
+
+Private environment files and Git metadata were excluded
+from the build context.
+
+Base image: apache/airflow:3.3.2-python3.12.
+
+## 10. Problems, causes and resolutions
+
+### Historical warehouse contract mismatch
+
+Cause: historical migration numbering and the missing grant
+constraint differed from the accepted warehouse contract.
+
+Resolution: isolated restore rehearsal, contract comparison,
+accepted migration reconciliation and protected upgrade.
+
+### Runtime identity separation
+
+Cause: historical configuration did not provide the required
+separation between ingestion, transformation and publication.
+
+Resolution: dedicated restricted identities and explicit
+subprocess credential allowlists.
+
+### Runtime packaging
+
+Cause: recovered Airflow packaging lacked required current
+downstream assets and dependencies.
+
+Resolution: package accepted dbt, loader, database contracts,
+DAGs and process-tree dependencies.
+
+### Runtime provenance
+
+Cause: Git-only verification could not establish source
+integrity inside an image without Git metadata.
+
+Resolution: immutable source packaging and mandatory
+manifest verification for packaged execution.
+
+### API authentication configuration
+
+Cause: SimpleAuthManager configuration did not match the
+installed parser's username:role representation.
+
+Resolution: correct the representation without disabling
+authentication.
+
+### Rejected approaches
+
+- Promoting historical acceptance containers.
+- Creating a parallel permanent warehouse.
+- Copying acceptance fixture data into persistent storage.
+- Disabling provenance or publication guards.
+- Performing an unnecessary historical backfill.
+- Treating container health as complete pipeline acceptance.
+
+## 11. Final regression and runtime acceptance
+
+Source-level regression:
+
+- Existing Airflow regression: 113/113 passed.
+- Runtime security regression: 27/27 passed.
+- Combined result: 140/140 passed.
+
+Final image acceptance: 19/19 passed.
+
+Image checks covered source integrity, non-root execution,
+read-only source, writable dbt output directories,
+dependency imports, Chromium execution and DAG parsing.
+
+DAG inventory:
+
+- ingestion_sources: eight tasks.
+- matchpoint_downstream: four tasks.
+- Import errors: zero.
+
+Permanent deployment:
+
+- API server, DAG processor and scheduler: 3/3 healthy.
+- Exact image identity: 3/3.
+- Metadata container preserved.
+- Both DAGs remain paused.
+
+Actual scheduler integration: 9/9 passed.
+
+Scheduler checks:
+
+- Runtime provenance.
+- Production environment identity.
+- dbt credential isolation.
+- Loader credential isolation.
+- Distinct PostgreSQL identities.
+- Ingestion PostgreSQL connectivity.
+- Transformation PostgreSQL connectivity.
+- Loader PostgreSQL connectivity.
+- ClickHouse publication connectivity.
+
+Temporary runtime probe files were removed.
+
+## 12. Reproducibility
+
+Archive the implementation revision:
+
+    git archive --format=tar --output=runtime.tar 4df19eddc70fd0a12efab6ac4c5778877bf41551
+
+Extract into a new runtime-source directory.
+
+Build from the extracted archive:
+
+    docker build --build-arg MATCHPOINT_BUILD_GIT_SHA=4df19eddc70fd0a12efab6ac4c5778877bf41551 -f runtime-source/airflow/Dockerfile -t matchpoint-airflow:ws04-p00-4df19eddc70f runtime-source
+
+Run the regression from the repository root with the repository
+and airflow/dags included in PYTHONPATH:
+
+    python -m pytest airflow/tests -q
+
+Observed combined regression result: 140 passed, zero failures.
+
+Configure the ignored private Airflow environment using
+the example template and provisioned restricted identities.
+
+Validate Compose:
+
+    docker compose --env-file airflow/.env -f airflow/docker-compose.yml -p airflow config --quiet
+
+Confirm no active DAG runs before recreating execution services.
+Preserve metadata and persistent project volumes.
+
+The recorded image identity establishes actual build provenance.
+Byte-identical future dependency resolution is not certified.
+
+## 13. Security and data integrity
+
+- No private credential values were printed or committed.
+- Secret-bearing example fields are empty.
+- Private environment configuration remains ignored.
+- Historical records, identities and checkpoints were preserved.
+- Existing publication guards were retained.
+- Restricted database access was verified.
+- Packaged runtime integrity verification is mandatory.
+- No full collection or operational release was triggered.
+
+The scheduler holds configured runtime credentials.
+Subprocess allowlists reduce credential propagation but are
+not independent operating-system trust boundaries.
+
+## 14. Remaining limitations and handoff
+
+- Full collection coverage remains unverified.
+- Operational collection limits require resolution.
+- Automatic upstream-to-downstream handoff remains pending.
+- Daily scheduled execution remains pending.
+- Airflow-orchestrated dbt and protected publication are pending.
+- Production serving-view lifecycle remains pending.
+- Integrated live pipeline acceptance remains pending.
+- Full transitive dependency reproducibility is not certified.
+- Exact consolidated roadmap titles and total require verification.
+
+Scoped infrastructure acceptance does not establish completion
+of WS04, WS05 or the complete MATCHPOINT pipeline.
+
+Backend, Frontend, Power BI and Azure are outside the immediate
+runtime acceptance scope.
+
+## 15. Section 21 acceptance status
+
+| Criterion | Status |
+|---|---|
+| IMPLEMENTATION_STATUS | COMPLETE_SCOPED |
+| STATIC_VALIDATION_STATUS | PASSED |
+| UNIT_TEST_STATUS | PASSED_140_OF_140 |
+| INTEGRATION_TEST_STATUS | PASSED_SCOPED |
+| RUNTIME_VALIDATION_STATUS | PASSED_FINAL_IMAGE |
+| LIVE_EXECUTION_STATUS | PASSED_PERSISTENT_RUNTIME_SCOPED |
+| OPERATIONAL_ACCEPTANCE_STATUS | ACCEPTED_SCOPED |
+| GIT_DELIVERY_STATUS | PENDING_PUSH_PR |
+
+Live evidence includes actual persistent dbt execution,
+database privilege probes, permanent Airflow deployment
+and authenticated scheduler connections.
+
+No complete live DAG execution is certified.
+
+## 16. Git delivery
+
+Implementation commit:
+4df19eddc70fd0a12efab6ac4c5778877bf41551.
+
+Documentation commit, remote push, compatibility review,
+pull request merge and post-merge verification remain pending.

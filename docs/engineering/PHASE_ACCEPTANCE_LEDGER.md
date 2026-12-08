@@ -16,6 +16,7 @@ Section 21 applies to every phase across all ten workstreams. Each phase must pu
 | WS03-P00 | COMPLETE_SCOPED | PASSED | PASSED | PASSED_BOUNDED_ROUNDTRIP | PASSED_FINAL_IMAGE | PASSED_ISOLATED_BOUNDED | ACCEPTED_SCOPED | MERGED_PR_25 |
 | WS03-P01 | COMPLETE_SCOPED | PASSED | PASSED_79_OF_79 | PASSED_ISOLATED | PASSED_FINAL_RUNTIME | PASSED_BOUNDED | ACCEPTED_SCOPED | MERGED_PR_26 |
 | WS03-P02 | COMPLETE_SCOPED | PASSED | PASSED_57_OF_57 | PASSED_SCOPED | PASSED_ISOLATED | PASSED_BOUNDED | ACCEPTED_SCOPED | PENDING_COMMIT_PUSH_PR |
+| WS04-P00 | COMPLETE_SCOPED | PASSED | PASSED_140_OF_140 | PASSED_SCOPED | PASSED_FINAL_IMAGE | PASSED_PERSISTENT_RUNTIME_SCOPED | ACCEPTED_SCOPED | PENDING_PUSH_PR |
 
 WS01-P01 detail and evidence are in [the phase checkpoint](WS01_P01_SOURCE_COVERAGE_EXTRACTION.md). All seven units have bounded extraction evidence. NTI final current-code acceptance returned 20 records, three listing pages, zero missing required fields, invalid or unsupported records, requested_limit and exit 0. Eight acceptance guard scenarios passed. Earlier NTI timeouts remain documented with unconfirmed root cause; Devpost had one malformed record. Full collection is not certified. Final security review passed. PR #16 merged. Phase commit 2062036951b9f9e1c726cf00a0a61ca4fa7ffc06 verified as an ancestor of main cca6407ed7963e8220a13ed42a94a11df0b38fe6.
 
@@ -85,3 +86,20 @@ idempotency, historical eligibility fixtures 2/2 and targeted tests
 - WS02-P03: PR #23 merged; phase commit ancestry and post-merge file parity verified.
 - Nine phase documents are present on main.
 - Historical roadmap totals are retained as historical evidence; the final consolidated total remains unresolved.
+
+
+WS04-P00 evidence: [Airflow Runtime Integration](WS04_P00_AIRFLOW_RUNTIME_INTEGRATION.md).
+
+- Persistent PostgreSQL upgrade and identity preservation passed.
+- Persistent dbt: 6 seeds, 44 models, 508 tests passed.
+- Persistent ClickHouse scoped privileges verified.
+- Airflow regression: 140/140 passed.
+- Final image acceptance: 19/19 passed.
+- Permanent scheduler integration: 9/9 passed.
+- Scoped runtime infrastructure accepted.
+- Full pipeline execution and scheduling remain pending.
+- Git delivery pending.
+
+WS04 and WS05 each contain three approved consolidated phases.
+Exact remaining phase titles and overall roadmap total require
+reconciliation against the approved roadmap.

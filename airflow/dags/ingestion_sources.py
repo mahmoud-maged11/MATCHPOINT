@@ -1,11 +1,11 @@
-"""MATCHPOINT ingestion: run the 8 collectors into Bronze, then gate on a clean state.
+"""MATCHPOINT ingestion: run the active collectors into Bronze, then gate on a clean state.
 
 - Manual trigger only (schedule=None): the proposed cadences in loading_strategies.json are not approved
   (scheduler_enabled=false there).
 - One TaskGroup per source, generated from the registry (no per-source code). egyincs has one task per endpoint.
 - Collector tasks never auto-retry a run: only a busy source lock is retryable (see matchpoint_ingestion.runner).
 - The final gate fails unless every selected source completed AND no run is left in 'running'.
-  `ready_for_dbt` is true only for a NON-bounded run that completed all 8 sources (9 units); bounded or partial-coverage
+  `ready_for_dbt` is true only for a NON-bounded run that completed all 6 active sources (7 units); bounded or partial-coverage
   runs return a payload with `ready_for_dbt: false` and the reasons. The gate does not trigger dbt or any downstream DAG.
 - An egyincs endpoint without a checkpoint is never bootstrapped (full history load) unless allow_bootstrap=true.
 - Default parameters are the small ACCEPTANCE limits (bounded, 5 listings, 1 page).
@@ -20,6 +20,32 @@ from airflow.sdk import DAG, Param, TaskGroup, get_current_context, task
 from airflow.sdk.exceptions import AirflowFailException, AirflowSkipException
 
 from matchpoint_ingestion import gate as gate_logic, registry, runner
+
+from pathlib import Path
+from downstream_orchestration import (
+    ConfigurationError,
+    verify_runtime_git_provenance,
+)
+
+
+def verify_ingestion_provenance() -> str:
+    repo_root = Path(
+        os.environ.get(
+            "MATCHPOINT_REPO_ROOT",
+            str(Path(__file__).resolve().parents[2]),
+        )
+    )
+
+    try:
+        return verify_runtime_git_provenance(
+            repo_root,
+            os.environ.get("MATCHPOINT_GIT_SHA", ""),
+        )
+    except ConfigurationError:
+        raise AirflowFailException(
+            "Ingestion runtime provenance verification failed"
+        ) from None
+
 
 SOURCE_IDS = list(registry.SOURCES)
 
@@ -59,6 +85,7 @@ with DAG(
             raise AirflowSkipException(f"{source_id} not selected for this run")
         if endpoint is not None and endpoint not in p["endpoints"]:
             raise AirflowSkipException(f"{source_id}.{endpoint} not selected for this run")
+        verify_ingestion_provenance()
         src = registry.SOURCES[source_id]
         strategy = p["load_strategy"]
         if strategy == "recurring":
@@ -97,7 +124,7 @@ with DAG(
                 params=p, results=results, persisted_runs=persisted_runs, still_running=still_running,
                 workflow_run_id=dag_run.run_id,
                 logical_date=getattr(dag_run, "logical_date", None) or getattr(dag_run, "run_after", None),
-                git_sha=os.environ.get("MATCHPOINT_GIT_SHA", "unknown"),
+                git_sha=verify_ingestion_provenance(),
             )
         except gate_logic.GateClosed as exc:
             raise AirflowFailException(str(exc))

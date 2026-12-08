@@ -258,10 +258,7 @@ def _connect_postgres(config: EnvironmentConfig):
         port=int(os.environ.get("POSTGRES_PORT", "5432")),
         dbname=config.expected_database,
         user=os.environ.get("POSTGRES_USER", "matchpoint"),
-        password=os.environ.get(
-            "PG_PASSWORD",
-            os.environ.get("POSTGRES_PASSWORD", ""),
-        ),
+        password=os.environ.get("POSTGRES_PASSWORD", ""),
         connect_timeout=10,
         application_name="matchpoint_airflow_downstream",
         autocommit=True,
