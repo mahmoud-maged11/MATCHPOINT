@@ -66,3 +66,22 @@ Airflow execution, database persistence, or downstream publication.
 
 No host dependency installation or production configuration
 change was required.
+
+## WS03-P00 loader compatibility - 2026-12-08
+
+| Component | Validated version or result |
+|---|---|
+| Python | 3.12.14 |
+| PostgreSQL | 16.16 |
+| ClickHouse | 25.8.33.6 |
+| clickhouse-connect | 0.9.2 |
+| psycopg2-binary | 2.9.13 |
+| python-dotenv | 1.2.4 |
+| Rebuilt loader regression | 70/70 passed |
+| Final image dependency metadata | Matches acceptance image |
+| Actual Gold schema | 20 tables, 284 columns |
+| Bounded roundtrip | 4679 rows, 20/20 tables passed |
+
+Direct dependencies are pinned. Full transitive locking and
+final-image database roundtrip remain unverified.
+Publication and consumer acceptance are separate gates.

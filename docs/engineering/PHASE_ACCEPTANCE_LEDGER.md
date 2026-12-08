@@ -13,6 +13,7 @@ Section 21 applies to every phase across all ten workstreams. Each phase must pu
 | WS02-P01 | COMPLETE_SCOPED | PASSED | PASSED_DBT_SQL_CASES | PASSED_ISOLATED | PASSED | PASSED_HISTORICAL_REAL_DATA_REPLAY | ACCEPTED_SCOPED | MERGED_PR_21 |
 | WS02-P02 | COMPLETE_SCOPED | PASSED | PASSED_DBT_SQL_CASES | PASSED_ISOLATED | PASSED | PASSED_REAL_DATA_REPLAY_AND_FIXTURES | ACCEPTED_SCOPED | MERGED_PR_22 |
 | WS02-P03 | COMPLETE_SCOPED | PASSED_SCOPED | PASSED_DBT_SQL_CASES | PASSED_ISOLATED | PASSED | PASSED_REAL_DATA_REPLAY_AND_FIXTURES | ACCEPTED_SCOPED | MERGED_PR_23 |
+| WS03-P00 | COMPLETE_SCOPED | PASSED | PASSED | PASSED_BOUNDED_ROUNDTRIP | PASSED_FINAL_IMAGE | PASSED_ISOLATED_BOUNDED | ACCEPTED_SCOPED | PENDING_GIT_DELIVERY |
 
 WS01-P01 detail and evidence are in [the phase checkpoint](WS01_P01_SOURCE_COVERAGE_EXTRACTION.md). All seven units have bounded extraction evidence. NTI final current-code acceptance returned 20 records, three listing pages, zero missing required fields, invalid or unsupported records, requested_limit and exit 0. Eight acceptance guard scenarios passed. Earlier NTI timeouts remain documented with unconfirmed root cause; Devpost had one malformed record. Full collection is not certified. Final security review passed. PR #16 merged. Phase commit 2062036951b9f9e1c726cf00a0a61ca4fa7ffc06 verified as an ancestor of main cca6407ed7963e8220a13ed42a94a11df0b38fe6.
 
