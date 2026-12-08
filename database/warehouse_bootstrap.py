@@ -9,6 +9,61 @@ from pathlib import Path
 import psycopg2
 
 
+
+def verify_identity_migrations(cursor, applied_versions):
+    if "008" in applied_versions:
+        cursor.execute(
+            """
+            SELECT pg_get_constraintdef(oid)
+            FROM pg_constraint
+            WHERE conrelid = 'bronze.source_listings'::regclass
+              AND conname = 'source_listings_opportunity_type_check'
+              AND convalidated
+              AND contype = 'c'
+            """
+        )
+        row = cursor.fetchone()
+
+        if row is None or "'grant'" not in row[0]:
+            raise RuntimeError(
+                "MIGRATION_REGISTRY_SCHEMA_MISMATCH_008"
+            )
+
+    expected = {
+        "009": (
+            "chk_source_id_byte_length",
+            "chk_source_id_boundary_whitespace",
+        ),
+        "010": (
+            "chk_published_at_precision_consistency",
+            "chk_deadline_precision_consistency",
+        ),
+    }
+
+    for version, constraints in expected.items():
+        if version not in applied_versions:
+            continue
+
+        cursor.execute(
+            """
+            SELECT conname
+            FROM pg_constraint
+            WHERE conrelid = 'bronze.source_listings'::regclass
+              AND convalidated
+              AND contype = 'c'
+              AND conname = ANY(%s)
+            """,
+            (list(constraints),),
+        )
+
+        actual = {row[0] for row in cursor.fetchall()}
+
+        if actual != set(constraints):
+            raise RuntimeError(
+                f"MIGRATION_REGISTRY_SCHEMA_MISMATCH_{version}"
+            )
+
+
 def main() -> None:
     migrations_dir = Path("/app/migrations")
     connection = psycopg2.connect(
@@ -29,6 +84,14 @@ def main() -> None:
                 )
                 """
             )
+        connection.commit()
+
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT version FROM public.matchpoint_schema_migrations"
+            )
+            applied_versions = {row[0] for row in cursor.fetchall()}
+            verify_identity_migrations(cursor, applied_versions)
         connection.commit()
 
         for migration_path in sorted(migrations_dir.glob("*.sql")):

@@ -253,7 +253,7 @@ Final staged security review remains a Git delivery gate.
 | RUNTIME_VALIDATION_STATUS | PASSED_ISOLATED |
 | LIVE_EXECUTION_STATUS | PASSED_BOUNDED |
 | OPERATIONAL_ACCEPTANCE_STATUS | ACCEPTED_SCOPED |
-| GIT_DELIVERY_STATUS | PENDING |
+| GIT_DELIVERY_STATUS | MERGED_PR_19 |
 
 Git delivery requires final security review, scoped commit, push,
 compatible PR merge and post-merge verification.
@@ -261,5 +261,5 @@ compatible PR merge and post-merge verification.
 ## 11. Workstream closure
 
 WS01 implementation and scoped operational acceptance are complete.
-Formal delivery remains pending until P04 is merged and verified on main.
+PR19 merged and verified on main at 2cb9a1c0f65c5f1291bdd539e9f57a58b5c8e392.
 Proceed to the Data Warehouse workstream after Git closure.

@@ -405,6 +405,15 @@ def persist_collection(
                                 or not item.source_opportunity_id.strip()
                                 or "\x00" in item.source_opportunity_id):
                             raise ValueError("collected item has incompatible source identity")
+                        identifier = item.source_opportunity_id
+                        if identifier != identifier.strip():
+                            raise ValueError("source identity has boundary whitespace")
+                        try:
+                            identifier_bytes = identifier.encode("utf-8")
+                        except UnicodeEncodeError:
+                            raise ValueError("source identity has invalid Unicode") from None
+                        if len(identifier_bytes) > 512:
+                            raise ValueError("source identity exceeds byte limit")
                         data = item.model_dump(mode="json")
                         normalized = {k: v for k, v in data.items() if k != "source_url"}
                         normalized["source_url"] = str(item.source_url)

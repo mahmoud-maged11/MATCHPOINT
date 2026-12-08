@@ -7,7 +7,8 @@ Section 21 applies to all 65 phases and ten workstreams. Each phase must publish
 | WS01-P01 | COMPLETE | PASSED | PASSED | PASSED_SCOPED | PASSED_SCOPED | PASSED_BOUNDED | ACCEPTED_SCOPED | MERGED_PR_16 |
 | WS01-P02 | COMPLETE_SCOPED | PASSED | PASSED | PASSED_FIXTURE | PASSED_ISOLATED | PASSED_BOUNDED | ACCEPTED_SCOPED | MERGED_PR_17 |
 | WS01-P03 | COMPLETE_SCOPED | PASSED | PASSED | PASSED_SCOPED | PASSED_ISOLATED | PASSED_BOUNDED | ACCEPTED_SCOPED | MERGED_PR_18 |
-| WS01-P04 | COMPLETE_SCOPED | PASSED | PASSED | PASSED_SCOPED | PASSED_ISOLATED | PASSED_BOUNDED | ACCEPTED_SCOPED | PENDING |
+| WS01-P04 | COMPLETE_SCOPED | PASSED | PASSED | PASSED_SCOPED | PASSED_ISOLATED | PASSED_BOUNDED | ACCEPTED_SCOPED | MERGED_PR_19 |
+| WS02-P00 | COMPLETE_SCOPED | PASSED_SCOPED | PASSED | PASSED_ISOLATED | PASSED_FINAL_IMAGE | PASSED_ISOLATED | ACCEPTED_SCOPED | PENDING |
 
 WS01-P01 detail and evidence are in [the phase checkpoint](WS01_P01_SOURCE_COVERAGE_EXTRACTION.md). All seven units have bounded extraction evidence. NTI final current-code acceptance returned 20 records, three listing pages, zero missing required fields, invalid or unsupported records, requested_limit and exit 0. Eight acceptance guard scenarios passed. Earlier NTI timeouts remain documented with unconfirmed root cause; Devpost had one malformed record. Full collection is not certified. Final security review passed. PR #16 merged. Phase commit 2062036951b9f9e1c726cf00a0a61ca4fa7ffc06 verified as an ancestor of main cca6407ed7963e8220a13ed42a94a11df0b38fe6.
 
@@ -32,3 +33,12 @@ WS01-P04 consolidates the remaining integrity and final acceptance scope.
 WS01-P03 delivery verified: PR18, main b7beb31093bb10f99d6f378828ccae4058c85844.
 
 WS01-P04 evidence: [Final Collector Acceptance](WS01_P04_FINAL_COLLECTOR_ACCEPTANCE.md).
+
+
+WS01-P04 delivery verified: PR19, main
+2cb9a1c0f65c5f1291bdd539e9f57a58b5c8e392.
+
+WS02 is consolidated into four approved phases.
+The overall roadmap phase count requires reconciliation.
+
+WS02-P00 evidence: [Database Foundation](WS02_P00_DATABASE_FOUNDATION.md).
