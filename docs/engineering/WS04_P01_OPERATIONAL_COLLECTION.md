@@ -91,3 +91,21 @@ Continue with runtime compatibility, protected live collection and operational a
 - No additional collection, database writes or downstream publication.
 - Validated image revision: 1fe7b1443c6946dc183db0eb0973e48fdb92db52.
 - Production deployment and full operational acceptance remain pending.
+
+
+### EgyIncs reliability diagnostics
+
+- Baseline: main at 624f21e7421beec2e9be3be7af7b994990876a53.
+- Authorized jobs bootstrap failed with HTTPError before Bronze persistence.
+- Historical and current collectors produced identical bounded results:
+  200 fetched, 197 accepted, 3 invalid, 10 pages.
+- Historical Bronze audit identified 20 ValueError rejections.
+- Confirmed defect: insufficient structured failure diagnostics.
+- Added allowlisted HTTP status, operation, page and validation reason events.
+- Preserved checkpoint, persistence and acceptance rules.
+- Regression: 125 passed.
+- Diagnostic allowlist and sanitization: 9 assertions passed.
+- Simulated runner diagnostic pipeline: 9 assertions passed.
+- No database writes or additional source requests during patch validation.
+- HTTP failure root cause remains unconfirmed.
+- Live operational acceptance and Git delivery remain pending.
