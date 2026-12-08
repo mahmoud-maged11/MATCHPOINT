@@ -54,3 +54,18 @@ Detailed records live in `troubleshooting/`. Status reflects available evidence 
 - DEFERRED TO WS03-P01: full loader publication, coverage,
   reconciliation, activation and rollback acceptance.
 - DEFERRED TO WS03-P02: backend and Power BI consumer acceptance.
+
+## WS03-P01 publication findings - 2026-12-08
+
+- RESOLVED_SCOPED: post-activation audit failure classification
+  and active-release audit reconciliation.
+- RESOLVED: fake pointer metadata was not moved during rename.
+- RESOLVED: PowerShell patching variable scope mismatch.
+- VERIFIED: protected publication, rollback, ownership recovery
+  and bounded release content integrity.
+- OPEN: full operational publication with seven eligible units.
+- OPEN: network-partition and database-crash audit failure scenarios.
+- OPEN: audit reconciliation for non-active retained releases.
+- RESOLVED: incorrect Docker build context; final runtime rebuild passed.
+- OPEN: reusable full publication acceptance harness.
+- DEFERRED TO WS03-P02: backend and Power BI consumer acceptance.

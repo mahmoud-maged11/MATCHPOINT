@@ -101,6 +101,8 @@ class FakeClickHouse:
         self.pointer_values = dict(pointer_values or {})
         self.manifest_owner_tokens = {}
         self.manifest_metadata = {}
+        self.pointer_timestamps = {}
+        self.publication_audit_rows = []
         self.commands = []
         self.queries = []
         self.inserts = []
@@ -127,6 +129,21 @@ class FakeClickHouse:
                 result.result_rows = [(self.manifest_owner_tokens[name],)]
             else:
                 result.result_rows = []
+            return result
+        if "SELECT table_count, status" in sql and "__publication_manifest" in sql:
+            result = Result(0)
+            result.result_rows = [
+                (row[2], row[3])
+                for row in self.publication_audit_rows
+                if row[0] == parameters["release"]
+            ]
+            return result
+        if "SELECT published_at FROM" in sql:
+            name = sql.split("FROM ", 1)[1].split(" LIMIT", 1)[0]
+            name = name.rsplit(".", 1)[1].strip("`")
+            result = Result(0)
+            if name in self.pointer_timestamps:
+                result.result_rows = [(self.pointer_timestamps[name],)]
             return result
         if "SELECT release_id, table_count, status" in sql:
             name = sql.split("`.`")[-1].split("`")[0]
@@ -177,16 +194,27 @@ class FakeClickHouse:
                 self.pointer_values.get(right, []),
                 self.pointer_values.get(left, []),
             )
+            left_time = self.pointer_timestamps.pop(left, None)
+            right_time = self.pointer_timestamps.pop(right, None)
+            if right_time is not None:
+                self.pointer_timestamps[left] = right_time
+            if left_time is not None:
+                self.pointer_timestamps[right] = left_time
         elif sql.startswith("RENAME TABLE"):
             text = sql.removeprefix("RENAME TABLE ")
             old, new = text.split(" TO ")
             old = old.split("`.`")[-1].split("`")[0]
             new = new.split("`.`")[-1].split("`")[0]
             self.tables.remove(old); self.tables.add(new)
+            if old in self.pointer_values:
+                self.pointer_values[new] = self.pointer_values.pop(old)
+            if old in self.pointer_timestamps:
+                self.pointer_timestamps[new] = self.pointer_timestamps.pop(old)
         elif sql.startswith("DROP TABLE IF EXISTS"):
             name = sql.split("`.`")[-1].split("`")[0]
             self.tables.discard(name)
             self.pointer_values.pop(name, None)
+            self.pointer_timestamps.pop(name, None)
 
     def insert(self, table, rows, column_names, database):
         self.inserts.append((table, rows, column_names, database))
@@ -202,6 +230,9 @@ class FakeClickHouse:
             )
         elif table.startswith("__active_release"):
             self.pointer_values[table] = [(rows[0][0],)]
+            self.pointer_timestamps[table] = rows[0][column_names.index("published_at")]
+        elif table == "__publication_manifest":
+            self.publication_audit_rows.extend(tuple(row) for row in rows)
 
 
 class FakePostgres:
