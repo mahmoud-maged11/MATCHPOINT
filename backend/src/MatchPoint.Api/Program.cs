@@ -24,6 +24,7 @@ await using (var scope = app.Services.CreateAsyncScope())
 }
 
 app.UseMiddleware<ExceptionHandlingMiddleware>();
+app.UseMiddleware<ClickHouseReleaseEvidenceMiddleware>();
 
 if (app.Environment.IsDevelopment())
 {

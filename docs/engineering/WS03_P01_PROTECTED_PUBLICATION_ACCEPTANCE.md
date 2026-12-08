@@ -290,7 +290,7 @@ INTEGRATION_TEST_STATUS: PASSED_ISOLATED
 RUNTIME_VALIDATION_STATUS: PASSED_FINAL_RUNTIME
 LIVE_EXECUTION_STATUS: PASSED_BOUNDED_DATABASE_EXECUTION
 OPERATIONAL_ACCEPTANCE_STATUS: ACCEPTED_SCOPED_FULL_COVERAGE_PENDING
-GIT_DELIVERY_STATUS: PENDING_COMMIT_PUSH_PR_MERGE
+GIT_DELIVERY_STATUS: MERGED_PR_26_VERIFIED
 
 ## 14. Final runtime image verification
 
@@ -328,3 +328,13 @@ The complete database acceptance suite was not repeated
 against the rebuilt image.
 
 Full operational source coverage remains pending.
+
+## 15. Post-merge verification
+
+- Pull request: #26.
+- Phase commit: 3d266371f358a49f4942b354c867664f85a24702.
+- Verified main: 650b7ca33cf8f9d64d75320ce13e8f5049a8ae53.
+- Commit ancestry: passed.
+- Exact file parity: 9/9.
+- Git delivery: merged and verified.
+- Full operational coverage remains pending.
