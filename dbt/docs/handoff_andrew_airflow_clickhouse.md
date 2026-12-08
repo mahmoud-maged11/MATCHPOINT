@@ -1,3 +1,37 @@
+# Current Downstream Acceptance Contract
+
+Date: 2026-12-08.
+
+This checkpoint supersedes conflicting historical guidance below.
+
+- Data contract 3.0.0; content hash version 1.
+- Operational contract: matchpoint-operational-v2.
+- Six active sources and seven collection units.
+- Bayt and UN Volunteers remain historical-only.
+- Six seeds, 44 models and 20 Gold tables.
+- Accepted dbt baseline: 508 tests at WS02-P02.
+- Surrogate key version 2 requires downstream continuity checks.
+- Preserve canonical identities and source attribution.
+- Preserve date-only semantics without fabricated timestamps.
+- Distinguish historical records from operational eligibility.
+- Require authoritative run identities and operational coverage.
+- Require successful dbt transformation and quality gates.
+- Partial collection success alone cannot authorize publication.
+- Use immutable analytical releases and verified activation.
+- Per-table replacement is not whole-release atomicity.
+- Verify types, nullability, content parity and release metadata.
+- Verify activation and rollback before operational acceptance.
+- Never replace accepted releases with fixture data.
+
+The loader exists in clickhouse_loader/gold_loader.py.
+Its twenty-table inventory matches Gold. Current runtime
+publication acceptance remains pending.
+
+The historical design below is retained for provenance.
+Its old counts and publication recommendations are superseded.
+
+---
+
 # Downstream Handoff Contract — Andrew (Airflow & ClickHouse)
 
 **Owner (Consumer):** Andrew (`airflow/dags/`, `clickhouse/`)  

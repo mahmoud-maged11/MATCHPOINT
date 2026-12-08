@@ -1,0 +1,68 @@
+# Current Compatibility Checkpoint
+
+Date: 2026-12-08.
+
+The historical evidence below is retained for provenance and does
+not define the current operational configuration.
+
+| Component | Current evidence | Acceptance |
+|---|---|---|
+| PostgreSQL | 16.16; migrations 001-010 | Scoped runtime verified |
+| dbt Core | 1.12.7 | Runtime verified |
+| dbt PostgreSQL adapter | 1.11.0 | Runtime verified |
+| Warehouse Python | 3.12.16 | Runtime verified |
+| Collector Python | 3.12.16 in isolated acceptance image | Scoped runtime verified |
+| Warehouse | 6 seeds, 44 models, 20 Gold tables | Scoped acceptance |
+| dbt quality | 508 tests passed at WS02-P02 | Accepted baseline |
+| Source policy | 6 active sources, 7 collection units | Scoped acceptance |
+| Data contract | 3.0.0; content hash version 1 | Verified |
+| Surrogate keys | Version 2 | Warehouse verified; downstream continuity pending |
+| ClickHouse | Compose declares 25.8 | Current runtime acceptance pending |
+| Loader | Gold inventory matches 20/20 | Static inventory only |
+| Airflow | Historical runtime evidence retained | Current integrated acceptance pending |
+| Backend | ASP.NET Core, net10.0 | Current integrated acceptance pending |
+
+See WS01 and WS02 phase documents for exact evidence and limitations.
+
+---
+
+## Historical compatibility evidence
+
+# Compatibility Matrix
+
+As of 2026-12-04. Runtime facts are labeled separately from pinned declarations.
+
+| Component/tool | Declared or image version | Verified runtime evidence | Environment | Status |
+|---|---|---|---|---|
+| Airflow | Image `apache/airflow:3.3.2-python3.12` | Airflow 3.3.2, Python 3.12.14; isolated scheduler parsed the production DAG | Airflow container | Verified |
+| Collector | Requirements pin Python packages; intended Python 3.12 | Python 3.12.14, pytest 9.2.0; dedicated `/opt/collectors-venv`; focused coverage and seven-source completeness set: 230 passed, 0 failed | Collector venv in `matchpoint-phase2-airflow:runtime-v3` | Runtime verified |
+| dbt Core / adapter | 1.12.7 / 1.11.0 | No current runtime version recheck | Dedicated dbt venv | Declared, runtime unverified |
+| ClickHouse Loader | clickhouse-connect 0.15.1 | Python 3.12.14, `matchpoint-phase2-airflow:runtime-v3`, `/opt/loader-venv`; 57 unittest cases passed from current read-only mounted source | Loader venv | Runtime verified; client version pin declared |
+| Collector test suite | pytest pin in `scrapers/requirements.txt` | Python 3.12.14, pytest 9.2.0, `/opt/collectors-venv`; four focused files: 103 passed, 16 skipped offline | Collector venv | Verified |
+| PostgreSQL | Compose service image PostgreSQL 16; runtime version not rechecked here | Existing isolated service and Collector connection used | Database service | Declared |
+| ClickHouse | Existing isolated service; exact image version not rechecked | Previously verified active release and 20-table parity evidence | Database service | Historical acceptance evidence |
+| .NET / ASP.NET Core | Target `net10.0`; package versions in project files | Runtime version not rechecked here | Backend container | Declared |
+| PowerShell | Host shell | PowerShell 5.1.26100.9818; explicit argument arrays used for Docker | Windows host | Verified |
+| Git | Repository worktree | Branch `delivery/phase2`, checkpoint `83f80be` | Windows host | Verified |
+| Docker | Existing image `matchpoint-phase2-airflow:runtime-v3` | Docker CLI 29.8.0; disposable offline Collector test container with current read-only source mounts | Host/container platform | Verified |
+| Frontend tooling | No package manifest found in current checkout | Not verified | Host | Unverified/not identified |
+
+Do not infer compatibility from declared pins alone. Update runtime evidence after a relevant, authorized check.
+
+WS01 Phase 2 follow-up (2026-12-04): the dedicated Collector runtime passed the directly affected Devpost module (83 passed, 0 failed) against a SHA-256-verified read-only source mount. A bounded online probe classified one `missing_description` source record without persistence. An isolated PR #5 conflict resolution passed Docker Compose configuration parsing and Dockerfile build-check; no image build or service execution was performed. These checks verify configuration syntax and source-level behavior, not full runtime or source-wide coverage.
+
+### WS01 listing coverage compatibility checkpoint - 2026-12-06
+
+The existing dedicated Collector runtime supported isolated,
+read-only live listing diagnostics for the active source scopes.
+
+Six of eight collection units passed scoped listing coverage.
+EgyIncs jobs completed segmented traversal with an unresolved
+cross-segment identity and snapshot limitation.
+UN Volunteers remains deferred until 2026-12-11.
+
+These diagnostics do not certify production extraction, scheduled
+Airflow execution, database persistence, or downstream publication.
+
+No host dependency installation or production configuration
+change was required.

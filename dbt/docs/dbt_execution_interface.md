@@ -1,8 +1,15 @@
+> **Current checkpoint (2026-12-08):**
+> Use the version-tracked warehouse bootstrap.
+> The examples below are historical integration patterns,
+> not certified deployment procedures. Verify runtime identity,
+> database privileges and secret injection before execution.
+> Never replay migrations against initialized databases.
+
 # Standard dbt Execution Interface (Local, Airflow, Docker & CI/CD)
 
 **Project:** `matchpoint` (`dbt/dbt_project.yml`, `version: 1.0.0`)  
-**Target Warehouse:** PostgreSQL 16 (`bronze`, `silver`, `gold` schemas created by `database/migrations/001..007`)  
-**Verified Runtime:** Python `3.12.13`, `dbt-core 1.9.11`, `dbt-postgres 1.9.1`
+**Target Warehouse:** PostgreSQL 16 (`bronze`, `silver`, `gold` schemas created by `database/migrations/001..010`)
+**Verified Runtime:** Python `3.12.16`, `dbt-core 1.12.7`, `dbt-postgres 1.11.0`
 
 ---
 
@@ -11,8 +18,8 @@
 | Requirement | Specification | Reference |
 |---|---|---|
 | **Python** | `3.12.x` (recommended; matches repository `README.md`) | `README.md` |
-| **dbt Packages** | `dbt-core>=1.8.0,<1.10.0` and `dbt-postgres>=1.8.0,<1.10.0` | `dbt/requirements.txt` |
-| **Database** | PostgreSQL `16.x` with `database/migrations/001..007` applied | `docker-compose.yml` |
+| **dbt Packages** | `dbt-core (see requirements.txt)` and `dbt-postgres (see requirements.txt)` | `dbt/requirements.txt` |
+| **Database** | PostgreSQL `16.x` with `database/migrations/001..010` applied | `docker-compose.yml` |
 | **External dbt Hub Packages** | None required (100% native PostgreSQL 16 SQL & custom macros) | `dbt/macros/` |
 
 ### Dependency Installation
@@ -44,7 +51,7 @@ Never commit `dbt/profiles.yml` or `.env` (both excluded via `.gitignore`). Alwa
 
 ### Environment Separation Rules
 - **`dev` target (`POSTGRES_DB=matchpoint`):** Local developer & integrated Docker Compose warehouse database.
-- **`test` target (`POSTGRES_TEST_DB=matchpoint_test`):** Strictly isolated test database for synthetic fixtures (`dbt/integration_tests/`), empty-Bronze tests, and CI runs. All synthetic SQL loaders abort unless `current_database() ILIKE '%test%'`.
+- **`test` target (`POSTGRES_TEST_DB=matchpoint_test`):** Strictly isolated test database for synthetic fixtures (`dbt/integration_tests/`), empty-Bronze tests, and CI runs. Each fixture script must enforce its explicit database authorization guard.
 - **`prod` target (future deployment):** Dedicated production database with least-privilege dbt runner role (read-only on `bronze`, write on `silver`/`gold`) and separate read-only API/analytics consumer roles.
 
 ---
@@ -57,9 +64,9 @@ Always run commands with working directory `dbt/` (or pass `--project-dir dbt --
 |---|---|---|---|
 | **1. Connectivity** | `dbt debug --profiles-dir . --target <target>` | Validates profile, env vars, and PostgreSQL 16 connectivity | On startup / CI / troubleshooting |
 | **2. Static Validation** | `dbt parse --profiles-dir . --target <target>` | Validates Jinja, YAML schemas, refs, and DAG without touching DB | **Yes in CI** (no DB required if using dummy env var or parse-only) |
-| **3. Load Seeds** | `dbt seed --profiles-dir . --target <target>` | Loads all 5 lookup & authority CSV seeds into `silver.*` | **Yes** (before `dbt run`) |
+| **3. Load Seeds** | `dbt seed --profiles-dir . --target <target>` | Loads all 6 lookup & authority CSV seeds into `silver.*` | **Yes** (before `dbt run`) |
 | **4. Build Warehouse** | `dbt run --profiles-dir . --target <target>` | Materializes all 44 models (4 staging views, 6 int views, 14 Silver tables, 20 Gold tables + 33 indexes) | **Yes** |
-| **5. Quality Gate** | `dbt test --profiles-dir . --target <target>` | Runs all 461 tests (443 generic + 18 singular); **mandatory gate before ClickHouse load** | **Yes** |
+| **5. Quality Gate** | `dbt test --profiles-dir . --target <target>` | Runs all 508 tests at the WS02-P02 baseline; **mandatory gate before ClickHouse load** | **Yes** |
 | **6. Source Freshness** | `dbt source freshness --profiles-dir . --target <target>` | Checks Bronze observation recency (`warn: 24h`, `error: 72h`, provisional) | Optional monitoring task |
 | **7. Docs Catalog** | `dbt docs generate --profiles-dir . --target <target>` | Generates `target/catalog.json` & `target/manifest.json` | Optional / release artifact |
 
@@ -156,7 +163,7 @@ dbt_seed >> dbt_run >> dbt_test
 ### D. GitHub Actions CI/CD Pattern (Static Parse + Ephemeral PostgreSQL 16 Smoke Test)
 ```yaml
 # Recommended CI job steps (requires postgres:16 service container)
-- name: Apply Bronze migrations 001..007
+- name: Apply Bronze migrations 001..010
   run: |
     for f in database/migrations/*.sql; do
       psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"
