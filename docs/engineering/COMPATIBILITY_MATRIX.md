@@ -116,3 +116,25 @@ Final runtime image rebuilt; dependency metadata parity, imports and mounted-sou
 - Power BI Desktop and ODBC runtime: acceptance pending.
 - Production serving orchestration: integration pending.
 - Full operational coverage: not established by bounded acceptance.
+
+
+## WS04-P00 runtime compatibility - 2026-12-08
+
+| Component | Verified evidence |
+|---|---|
+| PostgreSQL | 16.16; migrations 001-010 |
+| Warehouse integrity | Six Bronze fingerprints; 25/25 identity comparisons |
+| dbt Core / adapter | 1.12.7 / 1.11.0 |
+| Persistent dbt | 6 seeds, 44 models, 508 tests passed |
+| ClickHouse | 25.8.33.6; scoped privileges verified |
+| Airflow base | apache/airflow:3.3.2-python3.12 |
+| Airflow regression | 140/140 passed |
+| Final image | 19/19 checks passed |
+| Permanent services | 3/3 healthy; exact image identity |
+| Scheduler integration | 9/9 passed |
+| DAG inventory | Two DAGs; zero import errors |
+| Runtime provenance | Mandatory SHA-256 manifest |
+| Operational pipeline | Full collection, scheduling and publication pending |
+
+See WS04_P00_AIRFLOW_RUNTIME_INTEGRATION.md for detailed
+scope, provenance, execution evidence and limitations.
