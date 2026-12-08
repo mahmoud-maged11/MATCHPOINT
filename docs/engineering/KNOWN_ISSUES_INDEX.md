@@ -1,0 +1,41 @@
+# Current Known Issues
+
+Date: 2026-12-08.
+
+Historical issue statuses below describe their original checkpoints.
+
+| ID | Issue | Status |
+|---|---|---|
+| MP-CURRENT-001 | Full source coverage | Bounded acceptance only |
+| MP-CURRENT-002 | Bayt and UN Volunteers | Excluded from active collection; history retained |
+| MP-CURRENT-003 | Mixed active/retired canonical eligibility | Additional runtime case pending |
+| MP-CURRENT-004 | Surrogate key and saved-ID continuity | Downstream verification pending |
+| MP-CURRENT-005 | ClickHouse type_for has two definitions | Static finding; behavior review required |
+| MP-CURRENT-006 | Scheduled Airflow integration | Current runtime acceptance pending |
+| MP-CURRENT-007 | Date-only backend filtering and sorting | Consumer compatibility review required |
+| MP-CURRENT-008 | Fresh clone end-to-end execution | Pending |
+| MP-CURRENT-009 | Historical roadmap phase count | Reconciliation pending |
+| MP-CURRENT-010 | Stable rejection fingerprint key provisioning | Deployment verification pending |
+
+---
+
+## Historical issue evidence
+
+# Known Issues Index
+
+Detailed records live in `troubleshooting/`. Status reflects available evidence on 2026-12-04.
+
+| ID | Title | Component | Status |
+|---|---|---|---|
+| MP-WS01-001 | PostgreSQL Collector role cannot classify Gold/application records | PostgreSQL roles | BLOCKED for live aggregate classification; expected privilege separation |
+| MP-P3-001 | Scheduled acceptance collection readiness failed | Airflow/Collector | OPEN; failed units: Forasna, NTI, EgyIncs jobs; no new acceptance authorized |
+| MP-ENV-001 | Airflow CLI argument placement during supervisor startup | Airflow container | FIXED; override now uses shell entrypoint; startup health was observed |
+| MP-ENV-002 | Collector database driver differs from psycopg2 | Collector venv | VERIFIED; use installed psycopg 3 |
+| MP-CH-TEST-001 | Loader test import failed from repository root on host Python | Loader tests | VERIFIED; run unittest discovery from mounted Loader directory in `/opt/loader-venv` |
+| MP-WS01-002 | Bayt active Collector routing removed | Collector CLI/config/locks | VERIFIED; seven-source/eight-unit contract and active Bayt branch removal covered by focused suite |
+| MP-WS01-003 | Stale Bayt fixtures and read-only test lock path | Collector tests | VERIFIED; fixtures now align with seven sources and Collector locks use temporary test storage |
+| MP-WS01-004 | Exhaustive coverage certification incomplete | WS01 source coverage | OPEN; six of eight units verified within declared listing scopes; EgyIncs jobs completed segmented traversal with cross-segment limitations; UN Volunteers deferred until 2026-12-11; production extraction acceptance remains separate |
+| MP-WS01-005 | Coverage summary did not distinguish bounded completion from source exhaustion | Collector CLI reporting | VERIFIED; allowlisted coverage report now states bounded/exhausted-in-declared-scope/incomplete/not-started/unverified and is covered by 230 isolated tests |
+| MP-WS01-006 | Devpost multi-unit diagnostic summary was not captured | Collector diagnostic runtime | VERIFIED for the source: corrected single-unit run emitted both status scopes; old temporary log container was unavailable during final inspection, with no source retry |
+| MP-WS01-007 | Devpost rejected-record category absent from retained aggregate evidence | Collector coverage | VERIFIED; one `missing_description` source record was rejected, 83 affected tests passed, and both declared listing scopes were traversed to observed exhaustion; detail extraction remains bounded |
+| MP-INT-001 | PR #5 Compose conflict omitted retained SQL Server named-volume declaration | Isolated PR compatibility | FIXED in isolated worktree; read-only Compose parsing passes; no services started |

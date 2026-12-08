@@ -1,6 +1,6 @@
 # WS01-P00 Active Source Scope checkpoint (2026-12-07)
 
-Status: **implementation and focused acceptance complete; Git delivery pending**. WS01-P01 is not eligible until merge verification.
+Status: **Scoped operational acceptance complete; merged through PR #15.**
 
 ## Repository evidence and decisions
 
@@ -31,3 +31,10 @@ The final fixture-count assertion was corrected to filter on the generated opera
 Security scope: temporary credential handoff remained under the authorized Windows identity and was not read by the Codex identity. The acceptance report emitted sanitized scenario outcomes only. Security review of the cumulative staged change set remains part of Git delivery.
 
 Phase closure is pending scoped security/diff review, commit/push, scoped PR review and normal protected merge, followed by MAIN verification. WS01-P01 remains ineligible until those delivery gates finish.
+
+
+## Post-merge reconciliation (2026-12-08)
+
+PR #15 merge verified at da54f84ee1f1c8420c821da25c5fc63a13e50cfa.
+Historical test evidence remains unchanged.
+External live scraping was not performed.

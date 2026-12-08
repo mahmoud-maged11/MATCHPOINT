@@ -2,7 +2,7 @@
 
 This directory contains the Phase 3 Silver models that transform Bronze records into clean, standardized, traceable datasets while preserving all original source evidence and attribution.
 
-> **Scope Boundary:** Phase 3 operates at the **source listing grain** (`source_listing_id`). Cross-source deduplication and canonical `opportunity_id` generation (`ADR-003`, `ADR-004`, `ADR-026`) are intentionally deferred to **Phase 4**. Gold analytical marts are deferred to **Phase 5**.
+> **Current scope:** Source-listing normalization, canonical deduplication and Gold modeling are implemented within the documented WS02 acceptance scope.
 
 ---
 
@@ -62,8 +62,8 @@ This directory contains the Phase 3 Silver models that transform Bronze records 
 
 1. **Explicit Bronze status precedence:** If `observed_status IN ('closed', 'expired')`, `effective_status = observed_status` (`observed_source_status`).
 2. **Exact deadline expiration:** If `observed_status IN ('active', 'unknown')`, `deadline IS NOT NULL`, `deadline_precision = 'exact'`, and `deadline < CURRENT_TIMESTAMP`, then `effective_status = 'expired'` (`exact_deadline_passed`).
-3. **Conservative date-only expiration:** If `observed_status IN ('active', 'unknown')`, `deadline IS NOT NULL`, `deadline_precision = 'date_only'`, and `((DATE_TRUNC('day', deadline AT TIME ZONE 'UTC') + INTERVAL '36 hours') AT TIME ZONE 'UTC') < CURRENT_TIMESTAMP` (end of UTC day + conservative 12-hour margin covering unknown source timezones), then `effective_status = 'expired'` (`date_only_deadline_passed_conservative`).
-4. **Uncertain or missing deadlines:** When `deadline IS NULL` or `deadline_precision IN ('relative', 'unknown')`, `effective_status` retains `observed_status`.
+3. **Conservative date-only expiration:** Use the validated calendar date plus 36 hours in UTC. No exact timestamp is required or fabricated.
+4. **Uncertain or missing deadlines:** Relative, unknown or invalid date values do not establish expiration.
 5. **No promotion of `unknown`:** A future deadline never turns `observed_status = 'unknown'` into `'active'`.
 6. **No absence-based closure:** `last_seen_at` or absence from bounded runs never sets `effective_status = 'closed'`.
 7. **Bronze immutability:** Time-driven `effective_status` updates never modify `bronze.source_listings` or `bronze.source_listing_history`.
@@ -73,6 +73,6 @@ This directory contains the Phase 3 Silver models that transform Bronze records 
 ## Known Limitations & Dependencies
 
 - **Materialization freshness:** Because `silver_source_listings` is materialized as a `table`, `effective_status` reflects `lifecycle_evaluated_at` (the timestamp of the latest `dbt run`). Scheduled refreshes via Airflow will keep time-dependent statuses current.
-- **Persistent Python Ingestion (Dependency):** Live Bronze population (`scrapers/storage/postgres.py`, owned by Mahmoud) remains pending.
+- **Persistent Python ingestion:** Implemented and accepted within the documented WS01 scope.
 - **Seed coverage:** `organization_aliases.csv`, `location_mappings.csv`, and `skill_aliases.csv` contain initial curated explicit mappings and should be expanded iteratively as real ingested samples are audited.
-- **Canonical Deduplication:** Intentionally deferred to Phase 4 (`silver_opportunities`, `silver_opportunity_sources`).
+- **Canonical deduplication:** Implemented; see WS02-P01 and WS02-P03 acceptance boundaries.
