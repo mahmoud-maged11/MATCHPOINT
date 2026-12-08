@@ -147,7 +147,7 @@ migration checksum drift. Historical reconciliation is manual.
 | RUNTIME_VALIDATION_STATUS | PASSED_FINAL_IMAGE |
 | LIVE_EXECUTION_STATUS | PASSED_ISOLATED |
 | OPERATIONAL_ACCEPTANCE_STATUS | ACCEPTED_SCOPED |
-| GIT_DELIVERY_STATUS | PENDING |
+| GIT_DELIVERY_STATUS | MERGED_PR_20 |
 
 Live execution here means actual PostgreSQL and dbt execution,
 not external scraping. External collection is outside P00 scope.
@@ -158,4 +158,4 @@ Final Dockerfile build: passed.
 Python dependency cache reused.
 Runtime dependency verification: passed.
 Targeted secret-pattern scan: zero candidates.
-Git delivery remains pending.
+Git delivery verified: PR20 merged; main 9448f62f80d6d6892beb68f319a2f0deceebaf0e.

@@ -150,11 +150,10 @@ Final warehouse acceptance remains in WS02-P03.
 | RUNTIME_VALIDATION_STATUS | PASSED |
 | LIVE_EXECUTION_STATUS | PASSED_HISTORICAL_REAL_DATA_REPLAY |
 | OPERATIONAL_ACCEPTANCE_STATUS | ACCEPTED_SCOPED |
-| GIT_DELIVERY_STATUS | PENDING |
+| GIT_DELIVERY_STATUS | MERGED_PR_21 |
 
 Live execution refers to actual PostgreSQL/dbt transformation of the
 bounded historical snapshot. External collection and ClickHouse
 publication are outside this phase's scope.
 
-Git delivery remains pending until commit, push, PR merge and
-post-merge verification are completed.
+Git delivery verified: PR21 merged; main 81bd05272555025ab969d152f5b06f0de0bc02ce.
