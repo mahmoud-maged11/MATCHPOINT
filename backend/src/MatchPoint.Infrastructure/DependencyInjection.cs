@@ -1,3 +1,4 @@
+using MatchPoint.Infrastructure.Persistence.ClickHouse;
 using MatchPoint.Application.Interfaces;
 using MatchPoint.Domain.Entities;
 using MatchPoint.Infrastructure.Authentication;
@@ -52,8 +53,20 @@ public static class DependencyInjection
         services.AddScoped<IWarehouseHealthService, WarehouseHealthService>();
         services.AddScoped<IOpportunityRepository, WarehouseOpportunityRepository>();
         services.AddScoped<ITaxonomyRepository, WarehouseTaxonomyRepository>();
-        services.AddScoped<IInsightsRepository, PostgresInsightsRepository>();
-        services.AddScoped<IDataPulseRepository, PostgresDataPulseRepository>();
+        services.AddHttpClient("clickhouse");
+        services.AddScoped<ClickHouseReleaseRequestContext>();
+        services.AddScoped<ClickHouseAnalyticsClient>();
+
+        if (configuration.GetValue<bool>("ClickHouse:Enabled"))
+        {
+            services.AddScoped<IInsightsRepository, ClickHouseInsightsRepository>();
+            services.AddScoped<IDataPulseRepository, ClickHouseDataPulseRepository>();
+        }
+        else
+        {
+            services.AddScoped<IInsightsRepository, PostgresInsightsRepository>();
+            services.AddScoped<IDataPulseRepository, PostgresDataPulseRepository>();
+        }
         services.AddScoped<IJwtTokenService, JwtTokenService>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IUserProfileService, UserProfileService>();

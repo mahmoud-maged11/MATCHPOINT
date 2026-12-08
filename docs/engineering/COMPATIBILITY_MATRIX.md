@@ -101,3 +101,18 @@ Publication and consumer acceptance are separate gates.
 
 The P01 source was tested using the final P00 runtime image.
 Final runtime image rebuilt; dependency metadata parity, imports and mounted-source syntax passed. Source remains externally mounted by design.
+
+## WS03-P02 consumer compatibility - 2026-12-08
+
+- PostgreSQL 16.16 and ClickHouse 25.8.33.6: bounded parity passed.
+- Python 3.12.14 and clickhouse-connect 0.9.2: serving runtime passed.
+- .NET SDK 10.0.404 and Microsoft.Extensions.Http 10.0.12:
+  build, unit tests and analytical runtime passed.
+- SQL Server 2022: isolated application migration verified.
+- PostgreSQL analytical fallback: 11/11 endpoints and KPI checks.
+- ClickHouse release evidence: verified.
+- Operational source policy: six sources and seven collection units.
+- Power BI serving contract: 15/15 views validated.
+- Power BI Desktop and ODBC runtime: acceptance pending.
+- Production serving orchestration: integration pending.
+- Full operational coverage: not established by bounded acceptance.

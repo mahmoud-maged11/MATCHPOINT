@@ -69,3 +69,22 @@ Detailed records live in `troubleshooting/`. Status reflects available evidence 
 - RESOLVED: incorrect Docker build context; final runtime rebuild passed.
 - OPEN: reusable full publication acceptance harness.
 - DEFERRED TO WS03-P02: backend and Power BI consumer acceptance.
+
+## WS03-P02 consumer integration findings - 2026-12-08
+
+- RESOLVED: ClickHouse source endpoints included inactive sources.
+  Warehouse eligibility predicates now match PostgreSQL.
+- RESOLVED: successful collection freshness included inactive sources.
+  Eligibility filtering and NULL-preserving aggregation verified.
+- RESOLVED: recovered backend HTTP dependency and internal test
+  accessibility compatibility.
+- RESOLVED_SCOPED: release-specific serving provisioning,
+  concurrency protection and partial provisioning recovery.
+- OPEN: production-safe serving lifecycle and readiness integration
+  with downstream orchestration.
+- OPEN: Power BI Desktop connectivity, semantic model refresh and
+  dashboard acceptance.
+- OPEN: complete operational source coverage and full-volume
+  end-to-end acceptance.
+- LIMITATION: PostgreSQL fallback is configuration-selected;
+  automatic outage failover is not implemented.
