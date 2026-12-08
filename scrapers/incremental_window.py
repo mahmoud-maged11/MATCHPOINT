@@ -1,4 +1,4 @@
-﻿import re
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
@@ -30,6 +30,28 @@ def parse_modified_gmt(value):
         parsed = parsed.replace(tzinfo=timezone.utc)
 
     return require_utc(parsed)
+
+
+def parse_checkpoint_watermark(value):
+    """Read legacy or canonical UTC checkpoint JSON strictly."""
+    if not isinstance(value, dict) or set(value) not in (
+        {"timestamp"}, {"modified_gmt"}
+    ):
+        raise ValueError("Invalid checkpoint value")
+
+    raw = next(iter(value.values()))
+
+    if not isinstance(raw, str) or not (
+        raw.endswith("Z") or raw.endswith("+00:00")
+    ):
+        raise ValueError("Checkpoint timestamp must declare UTC")
+
+    parsed = parse_modified_gmt(raw)
+
+    if parsed.microsecond:
+        raise ValueError("Checkpoint timestamp must use second precision")
+
+    return parsed
 
 
 def format_utc(value):

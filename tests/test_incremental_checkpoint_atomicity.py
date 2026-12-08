@@ -197,6 +197,8 @@ def test_checkpoint_update_is_monotonic(monkeypatch):
     assert "where" in query
     assert "last_successful_run_id" in query
     assert "modified_gmt" in query
+    assert "timestamp" in query
+    assert "coalesce(" in query
 
 
 def test_failed_checkpoint_never_commits(monkeypatch):

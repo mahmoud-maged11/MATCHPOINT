@@ -5,6 +5,10 @@ import requests
 from urllib.parse import urljoin, urlparse, parse_qs
 from urllib.robotparser import RobotFileParser
 
+from scrapers.collection_limits import (
+    validate_limit, limit_reached, below_limit,
+    remaining_limit, limited_page_size, page_numbers,
+)
 from scrapers.base_scraper import BaseScraper
 from scrapers.sources.nti_mapper import NTIMapper
 
@@ -22,8 +26,8 @@ class NTIScraper(BaseScraper):
 
     def __init__(self, max_jobs=20, max_pages=10):
 
-        if max_jobs <= 0 or max_pages <= 0:
-            raise ValueError("Collection limits must be positive")
+        validate_limit(max_jobs, "max_jobs")
+        validate_limit(max_pages, "max_pages")
 
         super().__init__("nti")
 
@@ -384,8 +388,8 @@ class NTIScraper(BaseScraper):
         # Round-robin listing discovery.
         while (
             queues
-            and len(opportunities) < self.max_jobs
-            and self.stats["listing_pages"] < self.max_pages
+            and below_limit(len(opportunities), self.max_jobs)
+            and below_limit(self.stats["listing_pages"], self.max_pages)
         ):
 
             remaining_queues = []
@@ -393,8 +397,8 @@ class NTIScraper(BaseScraper):
             for initiative, pages in queues:
 
                 if (
-                    len(opportunities) >= self.max_jobs
-                    or self.stats["listing_pages"] >= self.max_pages
+                    limit_reached(len(opportunities), self.max_jobs)
+                    or limit_reached(self.stats["listing_pages"], self.max_pages)
                 ):
                     break
 
@@ -419,7 +423,7 @@ class NTIScraper(BaseScraper):
 
                 for listing in courses:
 
-                    if len(opportunities) >= self.max_jobs:
+                    if limit_reached(len(opportunities), self.max_jobs):
                         break
 
                     identity = (
@@ -446,6 +450,6 @@ class NTIScraper(BaseScraper):
 
         self.stop_reason = ("source_exhausted" if
                             self.stats["listing_pages"] == total_listing_pages
-                            and len(opportunities) < self.max_jobs else "requested_limit")
+                            and below_limit(len(opportunities), self.max_jobs) else "requested_limit")
 
         return opportunities

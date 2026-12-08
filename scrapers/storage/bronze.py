@@ -5,6 +5,10 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from scrapers.utils.hashing import generate_content_hash
+from scrapers.incremental_window import (
+    format_utc,
+    parse_checkpoint_watermark,
+)
 
 
 CONTRACT_VERSION = "3.0.0"
@@ -79,24 +83,8 @@ def _normalize_checkpoint(checkpoint):
     if checkpoint["type"] != "timestamp":
         raise ValueError("unsupported checkpoint type")
 
-    value = checkpoint["value"]
-    if not isinstance(value, dict) or set(value) != {"modified_gmt"}:
-        raise ValueError("invalid timestamp checkpoint value")
-    raw = value["modified_gmt"]
-    if not isinstance(raw, str):
-        raise ValueError("invalid checkpoint timestamp")
-
-    try:
-        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
-    except ValueError as exc:
-        raise ValueError("invalid checkpoint timestamp") from exc
-    if parsed.tzinfo is None or parsed.utcoffset() is None or parsed.utcoffset().total_seconds() != 0:
-        raise ValueError("checkpoint timestamp must be UTC")
-    if parsed.microsecond:
-        raise ValueError("checkpoint timestamp must use second precision")
-
-    normalized = parsed.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    return "timestamp", {"modified_gmt": normalized}
+    parsed = parse_checkpoint_watermark(checkpoint["value"])
+    return "timestamp", {"modified_gmt": format_utc(parsed)}
 
 
 def get_checkpoint(*, source, scope):
@@ -580,8 +568,10 @@ def persist_collection(
                             "EXCLUDED.checkpoint_type "
                             "AND bronze.source_checkpoints.last_successful_run_id "
                             "IS NOT DISTINCT FROM %s "
-                            "AND (bronze.source_checkpoints.checkpoint_value"
-                            "->>'modified_gmt')::timestamptz "
+                            "AND COALESCE("
+                            "bronze.source_checkpoints.checkpoint_value->>'modified_gmt',"
+                            "bronze.source_checkpoints.checkpoint_value->>'timestamp'"
+                            ")::timestamptz "
                             "< (EXCLUDED.checkpoint_value"
                             "->>'modified_gmt')::timestamptz",
                             (

@@ -138,3 +138,19 @@ Final runtime image rebuilt; dependency metadata parity, imports and mounted-sou
 
 See WS04_P00_AIRFLOW_RUNTIME_INTEGRATION.md for detailed
 scope, provenance, execution evidence and limitations.
+
+## WS04-P01 operational collection compatibility - 2026-12-08
+
+- Shared collection limits implemented.
+- Six collectors updated.
+- Legacy timestamp checkpoint compatibility implemented.
+- Canonical modified_gmt writes preserved.
+- SQL CAS supports legacy and canonical JSON keys.
+- Regression: 270/270 passed.
+- Python syntax: passed.
+- Security pattern findings: zero.
+- Diff check: passed.
+- Persistent database CAS acceptance: pending.
+- Live collection and Airflow runtime acceptance: pending.
+
+See WS04_P01_OPERATIONAL_COLLECTION.md.

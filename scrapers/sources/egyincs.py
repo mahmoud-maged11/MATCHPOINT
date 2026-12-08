@@ -3,6 +3,10 @@ from urllib.robotparser import RobotFileParser
 
 import requests
 
+from scrapers.collection_limits import (
+    validate_limit, limit_reached, below_limit,
+    remaining_limit, limited_page_size, page_numbers,
+)
 from scrapers.base_scraper import BaseScraper
 from scrapers.sources.egyincs_mapper import EgyincsMapper
 from scrapers.incremental_window import IncrementalWindow, PaginationEvidence
@@ -57,8 +61,8 @@ class EgyincsScraper(BaseScraper):
         incremental_window=None,
     ):
 
-        if max_jobs <= 0 or max_pages <= 0:
-            raise ValueError("Limits must be positive")
+        validate_limit(max_jobs, "max_jobs")
+        validate_limit(max_pages, "max_pages")
 
         if not 1 <= page_size <= 20:
             raise ValueError("Page size must be 1-20")
@@ -251,9 +255,9 @@ class EgyincsScraper(BaseScraper):
         stop_reason = "requested_limit"
 
         # Keep page size fixed during pagination.
-        page_size = min(self.page_size, limit)
+        page_size = limited_page_size(self.page_size, limit)
 
-        for page in range(1, self.max_pages + 1):
+        for page in page_numbers(self.max_pages):
 
             records, total_pages = self.fetch_page(
                 endpoint,
@@ -272,9 +276,12 @@ class EgyincsScraper(BaseScraper):
 
             observed_at = datetime.now(timezone.utc)
 
+            page_fully_processed = True
+
             for record in records:
 
-                if len(opportunities) >= limit:
+                if limit_reached(len(opportunities), limit):
+                    page_fully_processed = False
                     break
 
                 source_id = None
@@ -355,9 +362,9 @@ class EgyincsScraper(BaseScraper):
                 if opportunity.status == "unknown":
                     self.stats["unknown_status"] += 1
 
-            if len(opportunities) >= limit:
+            if limit_reached(len(opportunities), limit):
                 if (total_pages is not None and page >= total_pages
-                        and len(records) <= limit):
+                        and page_fully_processed):
                     stop_reason = "source_exhausted"
                 break
 
@@ -422,8 +429,8 @@ class EgyincsScraper(BaseScraper):
 
         if self.endpoint == "all":
 
-            course_limit = self.max_jobs // 4
-            job_limit = self.max_jobs - course_limit
+            course_limit = None if self.max_jobs is None else self.max_jobs // 4
+            job_limit = remaining_limit(self.max_jobs, course_limit)
 
             plan = [
                 ("jobs", job_limit),
@@ -438,7 +445,7 @@ class EgyincsScraper(BaseScraper):
 
         for endpoint, limit in plan:
 
-            if limit <= 0:
+            if limit == 0:
                 continue
 
             opportunities.extend(

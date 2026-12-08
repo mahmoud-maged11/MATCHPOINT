@@ -1,4 +1,4 @@
-﻿import pytest
+import pytest
 
 from scrapers.storage import bronze
 
@@ -40,6 +40,30 @@ def test_checkpoint_normalization(value, expected):
 def test_invalid_checkpoint_rejected(checkpoint):
     with pytest.raises(ValueError):
         bronze._normalize_checkpoint(checkpoint)
+
+
+def test_legacy_timestamp_checkpoint_normalizes_to_canonical():
+    kind, result = bronze._normalize_checkpoint({
+        "type": "timestamp",
+        "value": {"timestamp": "2026-11-27T11:48:25+00:00"},
+    })
+    assert kind == "timestamp"
+    assert result == {"modified_gmt": "2026-11-27T11:48:25Z"}
+
+
+@pytest.mark.parametrize("value", [
+    {"timestamp": "2026-11-27T11:48:25+00:00",
+     "modified_gmt": "2026-11-27T11:48:25Z"},
+    {"timestamp": "2026-11-27T11:48:25"},
+    {"timestamp": "2026-11-27T11:48:25+02:00"},
+    {"timestamp": "2026-11-27T11:48:25.123Z"},
+])
+def test_ambiguous_or_invalid_legacy_checkpoint_rejected(value):
+    with pytest.raises(ValueError):
+        bronze._normalize_checkpoint({
+            "type": "timestamp",
+            "value": value,
+        })
 
 
 def test_incremental_requires_checkpoint(monkeypatch):

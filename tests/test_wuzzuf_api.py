@@ -296,3 +296,21 @@ def test_invalid_job_skips_company_request():
     assert scraper.run() == []
 
     scraper.fetch_company_name.assert_not_called()
+
+
+
+def test_ws04_unlimited_wuzzuf():
+    scraper = WuzzufAPIScraper(
+        max_jobs=None, max_pages=None, page_size=2
+    )
+    scraper.fetch_page = Mock(
+        side_effect=lambda offset, limit: [
+            make_job(str(i + 1))
+            for i in range(offset, min(offset + limit, 25))
+        ]
+    )
+    scraper.fetch_company_name = Mock(return_value="Test Company")
+
+    assert len(scraper.run()) == 25
+    assert scraper.fetch_page.call_count == 13
+    assert scraper.stop_reason == "source_exhausted"

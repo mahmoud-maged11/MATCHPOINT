@@ -4,6 +4,10 @@ from urllib.robotparser import RobotFileParser
 
 import requests
 
+from scrapers.collection_limits import (
+    validate_limit, limit_reached, below_limit,
+    remaining_limit, limited_page_size, page_numbers,
+)
 from scrapers.base_scraper import BaseScraper
 from scrapers.models import Opportunity
 
@@ -25,15 +29,9 @@ class DevpostScraper(BaseScraper):
 
         super().__init__("devpost")
 
-        if type(max_jobs) is not int or max_jobs <= 0:
-            raise ValueError(
-                "max_jobs must be a positive integer"
-            )
+        validate_limit(max_jobs, "max_jobs")
 
-        if type(max_pages) is not int or max_pages <= 0:
-            raise ValueError(
-                "max_pages must be a positive integer"
-            )
+        validate_limit(max_pages, "max_pages")
 
         self.max_jobs = max_jobs
         self.max_pages = max_pages
@@ -410,13 +408,18 @@ class DevpostScraper(BaseScraper):
             },
         }
 
-        while len(opportunities) < self.max_jobs:
+        import json
+
+        page_signatures = {status: set() for status in states}
+        pagination_failures = set()
+
+        while below_limit(len(opportunities), self.max_jobs):
 
             progress = False
 
             for source_status, state in states.items():
 
-                if len(opportunities) >= self.max_jobs:
+                if limit_reached(len(opportunities), self.max_jobs):
                     break
 
                 if not state["buffer"]:
@@ -426,7 +429,7 @@ class DevpostScraper(BaseScraper):
 
                     page = state["page"]
 
-                    if page > self.max_pages:
+                    if limit_reached(page - 1, self.max_pages):
 
                         state["finished"] = True
                         continue
@@ -438,6 +441,34 @@ class DevpostScraper(BaseScraper):
                         )
                     )
 
+                    signature = tuple(sorted(
+                        json.dumps(
+                            record.get("id", record)
+                            if isinstance(record, dict) else record,
+                            sort_keys=True,
+                            default=str,
+                        )
+                        for record in records
+                    ))
+
+                    if records and signature in page_signatures[source_status]:
+                        state["finished"] = True
+                        pagination_failures.add("repeated_page")
+                        continue
+
+                    expected_count = min(
+                        per_page,
+                        max(0, total_count - (page - 1) * per_page),
+                    )
+
+                    if len(records) != expected_count:
+                        state["finished"] = True
+                        pagination_failures.add("source_error")
+                        continue
+
+                    if records:
+                        page_signatures[source_status].add(signature)
+
                     state["page"] += 1
 
                     state["buffer"].extend(records)
@@ -445,7 +476,7 @@ class DevpostScraper(BaseScraper):
                     if (
                         not records
                         or page * per_page >= total_count
-                        or page >= self.max_pages
+                        or limit_reached(page, self.max_pages)
                     ):
                         state["finished"] = True
                         state["exhausted"] = (not records or page * per_page >= total_count)
@@ -479,8 +510,16 @@ class DevpostScraper(BaseScraper):
             f"Devpost collection stats: {self.stats}"
         )
 
-        self.stop_reason = ("source_exhausted" if all(
-            state["exhausted"] and not state["buffer"] for state in states.values()
-        ) else "requested_limit")
+        if "source_error" in pagination_failures:
+            self.stop_reason = "source_error"
+        elif "repeated_page" in pagination_failures:
+            self.stop_reason = "repeated_page"
+        elif all(
+            state["exhausted"] and not state["buffer"]
+            for state in states.values()
+        ):
+            self.stop_reason = "source_exhausted"
+        else:
+            self.stop_reason = "requested_limit"
 
         return opportunities
