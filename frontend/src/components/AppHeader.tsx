@@ -6,6 +6,7 @@ const navItems = [
   { to: '/app', label: 'Dashboard', match: (path: string) => path === '/app' || path === '/app/dashboard' },
   { to: '/app/explore', label: 'Explore', match: (path: string) => path.startsWith('/app/explore') || path.startsWith('/app/opportunities/') },
   { to: '/app/recommendations', label: 'For you', match: (path: string) => path.startsWith('/app/recommendations') },
+  { to: '/app/learning', label: 'Learning', match: (path: string) => path.startsWith('/app/learning') },
   { to: '/app/saved', label: 'Saved', match: (path: string) => path.startsWith('/app/saved') },
   { to: '/app/profile', label: 'Profile', match: (path: string) => path.startsWith('/app/profile') },
   { to: '/app/insights', label: 'Insights', match: (path: string) => path.startsWith('/app/insights') },

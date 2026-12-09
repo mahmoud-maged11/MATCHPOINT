@@ -64,6 +64,8 @@ export interface Opportunity {
   is_multi_source: boolean
 }
 
+export type LearningFeed = PagedResult<Opportunity>
+
 export interface OpportunityDetail extends Opportunity {
   description: string | null
   requirements: string | null

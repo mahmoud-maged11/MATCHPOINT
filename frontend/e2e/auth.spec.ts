@@ -70,6 +70,7 @@ test('anonymous users cannot access protected routes', async ({ page }) => {
     '/app/profile',
     '/app/saved',
     '/app/recommendations',
+    '/app/learning',
     '/app/insights',
     '/app/data-pulse'
   ]) {
