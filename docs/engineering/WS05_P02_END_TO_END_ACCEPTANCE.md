@@ -205,4 +205,6 @@ An authorized PostgreSQL operator can take a consistent snapshot of the Bronze t
 
 ### Scheduler rejection test
 
-The real Scheduler ran `manual__disposable_missing_bronze_20261210` on `matchpoint_downstream` without collection evidence. The DAG ended `failed`. Task `validate_environment_and_run_identity` failed. Tasks `protected_transform_to_publication`, `verify_backend_analytical_consumption`, and `pipeline_completion` each ended `upstream_failed`. The empty-evidence database check independently rejected empty input. This run supplies negative runtime evidence only.
+The real Scheduler ran `manual__disposable_missing_bronze_20261210` on `matchpoint_downstream` without collection evidence. The DAG ended `failed`. Task `validate_environment_and_run_identity` failed. Tasks `protected_transform_to_publication`, `verify_backend_analytical_consumption`, and `pipeline_completion` each ended `upstream_failed`. The Scheduler recorded task startup DNS errors, so this run does not establish that the validation callable ran. The database gate independently rejected empty input. A subsequent check confirmed that the Scheduler could resolve and reach the Airflow API over the private network.
+
+The Scheduler recheck `manual__disposable_missing_bronze_recheck_20261210` reproduced the same task states. This time the task log confirmed a `ConfigurationError` for missing Bronze input. The run validated rejection at the actual Scheduler task boundary. No transformation, publication, release consumption, or collection ran.

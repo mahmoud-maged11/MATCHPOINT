@@ -29,9 +29,9 @@ classified AS (
 SELECT source_name || '.' || collection_scope
     || '|persisted=' || count(run_id)
     || '|eligible_history_full=' || count(*) FILTER (WHERE compatible AND strategy = 'full')
-    || '|eligible_history_incremental=' || count(*) FILTER (WHERE compatible AND strategy = 'incremental')
+    || '|eligible_history_incremental=' || count(*) FILTER (WHERE compatible AND source_name = 'egyincs' AND strategy = 'incremental')
     || '|fresh_full=' || count(*) FILTER (WHERE compatible AND fresh AND strategy = 'full')
-    || '|fresh_incremental=' || count(*) FILTER (WHERE compatible AND fresh AND strategy = 'incremental')
+    || '|fresh_incremental=' || count(*) FILTER (WHERE compatible AND fresh AND source_name = 'egyincs' AND strategy = 'incremental')
 FROM classified
 GROUP BY source_name, collection_scope
 ORDER BY source_name, collection_scope;
