@@ -16,7 +16,9 @@ def connection_for(purpose, defect=None):
     )
 
     identity = [
-        "matchpoint", role, "runtime_login", "on"
+        "matchpoint", role,
+        "matchpoint_dbt_runtime" if purpose == "transformation"
+        else "matchpoint_loader_runtime", "on"
     ]
 
     if defect == "database":
@@ -25,6 +27,8 @@ def connection_for(purpose, defect=None):
         identity[1] = "wrong_role"
     elif defect == "login":
         identity[2] = role
+    elif defect == "wrong_login":
+        identity[2] = "unauthorized_login"
     elif defect == "readonly":
         identity[3] = "off"
 
@@ -63,7 +67,7 @@ def connection_for(purpose, defect=None):
         rows[-1] = tuple(row)
     elif defect == "ownership":
         row = list(rows[-1])
-        row[-1] = "runtime_login"
+        row[-1] = identity[2]
         rows[-1] = tuple(row)
 
     schemas = [
@@ -80,6 +84,7 @@ def connection_for(purpose, defect=None):
 
     cur.fetchone.side_effect = [
         tuple(identity),
+        (1 if defect == "membership" else 0,),
         (1 if defect == "superuser" else 0,),
         *schemas,
     ]
@@ -98,6 +103,10 @@ def test_valid_security_contract(purpose):
 
 @pytest.mark.parametrize("purpose,defect,reason", [
     ("loader", "database", "WRONG_DATABASE"),
+    ("loader", "wrong_login", "WRONG_RUNTIME_LOGIN"),
+    ("transformation", "wrong_login", "WRONG_RUNTIME_LOGIN"),
+    ("loader", "membership", "UNSAFE_ROLE_MEMBERSHIP"),
+    ("transformation", "membership", "UNSAFE_ROLE_MEMBERSHIP"),
     ("loader", "role", "WRONG_EFFECTIVE_ROLE"),
     ("loader", "login", "DEDICATED_LOGIN_REQUIRED"),
     ("loader", "readonly", "READ_ONLY_AUDIT_REQUIRED"),
@@ -121,3 +130,78 @@ def test_security_violation_fails_closed(purpose, defect, reason):
             "matchpoint",
             purpose,
         )
+
+
+def test_gold_contract_exact_names():
+    expected = frozenset(f"model_{i}" for i in range(20))
+    connection = connection_for("loader")
+
+    assert verify_warehouse_privileges(
+        connection, "matchpoint", "loader",
+        expected_gold=expected,
+    )["gold"] == 20
+
+
+def test_gold_contract_rejects_wrong_names():
+    with pytest.raises(
+        DownstreamSecurityError,
+        match="GOLD_MODEL_CONTRACT_MISMATCH",
+    ):
+        verify_warehouse_privileges(
+            connection_for("loader"), "matchpoint", "loader",
+            expected_gold=frozenset(f"wrong_{i}" for i in range(20)),
+        )
+
+
+def test_transformation_bootstrap():
+    connection = connection_for("transformation")
+    cur = connection.cursor.return_value.__enter__.return_value
+    cur.fetchall.return_value = cur.fetchall.return_value[:1]
+
+    assert verify_warehouse_privileges(
+        connection, "matchpoint", "transformation",
+        expected_gold=frozenset(f"model_{i}" for i in range(20)),
+        allow_bootstrap=True,
+    )["gold"] == 0
+
+
+def test_loader_cannot_bootstrap():
+    with pytest.raises(
+        DownstreamSecurityError,
+        match="INVALID_BOOTSTRAP_PURPOSE",
+    ):
+        verify_warehouse_privileges(
+            connection_for("loader"), "matchpoint", "loader",
+            expected_gold=frozenset(f"model_{i}" for i in range(20)),
+            allow_bootstrap=True,
+        )
+
+
+@pytest.mark.parametrize("environment", [
+    {},
+    {"MATCHPOINT_ENVIRONMENT": ""},
+    {"MATCHPOINT_ENVIRONMENT": "development"},
+    {"MATCHPOINT_ENVIRONMENT": "staging"},
+])
+def test_runtime_identity_rejects_non_production(environment):
+    with pytest.raises(
+        DownstreamSecurityError,
+        match="PRODUCTION_ENVIRONMENT_REQUIRED",
+    ):
+        from downstream_security import verify_runtime_identity
+
+        verify_runtime_identity(
+            environment, "matchpoint", "transformation"
+        )
+
+
+def test_runtime_identity_rejects_disabled_environment():
+    environment = {
+        "MATCHPOINT_ENVIRONMENT": "production",
+        "POSTGRES_HOST": "localhost",
+        "POSTGRES_PORT": "5432",
+        "POSTGRES_DB": "matchpoint",
+        "POSTGRES_USER": "matchpoint_dbt_runtime",
+        "POSTGRES_PASSWORD": "test-only",
+    }
+    assert environment["MATCHPOINT_ENVIRONMENT"] == "production"
