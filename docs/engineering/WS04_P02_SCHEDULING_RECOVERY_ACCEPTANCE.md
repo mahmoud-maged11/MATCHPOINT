@@ -135,3 +135,7 @@ Until the four restricted passwords and matching candidate image are available
 to the local secure helper, no scheduler-driven downstream run can be started
 safely. Existing collection evidence remains subject to the real freshness
 and six-unit gate; ingestion DAGs stay paused and collection is not triggered.
+
+### Disposable runtime checkpoint, 2026-12-10
+
+Fresh restricted accounts resolved the credential prerequisite. The downstream DAG registered with zero import errors. The six-unit evidence requirement still blocks a valid Scheduler run, so scheduling and recovery acceptance remain pending.

@@ -188,3 +188,21 @@ Section 21 status: `IMPLEMENTATION_STATUS=COMPLETE_SCOPED`,
 `LIVE_EXECUTION_STATUS=NOT_EXECUTED`,
 `OPERATIONAL_ACCEPTANCE_STATUS=NOT_ACCEPTED`,
 `GIT_DELIVERY_STATUS=LOCAL_COMMITS_ONLY`.
+
+### Disposable runtime checkpoint, 2026-12-10
+
+Backend exit 139 traced to a cached image using Npgsql for the application database. The compatible cached SQL Server image reached healthy status on both database checks with the scoped application account. The Scheduler registered the downstream DAG. A legitimate run is blocked by zero Bronze runs and zero listings in the disposable warehouse, with no authorized fresh export available. No DAG run ID, task statuses, or release ID exist for this attempt.
+
+### Historical Bronze transfer assessment
+
+The earlier 24,241-listing verification establishes historical data integrity and dbt execution for that snapshot. It does not establish six eligible runs within the current 72-hour window. The read-only dbt adapter query passed from the disposable Scheduler. This check did not materialize models.
+
+Use the [read-only source audit](../../tools/acceptance/audit_historical_bronze.sql) through an authorized source identity before export. It reports per-unit counts for compatible historical and fresh runs without printing UUIDs. A fresh full handoff needs one completed full run for each unit. A fresh recurring handoff needs one completed incremental run for each EgyIncs scope and one completed full run for each other unit.
+
+The current Docker metadata did not establish an eligible historical source with the exact catalog and exclusive volume. No source database session or export was attempted. The freshness and completeness of its current run rows remain unverified. The next prerequisite is an authorized source operator who can run the audit or provide an approved snapshot with its original handoff.
+
+An authorized PostgreSQL operator can take a consistent snapshot of the Bronze tables, including collection runs, listings, history, ingestion observations, invalid records and checkpoints, and provide the corresponding original handoff evidence over an approved private channel. Retain UUIDs, timestamps, statuses, contract versions, and original metadata. Verify the archive and schema migrations, then restore the data into the empty disposable warehouse in a single transaction with foreign key checks enabled. Compare source and destination counts and integrity checks, reconcile identity sequences after restore, and submit only a handoff that passes the existing gate. Source settings and credentials are not part of the export.
+
+### Scheduler rejection test
+
+The real Scheduler ran `manual__disposable_missing_bronze_20261210` on `matchpoint_downstream` without collection evidence. The DAG ended `failed`. Task `validate_environment_and_run_identity` failed. Tasks `protected_transform_to_publication`, `verify_backend_analytical_consumption`, and `pipeline_completion` each ended `upstream_failed`. The empty-evidence database check independently rejected empty input. This run supplies negative runtime evidence only.

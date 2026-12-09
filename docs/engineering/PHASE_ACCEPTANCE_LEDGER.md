@@ -184,3 +184,20 @@ integration`); GitHub CLI is unavailable. No PR was created or merged.
   prompts. No Scheduler was started and no run ID exists. WS05-P02 remains
   `LIVE_EXECUTION_STATUS=NOT_EXECUTED` and
   `OPERATIONAL_ACCEPTANCE_STATUS=NOT_ACCEPTED`; PR #45 remains unmerged.
+
+## Disposable runtime checkpoint, 2026-12-10
+
+Operation `1b984359495b4a0fb968caaff605b79f` used a fresh isolated target. PostgreSQL migrations 001–013 ran. The candidate Scheduler verified packaged provenance and restricted database identities. Backend startup was restored by selecting the cached SQL Server compatible image. Backend health returned HTTP 200 with both database checks healthy.
+
+The metadata catalog recorded one registered downstream DAG, zero unpaused DAGs, zero import errors and zero runs. Bronze contained zero collection runs and zero listings. The real evidence function rejected an empty request. A successful downstream run requires an authorized, fresh Bronze export containing the persisted evidence for all six units. A published release, rollback, Backend analytical consumption and a Power BI refresh were not exercised.
+
+| Phase | IMPLEMENTATION_STATUS | STATIC_VALIDATION_STATUS | UNIT_TEST_STATUS | INTEGRATION_TEST_STATUS | RUNTIME_VALIDATION_STATUS | LIVE_EXECUTION_STATUS | OPERATIONAL_ACCEPTANCE_STATUS | GIT_DELIVERY_STATUS |
+|---|---|---|---|---|---|---|---|---|
+| WS04-P00 | COMPLETE_SCOPED | PASSED_SCOPED | PRIOR_PASSES_REUSED | PASSED_DISPOSABLE_STARTUP | PASSED_DISPOSABLE_STARTUP | NOT_EXECUTED | NOT_ACCEPTED | PR_45_UNMERGED |
+| WS04-P01 | COMPLETE_SCOPED | PASSED_SCOPED | PRIOR_PASSES_REUSED | PASSED_EMPTY_EVIDENCE_REJECTION | PASSED_PAUSE_VERIFICATION | NOT_EXECUTED | NOT_ACCEPTED | PR_45_UNMERGED |
+| WS04-P02 | COMPLETE_SCOPED | PASSED_SCOPED | PRIOR_PASSES_REUSED | PASSED_DAG_REGISTRATION | PASSED_DAG_REGISTRATION | NOT_EXECUTED | NOT_ACCEPTED | PR_45_UNMERGED |
+| WS05-P00 | COMPLETE_SCOPED | PASSED_SCOPED | PRIOR_PASSES_REUSED | PASSED_CONNECTIVITY_COMPONENTS | PASSED_TARGET_IDENTITY_CHECKS | BLOCKED_MISSING_BRONZE | NOT_ACCEPTED | PR_45_UNMERGED |
+| WS05-P01 | COMPLETE_FAIL_CLOSED_GUARD | PASSED_SCOPED | PRIOR_PASSES_REUSED | PASSED_SCOPED_PUBLISHER_IDENTITY | PENDING_RELEASE_VALIDATION | NOT_EXECUTED | NOT_ACCEPTED | PR_45_UNMERGED |
+| WS05-P02 | IN_PROGRESS | PASSED_SCOPED | PRIOR_PASSES_REUSED | PASSED_BACKEND_HEALTH_AND_EVIDENCE_GATE | PASSED_SCOPED_COMPONENTS | BLOCKED_MISSING_BRONZE | NOT_ACCEPTED | PR_45_UNMERGED |
+
+The disposable Scheduler subsequently ran `manual__disposable_missing_bronze_20261210`. Validation failed and all three dependent tasks ended `upstream_failed`. This verifies that the Scheduler stops the pipeline at validation without eligible input. Operational live execution remains blocked. The standalone dbt read-only adapter query passed. Historical source identity and export access still require an authorized source operator.

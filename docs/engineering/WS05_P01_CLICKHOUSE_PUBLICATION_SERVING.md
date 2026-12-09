@@ -146,3 +146,7 @@ fail-closed guard before serving DDL. The protected release pointer and
 rollback code remain unchanged. Do not count the old 15-view acceptance
 provisioner or the historical 14-view isolated snapshot as candidate runtime
 acceptance.
+
+### Disposable runtime checkpoint, 2026-12-10
+
+The disposable ClickHouse target accepted the scoped publisher identity. No operational release was published, so pointer activation, rollback and Power BI refresh consistency have no new runtime evidence. The existing fail-closed serving status remains `NOT_ACCEPTED`.

@@ -474,6 +474,10 @@ Power BI integration does not pin one release across independent queries.
 | OPERATIONAL_ACCEPTANCE_STATUS | NOT_ACCEPTED |
 | GIT_DELIVERY_STATUS | PENDING_PR |
 
+### Disposable runtime checkpoint, 2026-12-10
+
+The disposable Scheduler, API and metadata database reached healthy status. The DAG processor registered `matchpoint_downstream` with zero import errors. Both Docker networks were internal. Runtime validation passed for isolated startup and target identity. Live execution and operational acceptance remain pending.
+
 ### Candidate runtime integration
 
 Airflow 3.3.2 with Python 3.12 separates collector, dbt and

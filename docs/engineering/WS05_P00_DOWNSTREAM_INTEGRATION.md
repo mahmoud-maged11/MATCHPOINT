@@ -173,3 +173,7 @@ did not itself establish protected DAG execution.
 | LIVE_EXECUTION_STATUS | NOT_EXECUTED |
 | OPERATIONAL_ACCEPTANCE_STATUS | NOT_ACCEPTED |
 | GIT_DELIVERY_STATUS | PENDING_PR |
+
+### Disposable runtime checkpoint, 2026-12-10
+
+The isolated Scheduler verified packaged provenance and authenticated as the restricted warehouse and ClickHouse runtime identities. Backend returned HTTP 200 on `/health` with healthy SQL Server and PostgreSQL checks. The runtime gate rejected empty evidence, so no downstream transformations or release consumption were demonstrated.
