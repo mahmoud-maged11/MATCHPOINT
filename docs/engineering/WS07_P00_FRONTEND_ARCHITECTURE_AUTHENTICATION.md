@@ -162,7 +162,7 @@ predates these final test-support changes; it was not repeated.
 | RUNTIME_VALIDATION_STATUS | PASSED_ISOLATED_ARTIFACT_VERIFIED |
 | LIVE_EXECUTION_STATUS | PASSED_3_REAL_BROWSER |
 | OPERATIONAL_ACCEPTANCE_STATUS | ACCEPTED_SCOPED_ISOLATED |
-| GIT_DELIVERY_STATUS | PENDING_COMMIT_PUSH_PR |
+| GIT_DELIVERY_STATUS | MERGED_VERIFIED_PR43 |
 
 ## 13. Limitations and handoff
 
@@ -175,4 +175,17 @@ Next phase: WS07-P01 - Profile and Dashboard.
 
 ## 14. Git delivery
 
-Commit, push, pull request and post-merge verification are pending.
+Implementation delivery completed through PR #43.
+
+## 15. Verified delivery closure
+
+- Accepted implementation commit: 4f37ec49aa39464a64c885b593ce993e9101238a.
+- Delivery head: 79ee8edae990053a20783d4c465f5df4a04c86c3.
+- Pull request: #43, merged and closed.
+- Merge commit: ea2b9d546838aa3d9ac1bd8c5df8827fc197213f.
+- PR scope: 23 files.
+- Three documentation conflicts resolved without changing accepted frontend code.
+- Upstream documentation preserved.
+- Remote delivery and main ancestry verified.
+- Operational acceptance remains scoped to the isolated environment.
+- Production deployment remains a separate acceptance gate.
