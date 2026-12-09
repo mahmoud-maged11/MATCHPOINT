@@ -62,6 +62,35 @@ function Assert-TargetContainer([string]$Name, [string]$NetworkName) {
     }
 }
 
+function Assert-DatabaseVolume([string]$ContainerName, [string]$Destination) {
+    $container = Get-Container $ContainerName
+    $mounts = @($container.Mounts | Where-Object { $_.Destination -eq $Destination })
+    if ($mounts.Count -ne 1) { Stop-Safe 'database_volume_missing' }
+    $mount = $mounts[0]
+    if ($mount.Type -eq 'volume') {
+        $json = & docker volume inspect --format '{{json .}}' $mount.Name 2>$null
+        if ($LASTEXITCODE -ne 0 -or -not $json) { Stop-Safe 'database_volume_identity_failed' }
+        try { $volume = $json | ConvertFrom-Json } catch { Stop-Safe 'database_volume_identity_failed' }
+        $labeledForOperation = (
+            $volume.Labels.'matchpoint.operation' -eq $OperationId -and
+            $volume.Labels.'matchpoint.owner' -eq $OperationOwner
+        )
+        if (-not $labeledForOperation) {
+            $operationInName = $mount.Name -match [regex]::Escape($OperationId)
+            $users = @(& docker ps -aq --filter "volume=$($mount.Name)" 2>$null)
+            if ($LASTEXITCODE -ne 0 -or -not $operationInName -or
+                $users.Count -ne 1 -or $users[0] -ne $container.Id) {
+                Stop-Safe 'database_volume_isolation_failed'
+            }
+        }
+    }
+    elseif ($mount.Type -eq 'bind') {
+        if ($mount.Source -notmatch '(?i)acceptance' -or
+            $mount.Source -notmatch [regex]::Escape($OperationId)) { Stop-Safe 'database_volume_isolation_failed' }
+    }
+    else { Stop-Safe 'database_volume_isolation_failed' }
+}
+
 function Find-IsolatedAcceptanceTargets {
     $containerIds = @(& docker ps -q 2>$null)
     if ($LASTEXITCODE -ne 0) { Stop-Safe 'docker_unavailable' }
@@ -149,6 +178,8 @@ try {
     Assert-TargetContainer $PostgresContainer $Network
     Assert-TargetContainer $ClickHouseContainer $Network
     Assert-TargetContainer $BackendContainer $Network
+    Assert-DatabaseVolume $PostgresContainer '/var/lib/postgresql/data'
+    Assert-DatabaseVolume $ClickHouseContainer '/var/lib/clickhouse'
 
     $imageLabelsJson = & docker image inspect --format '{{json .Config.Labels}}' $AirflowImage 2>$null
     if ($LASTEXITCODE -ne 0 -or -not $imageLabelsJson) { Stop-Safe 'candidate_image_identity_failed' }
@@ -158,6 +189,8 @@ try {
 
     if ($CheckOnly) {
         Write-Output 'ACCEPTANCE_TARGETS_ISOLATED=True'
+        Write-Output 'DATABASE_TARGET_NAMES_ACCEPTANCE_SCOPED=True'
+        Write-Output 'DATABASE_VOLUMES_ISOLATED=True'
         Write-Output 'CANDIDATE_IMAGE_REVISION_MATCH=True'
         Write-Output 'SECRETS_READ=False'
         Write-Output 'DATABASE_OBJECTS_MODIFIED=False'
