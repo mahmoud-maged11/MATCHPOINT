@@ -1,8 +1,8 @@
-import { defineConfig } from '@playwright/test'
+﻿import { defineConfig } from '@playwright/test'
 
 export default defineConfig({
   testDir: './e2e',
-  testMatch: ['auth.spec.ts', 'account-isolation.spec.ts', 'dashboard.spec.ts', 'profile.spec.ts'],
+  testMatch: ['auth.spec.ts', 'account-isolation.spec.ts', 'dashboard.spec.ts', 'profile.spec.ts', 'opportunities.spec.ts', 'learning.spec.ts', 'saved.spec.ts'],
   fullyParallel: false,
   workers: 1,
   retries: 0,

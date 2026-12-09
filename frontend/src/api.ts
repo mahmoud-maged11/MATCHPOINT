@@ -41,13 +41,22 @@ export interface Opportunity {
   organization: string | null
   opportunity_type: string
   location: { display: string | null; city: string | null; country: string | null }
+  applicant_eligibility_raw: string | null
   work_modes: string[] | null
   employment_types: string[] | null
   categories: string[] | null
   required_skills: string[] | null
   experience: { level: string | null; years_min: number | null; years_max: number | null }
   salary: { min: number | null; max: number | null; currency: string | null; period: string | null; has_disclosed_salary: boolean }
-  dates: { published_at: string | null; deadline: string | null }
+  dates: {
+    published_at: string | null
+    published_at_raw: string | null
+    published_at_precision: string | null
+    deadline: string | null
+    deadline_raw: string | null
+    deadline_precision: string | null
+    is_deadline_reliable: boolean
+  }
   lifecycle: { effective_status: string }
   primary_source_name: string
   primary_source_url: string
