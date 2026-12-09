@@ -1247,3 +1247,133 @@ def test_historical_lifecycle_coverage_contract(monkeypatch, scenario):
 
     assert events[-1] == "lock_released"
     assert not lock_state["active"]
+
+
+@pytest.mark.parametrize("blocked", ["transformation", "loader", None])
+def test_security_gate_blocks_protected_execution(monkeypatch, blocked):
+    identity = make_identity()
+    config = module.EnvironmentConfig(
+        repo_root=ROOT,
+        dbt_python=Path(sys.executable),
+        dbt_runner=ROOT / "dbt" / "run_dbt.py",
+        dbt_profiles=ROOT / "dbt",
+        dbt_target="dev",
+        expected_database="matchpoint",
+        loader_python=Path(sys.executable),
+        loader_script=ROOT / "clickhouse_loader" / "gold_loader.py",
+        clickhouse_host="localhost",
+        clickhouse_port=8123,
+        clickhouse_database="analytics",
+        require_runtime_secrets=False,
+    )
+    events = []
+
+    class FakeManager:
+        def __init__(self, factory, timeout):
+            self.active = False
+
+        def warehouse(self):
+            class Context:
+                def __enter__(inner):
+                    self.active = True
+                    events.append("lock_acquired")
+                    return object()
+
+                def __exit__(inner, exc_type, exc, traceback):
+                    events.append("lock_released")
+                    self.active = False
+
+            return Context()
+
+    class Protected:
+        @staticmethod
+        def verify_session(connection):
+            events.append("session_verified")
+
+        def execute_protected(self, manager, runner, *, publication_gate, after_stages):
+            with manager.warehouse() as connection:
+                publication_gate(connection)
+                for stage in ("seed", "run", "test"):
+                    runner(stage, connection)
+                after_stages(connection)
+
+    def command_runner(command, cwd):
+        events.append(Path(command[1]).name if len(command) > 1 else "command")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    def protected_command_runner(command, cwd, connection):
+        assert events[0] == "lock_acquired"
+        events.append(Path(command[1]).name if len(command) > 1 else "command")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    release_checks = []
+
+    def release_checker(current):
+        release_checks.append("checked")
+        return {
+            "release_id": module.release_id_for(identity.workflow_run_id),
+            "table_count": 20,
+            "status": "published",
+        }
+
+    monkeypatch.setattr(module, "ConcurrencyManager", FakeManager)
+    monkeypatch.setattr(module, "_load_protected_executor", lambda repo: Protected())
+    monkeypatch.setattr(
+        module,
+        "verify_bronze_readiness",
+        lambda connection, current_identity, expected: None,
+    )
+    import downstream_security
+
+    monkeypatch.setenv("MATCHPOINT_ENVIRONMENT", "production")
+
+    monkeypatch.setattr(
+        module,
+        "build_downstream_child_environment",
+        lambda command: {},
+    )
+
+    def security_gate(environment, database, purpose):
+        events.append("security_" + purpose)
+        if purpose == blocked:
+            raise downstream_security.DownstreamSecurityError(
+                "TEST_SECURITY_DENIAL"
+            )
+
+    monkeypatch.setattr(
+        downstream_security,
+        "verify_runtime_identity",
+        security_gate,
+    )
+
+    def execute():
+        return module.execute_protected_lifecycle(
+            config,
+            identity,
+            lambda: object(),
+            command_runner=command_runner,
+            protected_command_runner=protected_command_runner,
+            release_checker=release_checker,
+        )
+
+    if blocked is not None:
+        with pytest.raises(
+            downstream_security.DownstreamSecurityError,
+            match="TEST_SECURITY_DENIAL",
+        ):
+            execute()
+
+        assert "gold_loader.py" not in events
+        assert len(release_checks) == 1
+
+        if blocked == "transformation":
+            assert "run_dbt.py" not in events
+        else:
+            assert events.count("run_dbt.py") == 3
+    else:
+        result = execute()
+        assert result.dbt_stages == ("seed", "run", "test")
+        assert events.count("security_transformation") == 3
+        assert events.index("security_loader") < events.index("gold_loader.py")
+
+    assert events[-1] == "lock_released"
