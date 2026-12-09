@@ -281,3 +281,10 @@ Thumbs.db
 /data/devpost/
 
 /data/un_volunteers/
+
+!/frontend/src/lib/
+/frontend/test-results/
+/frontend/playwright-report/
+
+# Frontend security validation build
+/frontend/dist-security-validation/

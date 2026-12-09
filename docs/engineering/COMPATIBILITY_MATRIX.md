@@ -175,3 +175,14 @@ See WS04_P01_OPERATIONAL_COLLECTION.md.
 - Historical record survival after restart: PASSED_SCOPED.
 - Isolated operational acceptance: ACCEPTED_SCOPED_ISOLATED.
 - Production and full-system integration remain separate gates.
+
+## WS07-P00 frontend compatibility - 2026-12-09
+
+- Node.js 26.14.0; npm 11.21.3.
+- React Router DOM 7.18.7; Zod 4.6.7.
+- Vite 8.4.2; Vitest 5.1.2.
+- React Hook Form resolvers 7.0.12; Vite React plugin 6.3.1.
+- Manifest, lockfile and installed version parity verified.
+- Build passed; 36 tests passed; five served asset hashes matched.
+- Isolated ASP.NET Core authentication compatibility verified.
+- Production deployment remains a separate acceptance gate.

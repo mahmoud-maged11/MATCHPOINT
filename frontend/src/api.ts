@@ -1,3 +1,11 @@
+import {
+  captureSession,
+  currentSession,
+  isCurrent,
+  rotateSession,
+  expireSession
+} from './session'
+
 export interface ApiEnvelope<T> {
   success: boolean
   data: T | null
@@ -242,66 +250,113 @@ export interface SavedOpportunity {
 }
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
-const SESSION_KEY = 'matchpoint.auth.session'
-let refreshInFlight: Promise<AuthSession | null> | null = null
+let refreshInFlight: {
+  generation: number
+  promise: Promise<AuthSession | null>
+} | null = null
 
-function storedSession() {
-  try {
-    return JSON.parse(localStorage.getItem(SESSION_KEY) ?? sessionStorage.getItem(SESSION_KEY) ?? 'null') as AuthSession | null
-  } catch {
-    return null
+async function refreshSession(
+  session: AuthSession,
+  generation: number
+) {
+  if (!isCurrent(generation)) return null
+
+  const current = currentSession().session
+
+  if (current && current.access_token !== session.access_token) {
+    return current
   }
-}
 
-function saveRefreshedSession(session: AuthSession) {
-  const remember = localStorage.getItem(SESSION_KEY) !== null
-  const serialized = JSON.stringify(session)
-  if (remember) localStorage.setItem(SESSION_KEY, serialized)
-  else sessionStorage.setItem(SESSION_KEY, serialized)
-  window.dispatchEvent(new CustomEvent('matchpoint:session-updated', { detail: session }))
-}
+  if (refreshInFlight?.generation === generation) {
+    return refreshInFlight.promise
+  }
 
-async function refreshSession() {
-  if (refreshInFlight) return refreshInFlight
-  const session = storedSession()
-  if (!session?.refresh_token) return null
-  refreshInFlight = (async () => {
+  const operation = {
+    generation,
+    promise: Promise.resolve<AuthSession | null>(null)
+  }
+
+  operation.promise = Promise.resolve().then(async () => {
     try {
       const response = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ refresh_token: session.refresh_token }),
       })
-      const payload = (await response.json().catch(() => null)) as ApiEnvelope<AuthSession> | null
-      if (!response.ok || !payload?.success || !payload.data) return null
-      saveRefreshedSession(payload.data)
-      return payload.data
-    } catch {
-      return null
+
+      if (response.status === 400 || response.status === 401 ||
+          response.status === 403) {
+        expireSession(generation)
+        return null
+      }
+
+      if (!response.ok) {
+        throw new Error('Session refresh temporarily unavailable.')
+      }
+
+      const payload = await response.json() as ApiEnvelope<AuthSession>
+
+      if (!payload.success || !payload.data) {
+        throw new Error('Invalid session refresh response.')
+      }
+
+      return rotateSession(generation, session, payload.data)
+        ? payload.data
+        : null
     } finally {
-      refreshInFlight = null
+      if (refreshInFlight === operation) refreshInFlight = null
     }
-  })()
-  return refreshInFlight
+  })
+
+  refreshInFlight = operation
+  return operation.promise
 }
 
-async function authorizedFetch(path: string, token: string, init: RequestInit = {}) {
-  const currentToken = storedSession()?.access_token ?? token
-  const url = path.startsWith('/') ? `${API_BASE}${path}` : `${API_BASE}/api/v1/${path}`
-  const send = (accessToken: string) => fetch(url, {
-    ...init,
-    headers: { ...init.headers, Authorization: `Bearer ${accessToken}` },
-  })
-  let response = await send(currentToken)
-  if (response.status === 401 && storedSession()?.refresh_token) {
-    const refreshed = await refreshSession()
-    if (refreshed) response = await send(refreshed.access_token)
-    else {
-      localStorage.removeItem(SESSION_KEY)
-      sessionStorage.removeItem(SESSION_KEY)
-      window.dispatchEvent(new Event('matchpoint:session-expired'))
+async function authorizedFetch(
+  path: string,
+  token: string,
+  init: RequestInit = {}
+) {
+  const { session, generation } = captureSession(token)
+
+  const url = path.startsWith('/')
+    ? `${API_BASE}${path}`
+    : `${API_BASE}/api/v1/${path}`
+
+  const send = (accessToken: string) => {
+    if (!isCurrent(generation)) {
+      throw new Error('Session changed. Please try again.')
+    }
+
+    const headers = new Headers(init.headers)
+    headers.set('Authorization', `Bearer ${accessToken}`)
+
+    return fetch(url, { ...init, headers })
+  }
+
+  let response = await send(session.access_token)
+
+  if (!isCurrent(generation)) {
+    throw new Error('Session changed. Please try again.')
+  }
+
+  if (response.status === 401) {
+    const refreshed = await refreshSession(session, generation)
+
+    if (refreshed && isCurrent(generation)) {
+      response = await send(refreshed.access_token)
+
+      if (response.status === 401 &&
+          currentSession().session?.access_token === refreshed.access_token) {
+        expireSession(generation)
+      }
     }
   }
+
+  if (!isCurrent(generation)) {
+    throw new Error('Session changed. Please try again.')
+  }
+
   return response
 }
 

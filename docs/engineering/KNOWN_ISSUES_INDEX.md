@@ -101,3 +101,12 @@ Detailed records live in `troubleshooting/`. Status reflects available evidence 
 | MP-WS06-P00-005 | Full analytical and system integration | DEFERRED_TO_INTEGRATION_ACCEPTANCE |
 | MP-WS06-P00-006 | Dependency security audit | RESOLVED; six projects audited, zero reported findings |
 | MP-WS06-P00-007 | Isolated runtime stopped after prior acceptance | RESOLVED; three containers recovered and API health HTTP 200 |
+
+## WS07-P00 frontend issues - 2026-12-09
+
+- MP-WS07-P00-001: Missing shared utility and ignore rule. RESOLVED.
+- MP-WS07-P00-002: Session and account-cache isolation. RESOLVED within tested scope.
+- MP-WS07-P00-003: Dependency audit findings. RESOLVED at the recorded audit checkpoint.
+- MP-WS07-P00-004: Browser test separation and missing live guard. RESOLVED.
+- MP-WS07-P00-005: Generated validation artifact tracking risk. RESOLVED.
+- MP-WS07-P00-006: Production frontend integration. PENDING separate acceptance.

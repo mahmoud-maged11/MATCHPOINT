@@ -19,6 +19,7 @@ Section 21 applies to every phase across all ten workstreams. Each phase must pu
 | WS04-P00 | COMPLETE_SCOPED | PASSED | PASSED_140_OF_140 | PASSED_SCOPED | PASSED_FINAL_IMAGE | PASSED_PERSISTENT_RUNTIME_SCOPED | ACCEPTED_SCOPED | PENDING_PUSH_PR |
 | WS04-P01 | COMPLETE_SCOPED | PASSED | PASSED_270_OF_270 | PASSED_ISOLATED_FIXTURES | NOT_RUN | NOT_EXECUTED | PENDING_LIVE_ACCEPTANCE | PENDING_COMMIT_PUSH_PR |
 | WS06-P00 | COMPLETE_SCOPED | PASSED | PASSED_57 | PASSED_26_SQLSERVER | PASSED_ISOLATED | PASSED_SCOPED | ACCEPTED_SCOPED_ISOLATED | MERGED_VERIFIED_PR41 |
+| WS07-P00 | COMPLETE_SCOPED | PASSED | PASSED_25 | PASSED_8_MOCKED_BROWSER | PASSED_ISOLATED_ARTIFACT_VERIFIED | PASSED_3_REAL_BROWSER | ACCEPTED_SCOPED_ISOLATED | PENDING_COMMIT_PUSH_PR |
 
 WS01-P01 detail and evidence are in [the phase checkpoint](WS01_P01_SOURCE_COVERAGE_EXTRACTION.md). All seven units have bounded extraction evidence. NTI final current-code acceptance returned 20 records, three listing pages, zero missing required fields, invalid or unsupported records, requested_limit and exit 0. Eight acceptance guard scenarios passed. Earlier NTI timeouts remain documented with unconfirmed root cause; Devpost had one malformed record. Full collection is not certified. Final security review passed. PR #16 merged. Phase commit 2062036951b9f9e1c726cf00a0a61ca4fa7ffc06 verified as an ancestor of main cca6407ed7963e8220a13ed42a94a11df0b38fe6.
 
@@ -105,3 +106,5 @@ WS04-P00 evidence: [Airflow Runtime Integration](WS04_P00_AIRFLOW_RUNTIME_INTEGR
 WS04 and WS05 each contain three approved consolidated phases.
 Exact remaining phase titles and overall roadmap total require
 reconciliation against the approved roadmap.
+
+WS07-P00 evidence: [Frontend Architecture and Authentication](WS07_P00_FRONTEND_ARCHITECTURE_AUTHENTICATION.md). 36 post-upgrade tests passed, including three real browser tests. Final test isolation and negative guard validation passed.
