@@ -170,7 +170,7 @@ class EgyincsMapper:
         return mapped or ["unknown"]
 
     @classmethod
-    def extract_opportunity_type(cls, terms, title, endpoint):
+    def extract_opportunity_type(cls, terms, title, endpoint, description=None):
 
         if endpoint == "lp_course":
             return "training"
@@ -208,6 +208,51 @@ class EgyincsMapper:
             r"(?:^|\s)(?:مؤتمر|ندوة)(?:\s|$)",
             title_lower,
         )
+
+        if mapped == {"job", "internship"} and description:
+            application_text = description.casefold()
+
+            job_application = re.search(
+                r"\u0644\u0644\u062a\u0642\u062f\u0645\s+"
+                r"\u0644\u0644\u0648\u0638\u064a\u0641\u0629"
+                r"|\bapply\s+for\s+(?:the|this)\s+job\b",
+                application_text,
+            )
+
+            internship_application = re.search(
+                r"\bapply\s+for\s+(?:(?:the|this|an)\s+)?internship\b"
+                r"|\u0644\u0644\u062a\u0642\u062f\u0645\s+"
+                r"\u0644\u0644\u062a\u062f\u0631\u064a\u0628",
+                application_text,
+            )
+
+            if job_application and not internship_application:
+                return "job"
+
+        # Distinguish employment roles from audience and seasonal tags.
+        role_title = re.search(
+            r"\b(?:engineer|storekeeper|working\s+student)\b",
+            title_lower,
+        )
+
+        if mapped == {"job", "internship"}:
+            if event_title:
+                return "event"
+
+            if (
+                role_title
+                and not internship_title
+                and slugs & {"full-time", "part-time"}
+            ):
+                return "job"
+
+        if mapped == {"internship", "freelance"}:
+            if (
+                slugs & {"winter-internship", "summer-internship"}
+                and internship_title
+                and not re.search(r"\bfreelance\b", title_lower)
+            ):
+                return "internship"
 
         if mapped == {"internship", "scholarship"}:
             if scholarship_title:
@@ -555,7 +600,7 @@ class EgyincsMapper:
         terms = cls.extract_terms(record)
 
         opportunity_type = cls.extract_opportunity_type(
-            terms, title, endpoint
+            terms, title, endpoint, description=description
         )
 
         published_at = cls.extract_published_at(record)

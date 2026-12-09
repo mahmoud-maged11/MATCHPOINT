@@ -402,6 +402,27 @@ def persist_collection(
                             raise ValueError("source identity has invalid Unicode") from None
                         if len(identifier_bytes) > 512:
                             raise ValueError("source identity exceeds byte limit")
+                        if (
+                            source == "devpost"
+                            and item.source_status_raw == "upcoming"
+                            and item.description is None
+                        ):
+                            cur.execute(
+                                "SELECT description FROM bronze.source_listings "
+                                "WHERE source_name=%s AND source_identity_key=%s "
+                                "FOR UPDATE",
+                                (source, f"id:{identifier}"),
+                            )
+                            previous_description = cur.fetchone()
+
+                            if (
+                                previous_description is not None
+                                and previous_description[0]
+                            ):
+                                raise ValueError(
+                                    "Incomplete Devpost observation would erase known description"
+                                )
+
                         data = item.model_dump(mode="json")
                         normalized = {k: v for k, v in data.items() if k != "source_url"}
                         normalized["source_url"] = str(item.source_url)
@@ -430,9 +451,13 @@ def persist_collection(
                             "last_collection_run_id=EXCLUDED.last_collection_run_id,raw_payload=EXCLUDED.raw_payload,updated_at=NOW(),"
                             "content_version=bronze.source_listings.content_version + CASE WHEN "
                             "bronze.source_listings.content_hash IS DISTINCT FROM EXCLUDED.content_hash THEN 1 ELSE 0 END "
-                            "WHERE EXCLUDED.collected_at > bronze.source_listings.last_seen_at "
+                            "WHERE (EXCLUDED.collected_at > bronze.source_listings.last_seen_at "
                             "OR (EXCLUDED.collected_at = bronze.source_listings.last_seen_at "
-                            "AND EXCLUDED.content_hash = bronze.source_listings.content_hash) "
+                            "AND EXCLUDED.content_hash = bronze.source_listings.content_hash)) "
+                            "AND NOT (EXCLUDED.source_name = 'devpost' "
+                            "AND EXCLUDED.source_status_raw IS NOT DISTINCT FROM 'upcoming' "
+                            "AND EXCLUDED.description IS NULL "
+                            "AND NULLIF(BTRIM(bronze.source_listings.description), '') IS NOT NULL) "
                             "RETURNING source_listing_id, content_version, (xmax = 0) AS inserted",
                             _listing_values(item, source, run_id, payload, content_hash, Json),
                         )
