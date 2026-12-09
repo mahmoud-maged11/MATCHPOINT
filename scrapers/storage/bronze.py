@@ -13,7 +13,7 @@ from scrapers.incremental_window import (
 
 CONTRACT_VERSION = "3.0.0"
 HASH_VERSION = 1
-ACTIVE_SOURCES = frozenset({"wuzzuf", "forasna", "egyincs", "itida", "nti", "devpost"})
+ACTIVE_SOURCES = frozenset({"wuzzuf", "egyincs", "itida", "nti", "devpost"})
 
 
 class _JsonValue:

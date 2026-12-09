@@ -38,23 +38,21 @@ def _complete_evidence(units):
     return results, persisted
 
 
-def test_active_registry_is_exactly_six_sources_and_seven_units():
+def test_active_registry_is_exactly_five_sources_and_six_units():
     assert set(registry.SOURCES) == {
         "devpost",
         "wuzzuf",
-        "forasna",
         "egyincs",
         "itida",
         "nti",
     }
-    assert len(registry.all_units()) == 7
+    assert len(registry.all_units()) == 6
     assert frozenset(
         (unit.source.id, unit.endpoint or "default") for unit in registry.all_units()
     ) == REQUIRED_COLLECTION_UNITS
     assert {unit.key for unit in registry.all_units()} == {
         "devpost",
         "wuzzuf",
-        "forasna",
         "egyincs.jobs",
         "egyincs.lp_course",
         "itida",
@@ -87,8 +85,8 @@ def test_complete_operational_handoff_is_explicitly_versioned():
 
     assert handoff["ready_for_dbt"] is True
     assert handoff["handoff_schema_version"] == registry.HANDOFF_SCHEMA_VERSION
-    assert handoff["operational_contract_version"] == "matchpoint-operational-v2"
-    assert len(handoff["bronze_run_ids"]) == 7
+    assert handoff["operational_contract_version"] == "matchpoint-operational-v3"
+    assert len(handoff["bronze_run_ids"]) == 6
     assert set(handoff["sources"]) == {unit.key for unit in units}
 
 

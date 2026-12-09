@@ -133,6 +133,31 @@ def physical_view_sql(database, release, view, columns, schema):
         if column not in derived_columns
     ]
 
+    if view in {
+        "vw_dim_categories",
+        "vw_dim_skills",
+        "vw_dim_locations_active",
+        "vw_dim_organizations_active",
+    }:
+        replacements = {
+            "source_listing_count":
+                "analytics_source_listing_count",
+            "canonical_opportunity_count":
+                "analytics_canonical_opportunity_count",
+        }
+
+        for column, source in replacements.items():
+            if source not in schema:
+                raise ValueError("Missing analytical dimension counter")
+
+            index = list(columns).index(column)
+            expression = projection(
+                source, columns[column], schema[source]
+            )
+            fields[index] = (
+                f"{expression} AS {identifier(column)}"
+            )
+
     if view == "vw_fct_opportunities":
         fields.append(
             "if(deadline_precision IN ('exact', 'date_only'), "
@@ -148,8 +173,53 @@ def physical_view_sql(database, release, view, columns, schema):
         f"FROM {release_table(database, table, release)}"
     )
 
-    if condition:
-        sql += f" WHERE {condition}"
+    analytics_conditions = {
+        "vw_fct_opportunities": "is_analytics_eligible = true",
+        "vw_dim_sources": "is_analytics_eligible = true",
+        "vw_dim_categories":
+            "analytics_canonical_opportunity_count > 0",
+        "vw_dim_skills":
+            "analytics_canonical_opportunity_count > 0",
+        "vw_dim_locations_active":
+            "analytics_canonical_opportunity_count > 0",
+        "vw_dim_organizations_active":
+            "analytics_canonical_opportunity_count > 0",
+    }
+
+    eligible_sources = release_table(
+        database, "dim_sources", release
+    )
+    eligible_opportunities = release_table(
+        database, "fct_opportunities", release
+    )
+
+    if view in {
+        "vw_fct_opportunity_sources",
+        "vw_fct_collection_runs",
+    }:
+        analytics_conditions[view] = (
+            f"source_name IN (SELECT source_name "
+            f"FROM {eligible_sources} "
+            f"WHERE is_analytics_eligible = true)"
+        )
+
+    if view.startswith("vw_bridge_opportunity_"):
+        analytics_conditions[view] = (
+            f"opportunity_id IN (SELECT opportunity_id "
+            f"FROM {eligible_opportunities} "
+            f"WHERE is_analytics_eligible = true)"
+        )
+
+    conditions = [
+        value for value in (
+            condition, analytics_conditions.get(view)
+        ) if value
+    ]
+
+    if conditions:
+        sql += " WHERE " + " AND ".join(
+            f"({value})" for value in conditions
+        )
 
     return sql
 
@@ -181,10 +251,19 @@ def executive_kpi_sql(database, release):
                 countIf(has_disclosed_salary)
                 / nullIf(count(), 0), 4
             ) AS salary_disclosure_rate,
-            sum(source_count) AS total_accepted_source_listings,
+            (
+                SELECT count()
+                FROM {release_table(database, "fct_opportunity_sources", release)}
+                WHERE source_name IN (
+                    SELECT source_name
+                    FROM {release_table(database, "dim_sources", release)}
+                    WHERE is_analytics_eligible = true
+                )
+            ) AS total_accepted_source_listings,
             max(latest_collected_at)
                 AS latest_collection_timestamp_utc
         FROM {table}
+        WHERE is_analytics_eligible = true
     """
 
 

@@ -44,6 +44,7 @@ SELECT
     s.collection_approach,
     s.is_active_collection,
     s.is_current_opportunity_eligible,
+    s.is_analytics_eligible,
     COALESCE(au.active_collection_unit_count, 0) AS active_collection_unit_count,
     COALESCE(ls.source_listing_count, 0) AS source_listing_count,
     COALESCE(ls.canonical_participating_count, 0) AS canonical_participating_count,

@@ -98,6 +98,7 @@ seeds:
         source_authority_rank: integer
         is_active_collection: boolean
         is_current_opportunity_eligible: boolean
+        is_analytics_eligible: boolean
     columns:
       - name: source_name
         description: "Approved Data Contract v3.0.0 source identifier."

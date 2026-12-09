@@ -52,6 +52,7 @@ SELECT
     ds.collection_approach,
     ds.is_active_collection,
     ds.is_current_opportunity_eligible,
+    ds.is_analytics_eligible,
     COALESCE(som.total_source_listings, 0) AS total_source_listings,
     COALESCE(som.canonical_opportunities_contributed, 0) AS canonical_opportunities_contributed,
     COALESCE(som.primary_canonical_opportunities, 0) AS primary_canonical_opportunities,

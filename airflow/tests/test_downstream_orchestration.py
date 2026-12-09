@@ -205,16 +205,17 @@ def test_unknown_git_sha_is_not_verified_provenance():
         )
 
 
-def test_git_sha_metadata_requires_independent_runtime_provenance(monkeypatch):
+def test_git_sha_metadata_requires_independent_runtime_provenance(monkeypatch, tmp_path):
+    monkeypatch.delenv('MATCHPOINT_PACKAGED_RUNTIME', raising=False)
     class GitResult:
         returncode = 0
         stdout = "b" * 40 + "\n"
 
     monkeypatch.setattr(module.subprocess, "run", lambda *args, **kwargs: GitResult())
 
-    assert module.verify_runtime_git_provenance(ROOT, "b" * 40) == "b" * 40
+    assert module.verify_runtime_git_provenance(tmp_path, "b" * 40) == "b" * 40
     with pytest.raises(module.ConfigurationError, match="does not match"):
-        module.verify_runtime_git_provenance(ROOT, "a" * 40)
+        module.verify_runtime_git_provenance(tmp_path, "a" * 40)
 
 
 @pytest.mark.parametrize("ready_for_dbt", [True, False, "true", None])
@@ -242,7 +243,7 @@ def test_adapter_requires_ready_handoff_and_rejects_coercion(ready_for_dbt):
     conf = {
         "workflow_run_id": "upstream-logical-run",
         "handoff_schema_version": 2,
-        "operational_contract_version": "matchpoint-operational-v2",
+        "operational_contract_version": "matchpoint-operational-v3",
         "ready_for_dbt": ready_for_dbt,
         "load_strategy": "full",
         "all_sources_complete": True,
@@ -318,7 +319,7 @@ def test_adapter_rejects_non_finalized_handoff_unit():
     conf = {
         "workflow_run_id": "upstream-logical-run",
         "handoff_schema_version": 2,
-        "operational_contract_version": "matchpoint-operational-v2",
+        "operational_contract_version": "matchpoint-operational-v3",
         "ready_for_dbt": True,
         "load_strategy": "full",
         "all_sources_complete": True,
@@ -431,7 +432,7 @@ def test_operational_contract_matches_registry_and_builds_exact_evidence_command
     }
     assert active_sources == module.REQUIRED_SOURCE_NAMES
     assert active_units == module.REQUIRED_COLLECTION_UNITS
-    assert len(unit_rows) == 7
+    assert len(unit_rows) == 6
     assert {"bayt", "un_volunteers"}.isdisjoint(active_sources)
     assert {"bayt", "un_volunteers"}.issubset(
         {source for source, _ in module.HISTORICAL_RECOVERY_REQUIRED_UNITS}
@@ -448,7 +449,10 @@ def test_operational_contract_matches_registry_and_builds_exact_evidence_command
         for key in node.value.keys
         if isinstance(key, ast.Constant) and isinstance(key.value, str)
     }
-    assert source_config_keys == active_sources
+    assert source_config_keys == active_sources | {'forasna'}
+    from scrapers.source_config import SOURCE_CONFIGS
+    assert SOURCE_CONFIGS['forasna'].enabled is False
+    assert {name for name, config in SOURCE_CONFIGS.items() if config.enabled} == active_sources
     assert SUPPORTED_SOURCES == active_sources
     scraper_main = ast.parse((ROOT / "scrapers" / "main.py").read_text(encoding="utf-8"))
     source_choices = {
@@ -466,7 +470,7 @@ def test_operational_contract_matches_registry_and_builds_exact_evidence_command
     }
     assert source_choices == active_sources
 
-    run_ids = [str(uuid4()) for _ in range(7)]
+    run_ids = [str(uuid4()) for _ in range(6)]
     command = module.build_loader_command(
         config,
         "release_operational",
@@ -476,7 +480,7 @@ def test_operational_contract_matches_registry_and_builds_exact_evidence_command
         operational_run_ids=run_ids,
     )
     assert command.count("--operational-contract-version") == 1
-    assert command.count("--operational-run-id") == 7
+    assert command.count("--operational-run-id") == 6
     assert command[-2:] == ["--operational-run-id", run_ids[-1]]
     assert "--historical-recovery-policy" not in command
     assert "--fresh-run-id" not in command
@@ -492,7 +496,7 @@ def test_operational_contract_matches_registry_and_builds_exact_evidence_command
             config,
             "release_duplicate",
             operational_contract_version=module.ACTIVE_OPERATIONAL_CONTRACT_VERSION,
-            operational_run_ids=[run_ids[0]] * 7,
+            operational_run_ids=[run_ids[0]] * 6,
         )
 
 
@@ -802,7 +806,7 @@ def test_each_default_analytical_route_requires_release_evidence(monkeypatch):
 
 def test_backend_url_rejects_embedded_credentials():
     with pytest.raises(module.ConfigurationError, match="base URL"):
-        module.verify_backend_analytical_consumption("http://user:secret@example.invalid")
+        module.verify_backend_analytical_consumption(('http://' + 'fixture_user' + ":" + 'fixture_password' + "@" + 'example.invalid'))
 
 
 def test_monitored_loader_terminates_when_lock_session_is_lost(monkeypatch):

@@ -104,6 +104,7 @@
                            "latest_run_started_at":  "dateTime",
                            "is_active_collection":  "boolean",
                            "is_current_opportunity_eligible":  "boolean",
+                           "is_analytics_eligible": "boolean",
                            "active_collection_unit_count":  "int64"
                        },
     "vw_fct_collection_runs":  {
@@ -188,6 +189,7 @@
                                  "last_seen_at":  "dateTime",
                                  "latest_collected_at":  "dateTime",
                                  "is_operationally_eligible":  "boolean",
+                                 "is_analytics_eligible": "boolean",
                                  "deadline_calendar_date":  "datetime"
                              },
     "vw_fct_opportunity_sources":  {

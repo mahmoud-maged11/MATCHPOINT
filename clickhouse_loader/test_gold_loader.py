@@ -44,9 +44,9 @@ class DiagnosticTests(unittest.TestCase):
             def fetchone(self): return (False,)
         cursor = Cursor()
         with self.assertRaises(ValueError):
-            gold_loader._verify_operational_coverage(SimpleNamespace(cursor=lambda: cursor), contract_version=ACTIVE_OPERATIONAL_CONTRACT_VERSION, run_ids=[f"00000000-0000-4000-8000-{i:012d}" for i in range(1, 8)])
-        self.assertIn("matchpoint_evidence.verify_operational_runs(%s::uuid[])", cursor.sql)
-        self.assertEqual(len(cursor.params[0]), 7)
+            gold_loader._verify_operational_coverage(SimpleNamespace(cursor=lambda: cursor), contract_version=ACTIVE_OPERATIONAL_CONTRACT_VERSION, run_ids=[f"00000000-0000-4000-8000-{i:012d}" for i in range(1, 7)])
+        self.assertIn("matchpoint_evidence.verify_operational_runs_v3(%s::uuid[])", cursor.sql)
+        self.assertEqual(len(cursor.params[0]), 6)
 
     def test_outlier_date_preserves_exact_value(self):
         from gold_loader import Column
@@ -281,8 +281,8 @@ class FakePostgres:
                 units = {(row[1], row[2]) for row in rows}
 
                 valid = (
-                    len(ids) == 7
-                    and len(rows) == 7
+                    len(ids) == 6
+                    and len(rows) == 6
                     and units == ACTIVE_OPERATIONAL_UNITS
                     and {str(row[0]) for row in rows} == ids
                     and all(
@@ -362,7 +362,7 @@ class LoaderContractTests(unittest.TestCase):
         ]
         return run_ids, rows
 
-    def test_operational_evidence_accepts_exact_seven_fresh_units(self):
+    def test_operational_evidence_accepts_exact_six_fresh_units(self):
         run_ids, rows = self._operational_evidence()
         pg = FakePostgres()
         pg.collection_run_rows = rows
@@ -373,9 +373,9 @@ class LoaderContractTests(unittest.TestCase):
             run_ids=run_ids,
         )
 
-        self.assertEqual(coverage, ["complete", ACTIVE_OPERATIONAL_CONTRACT_VERSION, 7, 7, None, True])
+        self.assertEqual(coverage, ["complete", ACTIVE_OPERATIONAL_CONTRACT_VERSION, 6, 6, None, True])
         self.assertEqual(len(pg.calls), 1)
-        self.assertIn("matchpoint_evidence.verify_operational_runs", pg.calls[0][0])
+        self.assertIn("matchpoint_evidence.verify_operational_runs_v3", pg.calls[0][0])
 
     def test_loader_operational_units_match_versioned_seed(self):
         from pathlib import Path
@@ -391,7 +391,7 @@ class LoaderContractTests(unittest.TestCase):
             for row in rows
         }
         self.assertEqual(seeded_units, ACTIVE_OPERATIONAL_UNITS)
-        self.assertEqual(len(rows), 7)
+        self.assertEqual(len(rows), 6)
 
     def test_operational_evidence_rejects_invalid_membership_and_freshness(self):
         from copy import deepcopy
@@ -1606,7 +1606,7 @@ class LoaderContractTests(unittest.TestCase):
         _, rows, columns, _ = pointer
         values = rows[0]
         self.assertEqual(values[columns.index('operational_contract_version')], ACTIVE_OPERATIONAL_CONTRACT_VERSION)
-        self.assertEqual(values[columns.index('operational_collection_units')], 7)
+        self.assertEqual(values[columns.index('operational_collection_units')], 6)
         self._assert_publication_lock_protocol(self, pg)
 
     def test_operational_publication_lock_loss_after_validation_prevents_pointer_mutation(self):

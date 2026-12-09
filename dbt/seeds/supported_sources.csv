@@ -1,9 +1,9 @@
-source_name,source_display_name,source_authority_rank,collection_approach,is_active_collection,is_current_opportunity_eligible
-itida,ITIDA,1,sharepoint_html_aspnet,true,true
-nti,NTI,2,html_dynamic_course_discovery,true,true
-un_volunteers,UN Volunteers,3,json_api_search_and_details,false,false
-devpost,Devpost,4,api_and_html_enrichment,true,true
-wuzzuf,Wuzzuf,5,api,true,true
-forasna,Forasna,6,html_and_json_ld,true,true
-bayt,Bayt,7,html_and_json_ld,false,false
-egyincs,Egyincs,8,wordpress_rest_api,true,true
+source_name,source_display_name,source_authority_rank,collection_approach,is_active_collection,is_current_opportunity_eligible,is_analytics_eligible
+itida,ITIDA,1,sharepoint_html_aspnet,true,true,true
+nti,NTI,2,html_dynamic_course_discovery,true,true,true
+un_volunteers,UN Volunteers,3,json_api_search_and_details,false,false,false
+devpost,Devpost,4,api_and_html_enrichment,true,true,true
+wuzzuf,Wuzzuf,5,api,true,true,true
+forasna,Forasna,6,html_and_json_ld,false,false,true
+bayt,Bayt,7,html_and_json_ld,false,false,false
+egyincs,Egyincs,8,wordpress_rest_api,true,true,true

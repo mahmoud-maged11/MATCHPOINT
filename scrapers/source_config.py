@@ -34,7 +34,7 @@ SOURCE_CONFIGS = {
 
     "forasna": SourceConfig(
         base_url="https://forasna.com",
-        enabled=True,
+        enabled=False,
     ),
 
     "egyincs": SourceConfig(

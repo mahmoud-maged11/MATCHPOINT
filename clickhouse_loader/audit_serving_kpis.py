@@ -141,10 +141,16 @@ def main():
                         WHERE has_disclosed_salary
                     )::numeric / nullif(count(*), 0), 4
                 ) AS salary_disclosure_rate,
-                sum(source_count) AS total_accepted_source_listings,
+                (
+                    SELECT count(*)
+                    FROM gold.fct_opportunity_sources mappings
+                    JOIN gold.dim_sources policy USING (source_name)
+                    WHERE policy.is_analytics_eligible
+                ) AS total_accepted_source_listings,
                 max(latest_collected_at)
                     AS latest_collection_timestamp_utc
             FROM gold.fct_opportunities
+            WHERE is_analytics_eligible
         """)
 
         expected = dict(zip(
@@ -179,6 +185,7 @@ def main():
                 ),
                 sum(active_collection_unit_count)
             FROM gold.dim_sources
+            WHERE is_analytics_eligible
         """)
 
         pg_sources = cur.fetchone()
@@ -207,11 +214,11 @@ def main():
             )
 
         checks.append(compare(
-            "active_source_policy", 6, ch_sources[1]
+            "active_source_policy", 5, ch_sources[1]
         ))
 
         checks.append(compare(
-            "active_unit_policy", 7, ch_sources[3]
+            "active_unit_policy", 6, ch_sources[3]
         ))
 
         cur.execute("""
@@ -223,6 +230,7 @@ def main():
             AND (
                 is_active_collection
                 OR is_current_opportunity_eligible
+                OR is_analytics_eligible
             )
         """)
 
@@ -240,6 +248,7 @@ def main():
             AND (
                 is_active_collection
                 OR is_current_opportunity_eligible
+                OR is_analytics_eligible
             )
         """).result_rows[0][0]
 
@@ -320,6 +329,7 @@ def main():
         cur.execute("""
             SELECT count(*), count(DISTINCT opportunity_id)
             FROM gold.fct_opportunities
+            WHERE is_analytics_eligible
         """)
 
         pg_identity = cur.fetchone()

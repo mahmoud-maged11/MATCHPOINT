@@ -7,7 +7,6 @@ from pathlib import Path
 from scrapers.source_config import SOURCE_CONFIGS
 from scrapers.sources.wuzzuf import WuzzufScraper
 from scrapers.sources.wuzzuf_api import WuzzufAPIScraper
-from scrapers.sources.forasna import ForasnaScraper
 from scrapers.sources.egyincs import EgyincsScraper
 from scrapers.sources.itida import ITIDAScraper
 from scrapers.sources.nti import NTIScraper
@@ -16,7 +15,7 @@ from scrapers.sources.devpost import DevpostScraper
 
 def build_parser():
     parser = argparse.ArgumentParser(description="MATCHPOINT Data Collection")
-    parser.add_argument("--source", required=True, choices=["wuzzuf", "forasna", "egyincs", "itida", "nti", "devpost"])
+    parser.add_argument("--source", required=True, choices=["wuzzuf", "egyincs", "itida", "nti", "devpost"])
     parser.add_argument("--mode", choices=["html", "api", "live"])
     parser.add_argument("--storage", choices=["json", "postgres", "both"], default="json")
     parser.add_argument("--load-strategy", choices=["bounded", "full", "incremental"], default="bounded")
@@ -65,10 +64,6 @@ def validate(args, parser, incremental_window=None, *, validation_only=False):
             scraper = WuzzufAPIScraper(max_jobs=args.max_jobs, page_size=args.page_size, max_pages=args.max_pages)
         else:
             parser.error("Wuzzuf supports html or api mode")
-    elif args.source == "forasna":
-        if args.mode not in (None, "html", "live") or args.html_path:
-            parser.error("Forasna supports live HTML collection only")
-        mode, scraper = "live", ForasnaScraper(max_jobs=args.max_jobs, max_pages=args.max_pages)
     elif args.source == "egyincs":
         if args.mode not in (None, "api") or args.html_path:
             parser.error("Egyincs supports API collection only")

@@ -46,14 +46,13 @@ from matchpoint_process_tree import (
 
 
 SUPPORTED_DBT_TARGETS = frozenset({"dev", "test"})
-ACTIVE_OPERATIONAL_CONTRACT_VERSION = "matchpoint-operational-v2"
+ACTIVE_OPERATIONAL_CONTRACT_VERSION = "matchpoint-operational-v3"
 HISTORICAL_RECOVERY_CONTRACT_VERSION = "bayt-recovery-v1"
 DEFAULT_SUBPROCESS_TIMEOUT_SECONDS = 1800.0
 SUBPROCESS_TERMINATION_TIMEOUT_SECONDS = 10.0
 MAX_CAPTURED_OUTPUT_CHARS = 64 * 1024
 REQUIRED_SOURCE_NAMES = frozenset({
     "wuzzuf",
-    "forasna",
     "egyincs",
     "itida",
     "nti",
@@ -64,7 +63,6 @@ REQUIRED_SOURCE_NAMES = frozenset({
 # names alone cannot prove that the complete handoff was received.
 REQUIRED_COLLECTION_UNITS = frozenset({
     ("wuzzuf", "default"),
-    ("forasna", "default"),
     ("egyincs", "jobs"),
     ("egyincs", "lp_course"),
     ("itida", "default"),
@@ -492,8 +490,8 @@ def build_loader_command(
             normalized = [str(UUID(str(value))) for value in operational_run_ids]
         except (ValueError, TypeError, AttributeError):
             raise ConfigurationError("Invalid operational run identity") from None
-        if len(normalized) != 7 or len(set(normalized)) != 7:
-            raise ConfigurationError("Operational contract requires seven unique run IDs")
+        if len(normalized) != len(REQUIRED_COLLECTION_UNITS) or len(set(normalized)) != len(REQUIRED_COLLECTION_UNITS):
+            raise ConfigurationError("Operational contract requires six unique run IDs")
         if any(UUID(value).int == 0 for value in normalized):
             raise ConfigurationError("Operational run identity is invalid")
         command.extend(("--operational-contract-version", operational_contract_version))
@@ -1229,7 +1227,7 @@ def verify_operational_evidence(config, identity, conf, connection):
         ([UUID(run_id) for run_id in identity.bronze_run_ids],),
     ).fetchall()
 
-    if len(rows) != 7:
+    if len(rows) != len(REQUIRED_COLLECTION_UNITS):
         raise ConfigurationError("Incomplete operational evidence")
 
     expected = {

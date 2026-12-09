@@ -792,9 +792,9 @@ def _verify_recovery_coverage(
             sys.modules[name] = previous
 
 
-ACTIVE_OPERATIONAL_CONTRACT_VERSION = "matchpoint-operational-v2"
+ACTIVE_OPERATIONAL_CONTRACT_VERSION = "matchpoint-operational-v3"
 ACTIVE_OPERATIONAL_UNITS = {
-    ("wuzzuf", "default"), ("forasna", "default"),
+    ("wuzzuf", "default"),
     ("egyincs", "jobs"), ("egyincs", "lp_course"),
     ("itida", "default"), ("nti", "default"), ("devpost", "default"),
 }
@@ -809,11 +809,11 @@ def _verify_operational_coverage(pg, *, contract_version, run_ids):
         normalized = [str(UUID(str(value))) for value in run_ids]
     except (TypeError, ValueError, AttributeError):
         raise ValueError("Invalid operational run identity") from None
-    if len(normalized) != 7 or len(set(normalized)) != 7 or any(UUID(x).int == 0 for x in normalized):
-        raise ValueError("Exactly seven unique operational run IDs are required")
+    if len(normalized) != len(ACTIVE_OPERATIONAL_UNITS) or len(set(normalized)) != len(ACTIVE_OPERATIONAL_UNITS) or any(UUID(x).int == 0 for x in normalized):
+        raise ValueError("Exactly six unique operational run IDs are required")
     with pg.cursor() as cursor:
         cursor.execute(
-            "SELECT matchpoint_evidence.verify_operational_runs(%s::uuid[])",
+            "SELECT matchpoint_evidence.verify_operational_runs_v3(%s::uuid[])",
             (normalized,),
         )
         result = cursor.fetchone()
@@ -821,7 +821,7 @@ def _verify_operational_coverage(pg, *, contract_version, run_ids):
     if result is None or result[0] is not True:
         raise ValueError("Incompatible operational run evidence")
 
-    return ["complete", contract_version, 7, 7, None, True]
+    return ["complete", contract_version, len(ACTIVE_OPERATIONAL_UNITS), len(ACTIVE_OPERATIONAL_UNITS), None, True]
 
 
 
@@ -844,7 +844,7 @@ def _publish_release_locked(pg, ch, database: str, tables: list[str], suffix: st
             raise ValueError("Historical evidence cannot satisfy operational contract")
         _verify_operational_coverage(pg, contract_version=operational_contract_version, run_ids=operational_run_ids)
         coverage = ["complete", "", None, None, None, True]
-        operational_coverage = [operational_contract_version, 7]
+        operational_coverage = [operational_contract_version, len(ACTIVE_OPERATIONAL_UNITS)]
     else:
         if fresh_run_ids or operational_run_ids:
             raise ValueError(

@@ -44,6 +44,7 @@ class ForasnaScraper(BaseScraper):
         self.stats = {}
 
     def load_robots(self):
+        raise RuntimeError("Forasna collection is permanently disabled")
         response = self.client.get(
             self.BASE_URL + "/robots.txt"
         )
@@ -74,6 +75,7 @@ class ForasnaScraper(BaseScraper):
             )
 
     def fetch_html(self, url):
+        raise RuntimeError("Forasna collection is permanently disabled")
         self.check_access(url)
 
         response = self.client.get(url)
@@ -125,6 +127,7 @@ class ForasnaScraper(BaseScraper):
         return url
 
     def scrape(self) -> list[Opportunity]:
+        raise RuntimeError("Forasna collection is permanently disabled")
 
         self.stats = {
             "pages": 0,
