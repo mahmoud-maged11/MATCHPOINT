@@ -87,6 +87,7 @@ class EgyincsScraper(BaseScraper):
         self.pagination_evidence = None
 
         self.company_cache = {}
+        self.company_access_blocked = False
         self.stats = {}
         self.robots = None
 
@@ -123,7 +124,23 @@ class EgyincsScraper(BaseScraper):
                 "Egyincs API URL disallowed by robots.txt"
             )
 
-        return self.client.get(url, params=params)
+        try:
+            return self.client.get(url, params=params)
+        except requests.HTTPError as exc:
+            response = exc.response
+            status = response.status_code if response is not None else 0
+            if type(status) is not int or not 100 <= status <= 599:
+                status = 0
+            operation = "company" if endpoint.startswith("company/") else "listing"
+            page = (params or {}).get("page", 0)
+            if type(page) is not int or page < 0:
+                page = 0
+            self.logger.error(
+                "MATCHPOINT_SOURCE_DIAGNOSTIC rule_id=egyincs_http_failure"
+                " | operation=%s | http_status=%d | page=%d",
+                operation, status, page,
+            )
+            raise
 
     def fetch_page(self, endpoint, page, limit):
 
@@ -208,6 +225,10 @@ class EgyincsScraper(BaseScraper):
         if company_id in self.company_cache:
             return self.company_cache[company_id]
 
+        if self.company_access_blocked:
+            self.stats["company_enrichment_deferred"] += 1
+            return None
+
         try:
 
             response = self.fetch(
@@ -222,6 +243,15 @@ class EgyincsScraper(BaseScraper):
                 and exc.response.status_code == 404
             ):
                 self.company_cache[company_id] = None
+                return None
+
+            if (
+                exc.response is not None
+                and exc.response.status_code in (401, 403)
+            ):
+                self.company_access_blocked = True
+                self.stats["company_access_failures"] += 1
+                self.stats["company_enrichment_deferred"] += 1
                 return None
 
             raise
@@ -259,11 +289,17 @@ class EgyincsScraper(BaseScraper):
 
         for page in page_numbers(self.max_pages):
 
-            records, total_pages = self.fetch_page(
-                endpoint,
-                page,
-                page_size,
-            )
+            try:
+                records, total_pages = self.fetch_page(
+                    endpoint,
+                    page,
+                    page_size,
+                )
+            except requests.HTTPError:
+                if not opportunities:
+                    raise
+                stop_reason = "source_error"
+                break
 
             self.stats["pages"] += 1
             self.stats["fetched"] += len(records)
@@ -325,6 +361,20 @@ class EgyincsScraper(BaseScraper):
                     AttributeError,
                 ) as exc:
 
+                    reason = {
+                        "Missing or ambiguous opportunity type": "opportunity_type",
+                        "Missing opportunity title": "title",
+                        "Missing source URL": "source_url",
+                        "Invalid Egyincs source URL": "source_url",
+                        "Invalid source ID": "source_id",
+                    }.get(str(exc), "other_validation")
+
+                    self.logger.warning(
+                        "MATCHPOINT_SOURCE_DIAGNOSTIC rule_id=egyincs_invalid_record"
+                        " | reason=%s | page=%d",
+                        reason, page,
+                    )
+
                     self.stats["invalid"] += 1
 
                     self.record_invalid(
@@ -340,11 +390,21 @@ class EgyincsScraper(BaseScraper):
 
                 if endpoint == "jobs":
 
-                    company_name = self.fetch_company_name(
-                        record.get(
-                            "felan-jobs_select_company"
+                    deferred_before = self.stats["company_enrichment_deferred"]
+                    try:
+                        company_name = self.fetch_company_name(
+                            record.get(
+                                "felan-jobs_select_company"
+                            )
                         )
-                    )
+                    except requests.HTTPError:
+                        if not opportunities:
+                            raise
+                        stop_reason = "source_error"
+                        break
+
+                    if self.stats["company_enrichment_deferred"] > deferred_before:
+                        continue
 
                     if company_name:
 
@@ -361,6 +421,9 @@ class EgyincsScraper(BaseScraper):
 
                 if opportunity.status == "unknown":
                     self.stats["unknown_status"] += 1
+
+            if stop_reason == "source_error":
+                break
 
             if limit_reached(len(opportunities), limit):
                 if (total_pages is not None and page >= total_pages
@@ -407,6 +470,7 @@ class EgyincsScraper(BaseScraper):
     def scrape(self):
 
         self.company_cache.clear()
+        self.company_access_blocked = False
         self.pagination_evidence = None
 
         self.stats = {
@@ -417,6 +481,8 @@ class EgyincsScraper(BaseScraper):
             "invalid": 0,
             "accepted": 0,
             "unknown_status": 0,
+            "company_access_failures": 0,
+            "company_enrichment_deferred": 0,
             "jobs": 0,
             "lp_course": 0,
         }
@@ -448,13 +514,19 @@ class EgyincsScraper(BaseScraper):
             if limit == 0:
                 continue
 
-            opportunities.extend(
-                self.collect_endpoint(
-                    endpoint,
-                    limit,
-                    seen_ids,
+            try:
+                opportunities.extend(
+                    self.collect_endpoint(
+                        endpoint,
+                        limit,
+                        seen_ids,
+                    )
                 )
-            )
+            except requests.HTTPError:
+                if not opportunities:
+                    raise
+                self.endpoint_stop_reasons[endpoint] = "source_error"
+                break
 
         self.logger.info(
             "Egyincs collection statistics: %s",
@@ -463,7 +535,8 @@ class EgyincsScraper(BaseScraper):
 
         reasons = set(self.endpoint_stop_reasons.values())
         self.stop_reason = ("source_exhausted" if reasons == {"source_exhausted"}
-                            else "repeated_page" if "repeated_page" in reasons
+                            else "source_error" if "source_error" in reasons
+                              else "repeated_page" if "repeated_page" in reasons
                             else "requested_limit")
 
         return opportunities

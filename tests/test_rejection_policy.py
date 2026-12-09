@@ -135,10 +135,16 @@ def test_private_payload_removed(policy, source):
 
     assert result.source_url is None
 
-    assert set(result.record_payload) == {
+    expected_fields = {
         "policy_version",
         "evidence_fingerprint",
     }
+
+    if source in {"devpost", "itida"}:
+        expected_fields.add("rejection_reason")
+        assert result.record_payload["rejection_reason"] == "unclassified"
+
+    assert set(result.record_payload) == expected_fields
 
     assert "synthetic-secret" not in repr(result)
     assert "synthetic@example.com" not in repr(result)

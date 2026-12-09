@@ -263,6 +263,8 @@ def _safe_source_diagnostic(line):
         "company_request_terminal_failure",
         "company_request_deferred",
         "pagination_overlap",
+        "egyincs_http_failure",
+        "egyincs_invalid_record",
     })
 
     parts = line.strip().split(" | ")
@@ -314,6 +316,28 @@ def run_collector(cmd, cwd=CODE_DIR, timeout_seconds=None, emit: Callable[[str],
                 )
                 emit(event)
                 tail.append(event)
+
+                if diagnostic in {
+                    "egyincs_http_failure", "egyincs_invalid_record"
+                }:
+                    for part in line.strip().split(" | "):
+                        if part in {
+                            "operation=company", "operation=listing",
+                            "reason=opportunity_type", "reason=title",
+                            "reason=source_url", "reason=source_id",
+                            "reason=other_validation",
+                        }:
+                            emit(_safe_event("source_detail", action=part))
+                        elif part.startswith("http_status="):
+                            value = part.partition("=")[2]
+                            if value.isascii() and value.isdigit() and len(value) <= 3:
+                                status = int(value)
+                                if status == 0 or 100 <= status <= 599:
+                                    emit(_safe_event("source_http_status", count=status))
+                        elif part.startswith("page="):
+                            value = part.partition("=")[2]
+                            if value.isascii() and value.isdigit() and len(value) <= 9:
+                                emit(_safe_event("source_page", count=int(value)))
 
             if line.lstrip().startswith("{"):
                 lines.append(line)

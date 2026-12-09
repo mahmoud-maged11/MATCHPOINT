@@ -17,8 +17,14 @@ cp .env.example .env
 Required variables:
 - `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`
 - `SQLSERVER_PORT`, `SQLSERVER_DB`, `SQLSERVER_SA_PASSWORD`
-- `JWT_SECRET_KEY` (at least 32 characters)
+- `JWT_SECRET_KEY` (at least 32 UTF-8 bytes; supply through the process environment or a secret manager, never commit it)
 - `BACKEND_PORT` (default `8000` or `8080`)
+
+For local `dotnet run`, configure `ConnectionStrings__ApplicationDatabase`,
+`ConnectionStrings__WarehouseDatabase`, and `Jwt__SecretKey` in the process
+environment or .NET user secrets. Development settings intentionally contain no
+database credentials or JWT signing key. The API fails at startup when the JWT
+key is absent/too short or token lifetimes, issuer, or audience are invalid.
 
 ## 3. Running with Docker Compose
 
@@ -58,4 +64,4 @@ cd backend
 dotnet test MatchPoint.slnx
 ```
 
-All unit and integration tests run against isolated in-memory databases and stubs — they never modify your PostgreSQL Warehouse.
+The default unit and integration test suite uses isolated EF Core InMemory databases and read-only warehouse stubs. It does not verify SQL Server provider behavior or migrations. To run SQL Server integration acceptance, use a dedicated, disposable SQL Server test instance and the guarded procedure in `tests/acceptance/Invoke-WS06P00-SqlServerAcceptance.ps1`. Never target `MatchPointApp` or another permanent database.

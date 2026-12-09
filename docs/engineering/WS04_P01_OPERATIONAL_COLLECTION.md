@@ -91,3 +91,80 @@ Continue with runtime compatibility, protected live collection and operational a
 - No additional collection, database writes or downstream publication.
 - Validated image revision: 1fe7b1443c6946dc183db0eb0973e48fdb92db52.
 - Production deployment and full operational acceptance remain pending.
+
+
+### EgyIncs reliability diagnostics
+
+- Baseline: main at 624f21e7421beec2e9be3be7af7b994990876a53.
+- Authorized jobs bootstrap failed with HTTPError before Bronze persistence.
+- Historical and current collectors produced identical bounded results:
+  200 fetched, 197 accepted, 3 invalid, 10 pages.
+- Historical Bronze audit identified 20 ValueError rejections.
+- Confirmed defect: insufficient structured failure diagnostics.
+- Added allowlisted HTTP status, operation, page and validation reason events.
+- Preserved checkpoint, persistence and acceptance rules.
+- Regression: 125 passed.
+- Diagnostic allowlist and sanitization: 9 assertions passed.
+- Simulated runner diagnostic pipeline: 9 assertions passed.
+- No database writes or additional source requests during patch validation.
+- HTTP failure root cause remains unconfirmed.
+- Live operational acceptance and Git delivery remain pending.
+
+## EgyIncs Resilience and Partial Persistence
+
+### Root Cause and Implementation
+
+- Company endpoint HTTP 401/403 responses previously aborted collection.
+- Added a collection-scoped company access circuit breaker without bypassing access restrictions.
+- Deferred records are excluded from persistence to protect historical organization values and content hashes.
+- Deferred enrichment prevents completed collection status and checkpoint advancement.
+- Added conservative title-based classification for selected ambiguous taxonomy combinations.
+- Historical replay recovered 49 classifications with zero observed regressions; six cases remain unresolved.
+
+### Validation Evidence
+
+- Focused regression: 148 passed.
+- Final regression: 195 passed across 12 test files.
+- Diff validation passed; secret pattern hits: zero.
+- Isolated PostgreSQL writer acceptance passed.
+- Isolated run: 253677a2-614c-4634-9d8c-9be001b56963.
+- Partial persistence inserted one synthetic record.
+- Historical organization/content-hash fingerprint unchanged.
+- Jobs checkpoint unchanged.
+- PostgreSQL Gold privilege lifecycle: create, rebuild, read,
+  write restriction and rollback checks passed.
+- Production database unchanged.
+- No external source requests during validation.
+
+### Section 21 Acceptance
+
+- IMPLEMENTATION_STATUS: COMPLETE
+- STATIC_VALIDATION_STATUS: PASSED
+- UNIT_TEST_STATUS: PASSED
+- INTEGRATION_TEST_STATUS: PASSED_SCOPED
+- RUNTIME_VALIDATION_STATUS: PASSED_ISOLATED
+- LIVE_EXECUTION_STATUS: BLOCKED
+- OPERATIONAL_ACCEPTANCE_STATUS: NOT_ACCEPTED
+- GIT_DELIVERY_STATUS: PENDING_PR_MERGE
+
+External source access remains unresolved. Synthetic persistence
+validation does not establish live source coverage or production
+runtime acceptance. No checkpoint advancement is authorized for
+incomplete collection. Actual dbt privilege lifecycle validation
+remains pending.
+
+## Devpost Rejection Diagnostics
+
+- Live collection received 90 records: 29 inserted, 21 updated,
+  39 unchanged and one rejected.
+- Bronze run: ab6de80a-7e7f-45db-a560-76e7f4fcc0aa.
+- Collection remained partial.
+- Existing rejection sanitization intentionally removed the original error.
+- Added allowlisted Devpost rejection reasons without retaining raw errors.
+- Unknown reasons remain unclassified.
+- Updated the strict security payload contract.
+- Initial regression: 143 passed, one contract assertion failed.
+- Corrected security regression: 58 passed.
+- No production writes or external requests during validation.
+- Original rejection root cause remains unknown.
+- Live diagnostic acceptance remains pending.
