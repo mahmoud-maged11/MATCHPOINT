@@ -109,3 +109,46 @@ Continue with runtime compatibility, protected live collection and operational a
 - No database writes or additional source requests during patch validation.
 - HTTP failure root cause remains unconfirmed.
 - Live operational acceptance and Git delivery remain pending.
+
+## EgyIncs Resilience and Partial Persistence
+
+### Root Cause and Implementation
+
+- Company endpoint HTTP 401/403 responses previously aborted collection.
+- Added a collection-scoped company access circuit breaker without bypassing access restrictions.
+- Deferred records are excluded from persistence to protect historical organization values and content hashes.
+- Deferred enrichment prevents completed collection status and checkpoint advancement.
+- Added conservative title-based classification for selected ambiguous taxonomy combinations.
+- Historical replay recovered 49 classifications with zero observed regressions; six cases remain unresolved.
+
+### Validation Evidence
+
+- Focused regression: 148 passed.
+- Final regression: 195 passed across 12 test files.
+- Diff validation passed; secret pattern hits: zero.
+- Isolated PostgreSQL writer acceptance passed.
+- Isolated run: 253677a2-614c-4634-9d8c-9be001b56963.
+- Partial persistence inserted one synthetic record.
+- Historical organization/content-hash fingerprint unchanged.
+- Jobs checkpoint unchanged.
+- PostgreSQL Gold privilege lifecycle: create, rebuild, read,
+  write restriction and rollback checks passed.
+- Production database unchanged.
+- No external source requests during validation.
+
+### Section 21 Acceptance
+
+- IMPLEMENTATION_STATUS: COMPLETE
+- STATIC_VALIDATION_STATUS: PASSED
+- UNIT_TEST_STATUS: PASSED
+- INTEGRATION_TEST_STATUS: PASSED_SCOPED
+- RUNTIME_VALIDATION_STATUS: PASSED_ISOLATED
+- LIVE_EXECUTION_STATUS: BLOCKED
+- OPERATIONAL_ACCEPTANCE_STATUS: NOT_ACCEPTED
+- GIT_DELIVERY_STATUS: PENDING_PR_MERGE
+
+External source access remains unresolved. Synthetic persistence
+validation does not establish live source coverage or production
+runtime acceptance. No checkpoint advancement is authorized for
+incomplete collection. Actual dbt privilege lifecycle validation
+remains pending.

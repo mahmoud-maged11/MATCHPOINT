@@ -87,6 +87,7 @@ class EgyincsScraper(BaseScraper):
         self.pagination_evidence = None
 
         self.company_cache = {}
+        self.company_access_blocked = False
         self.stats = {}
         self.robots = None
 
@@ -224,6 +225,10 @@ class EgyincsScraper(BaseScraper):
         if company_id in self.company_cache:
             return self.company_cache[company_id]
 
+        if self.company_access_blocked:
+            self.stats["company_enrichment_deferred"] += 1
+            return None
+
         try:
 
             response = self.fetch(
@@ -238,6 +243,15 @@ class EgyincsScraper(BaseScraper):
                 and exc.response.status_code == 404
             ):
                 self.company_cache[company_id] = None
+                return None
+
+            if (
+                exc.response is not None
+                and exc.response.status_code in (401, 403)
+            ):
+                self.company_access_blocked = True
+                self.stats["company_access_failures"] += 1
+                self.stats["company_enrichment_deferred"] += 1
                 return None
 
             raise
@@ -370,11 +384,15 @@ class EgyincsScraper(BaseScraper):
 
                 if endpoint == "jobs":
 
+                    deferred_before = self.stats["company_enrichment_deferred"]
                     company_name = self.fetch_company_name(
                         record.get(
                             "felan-jobs_select_company"
                         )
                     )
+
+                    if self.stats["company_enrichment_deferred"] > deferred_before:
+                        continue
 
                     if company_name:
 
@@ -437,6 +455,7 @@ class EgyincsScraper(BaseScraper):
     def scrape(self):
 
         self.company_cache.clear()
+        self.company_access_blocked = False
         self.pagination_evidence = None
 
         self.stats = {
@@ -447,6 +466,8 @@ class EgyincsScraper(BaseScraper):
             "invalid": 0,
             "accepted": 0,
             "unknown_status": 0,
+            "company_access_failures": 0,
+            "company_enrichment_deferred": 0,
             "jobs": 0,
             "lp_course": 0,
         }
