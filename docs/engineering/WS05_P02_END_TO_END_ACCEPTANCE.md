@@ -23,21 +23,26 @@ live pipeline execution.
 
 ### Mandatory remaining acceptance sequence
 
-1. Complete and finalize all seven current collection units.
-2. Validate the exact persisted operational handoff.
-3. Execute the actual Airflow upstream/downstream integration.
-4. Verify protected transformation and publication.
-5. Verify the new active release and its operational evidence.
-6. Verify backend consumption of that exact release.
-7. Verify production-compatible Power BI serving integration.
-8. Verify recovery, security, data integrity and delivery.
+1. Use existing valid persisted collection evidence; no Airflow-triggered
+   collection is authorized in this acceptance session.
+2. Validate the exact persisted six-unit operational handoff.
+3. Execute the downstream DAG through the actual Airflow Scheduler.
+4. Verify protected transformation and ClickHouse publication.
+5. Verify active-release evidence, rollback and analytical serving readiness.
+6. Verify backend and Power BI consumption of a consistent release.
+7. Verify recovery, security, data integrity and scoped Git delivery.
 
 Do not reuse historical or partial runs as fresh operational
 evidence. Do not publish incomplete coverage as successful
 operational acceptance.
 
-Final production deployment, scheduler execution and complete
-end-to-end acceptance remain pending.
+Actual scheduler execution remains blocked because the existing Airflow
+acceptance scheduler has no configured downstream database or backend target
+variables. Docker access is available, but scoped credentials were not
+provisioned into the scheduler. No credentials were extracted or guessed.
+Serving acceptance also remains blocked: independent Power BI queries do not
+pin a release across publication or rollback, and multi-view atomic cutover
+has not been established. These blockers do not certify the end-to-end DAG.
 
 ### Shared provenance and governance
 
@@ -60,10 +65,10 @@ end-to-end acceptance remain pending.
 |---|---|
 | IMPLEMENTATION_STATUS | IN_PROGRESS |
 | STATIC_VALIDATION_STATUS | PASSED_SCOPED |
-| UNIT_TEST_STATUS | PASSED_SCOPED |
+| UNIT_TEST_STATUS | PASSED (212 focused combined tests) |
 | INTEGRATION_TEST_STATUS | PASSED_COMPONENTS |
-| RUNTIME_VALIDATION_STATUS | PASSED_COMPONENTS |
-| LIVE_EXECUTION_STATUS | PENDING_END_TO_END |
+| RUNTIME_VALIDATION_STATUS | PASSED_EXISTING_STARTUP_ONLY |
+| LIVE_EXECUTION_STATUS | NOT_EXECUTED |
 | OPERATIONAL_ACCEPTANCE_STATUS | NOT_ACCEPTED |
 | GIT_DELIVERY_STATUS | PENDING_PR |
 
@@ -97,14 +102,30 @@ end-to-end acceptance remain pending.
 - Database privilege provisioning and data integrity checks passed.
 - Changed-file secret pattern scan: zero findings.
 - Full specialized secret scanner unavailable.
+- Final focused source-mounted Docker regression: 210 Airflow, provenance
+  fixture, security, operational-contract, and ClickHouse loader tests passed.
+- Existing packaged image runtime manifest verified successfully with the
+  packaged verifier. The image predates this local candidate and does not
+  constitute candidate image provenance acceptance.
+- Changed-file secret pattern scan: zero findings; `git diff --check` and
+  Python compilation passed.
+- Airflow runtime: zero DAG import errors; both DAGs remained paused; no DAG
+  runs were initiated. Scheduler was temporarily connected only to the
+  isolated downstream-acceptance network; the DAG processor was not attached.
 
 ### Remaining acceptance gates
 
-- Packaged runtime rebuild and Scheduler execution.
-- Actual authentication using dedicated warehouse runtime accounts.
-- Complete fresh collection evidence for all six active units.
-- Operational publication and release metadata view.
-- Final end-to-end acceptance and GitHub PR delivery.
+- Provision the approved isolated Airflow runtime configuration so the
+  Scheduler can authenticate as the authorized dedicated transformation and
+  loader identities and reach only the isolated acceptance databases and
+  backend.
+- Validate those effective identities and inspect existing persisted
+  six-unit evidence read-only. If evidence is incomplete or stale, retain the
+  existing operational gate; do not collect from Airflow or weaken it.
+- Implement an explicitly supported consumer release pin for Power BI, then
+  run concurrent-read, publication, rollback, and failed-cutover acceptance.
+- Validate packaged provenance tests against the final candidate image.
+- Complete protected PR delivery and post-merge verification.
 
 No permanent warehouse writes, Forasna collection, or operational
 publication were performed during this acceptance checkpoint.

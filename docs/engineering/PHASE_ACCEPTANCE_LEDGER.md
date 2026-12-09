@@ -126,3 +126,27 @@ Current integrated candidate acceptance is recorded in the six WS04/WS05 phase d
 
 Historical WS04-P00 acceptance: 140 tests passed and scoped persistent runtime accepted; PR 28 merged.
 Historical WS04-P01 regression: 270 tests passed. Full live acceptance remains pending.
+
+## Final integration execution checkpoint - 2026-12-09
+
+The candidate branch `integration/airflow-final-acceptance` is based on
+cached `origin/main` (`0c793192283588ba92ce7290619f1b206d14dd8f`) and retains
+local implementation through `6465fa5e400a73b8ee587ad2a8911687000abbd7`.
+The latest origin/main fetch succeeded and remained at the common ancestor.
+Source-mounted Docker regression passed 212 focused Airflow, security,
+operational-contract, provenance-fixture, and loader tests. The existing
+packaged image manifest verifier passed; that image predates this source
+candidate. Scheduler startup is verified, but candidate runtime configuration is absent;
+no DAG run or collector execution occurred. WS05-P01 and WS05-P02 remain
+operationally unaccepted pending a supported Power BI release-pinning contract,
+scoped isolated runtime credentials, actual Scheduler downstream execution,
+and post-merge verification.
+
+| Phase | Implementation | Static | Unit | Integration | Runtime | Live | Operational | Git |
+|---|---|---|---|---|---|---|---|---|
+| WS04-P00 | COMPLETE_SCOPED | PASSED_SCOPED | PASSED_SCOPED | PASSED_COMPONENTS | PASSED_EXISTING_STARTUP_ONLY | NOT_EXECUTED | NOT_ACCEPTED | PENDING_PR |
+| WS04-P01 | COMPLETE_SCOPED | PASSED_SCOPED | PASSED_SCOPED | PASSED_COMPONENTS | PASSED_EXISTING_STARTUP_ONLY | NOT_EXECUTED | NOT_ACCEPTED | PENDING_PR |
+| WS04-P02 | COMPLETE_SCOPED | PASSED_SCOPED | PASSED_SCOPED | PASSED_COMPONENTS | PASSED_EXISTING_STARTUP_ONLY | NOT_EXECUTED | NOT_ACCEPTED | PENDING_PR |
+| WS05-P00 | COMPLETE_SCOPED | PASSED_SCOPED | PASSED_SCOPED | PASSED_COMPONENTS | PENDING_ISOLATED_AUTHENTICATION | NOT_EXECUTED | NOT_ACCEPTED | PENDING_PR |
+| WS05-P01 | COMPLETE_SCOPED | PASSED_SCOPED | PASSED_FOCUSED | PASSED_COMPONENTS | PENDING_SERVING_LIFECYCLE | NOT_EXECUTED | NOT_ACCEPTED | PENDING_PR |
+| WS05-P02 | COMPLETE_SCOPED | PASSED_SCOPED | PASSED_SCOPED | PASSED_COMPONENTS | PENDING_ISOLATED_E2E | NOT_EXECUTED | NOT_ACCEPTED | PENDING_PR |

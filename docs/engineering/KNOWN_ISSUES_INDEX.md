@@ -104,6 +104,17 @@ Detailed records live in `troubleshooting/`. Status reflects available evidence 
 
 ## WS07-P00 frontend issues - 2026-12-09
 
+## WS04/WS05 final integration blockers - 2026-12-09
+
+- `MP-WS04-WS05-001` — Scheduler lacks provisioned isolated downstream
+  database and backend targets. Status: `PENDING_ACCEPTANCE_CONFIGURATION`.
+- `MP-WS05-002` — Existing Power BI integration does not pin one ClickHouse
+  release across independent queries during publication or rollback. Stable
+  view lifecycle must fail closed. Status: `PENDING_CONSUMER_CONTRACT`.
+- `MP-WS04-WS05-003` — Candidate packaged provenance, actual Scheduler-driven
+  downstream execution, PR delivery, and post-merge verification remain
+  pending. Status: `PENDING_RUNTIME_AND_DELIVERY`.
+
 - MP-WS07-P00-001: Missing shared utility and ignore rule. RESOLVED.
 - MP-WS07-P00-002: Session and account-cache isolation. RESOLVED within tested scope.
 - MP-WS07-P00-003: Dependency audit findings. RESOLVED at the recorded audit checkpoint.

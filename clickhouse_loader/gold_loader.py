@@ -892,7 +892,6 @@ def _publish_release_locked(pg, ch, database: str, tables: list[str], suffix: st
     _verify_postgres_session(pg, require_publication_lock=True)
     log.info("Atomically activated release pointer %s", release)
 
-
 def publish_release(ch, database: str, tables: list[str], suffix: str, release: str, *, pg, owner_token=None, validated_tables=None, expected_active_release=_CAPTURE_ACTIVE_RELEASE, historical_recovery_policy: str | None=None, fresh_run_ids=None, operational_contract_version: str | None=None, operational_run_ids=None) -> None:
     """Publish a complete release under the shared publication advisory lock."""
 
@@ -1094,6 +1093,7 @@ def _ensure_publication_audit_locked(pg, ch, database, release):
 
     if existing() != [(len(GOLD_TABLES), "published")]:
         raise RuntimeError("publication audit verification failed")
+
 
 
 def reconcile_publication_audit(pg, ch, database, release):

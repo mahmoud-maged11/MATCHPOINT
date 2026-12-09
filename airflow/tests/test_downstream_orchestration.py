@@ -926,6 +926,63 @@ def test_uncertain_publication_never_overwrites_newer_active_release():
         )
 
 
+def test_active_release_requires_matching_serving_marker(monkeypatch):
+    config = SimpleNamespace(
+        clickhouse_host="isolated-clickhouse",
+        clickhouse_port=8123,
+        clickhouse_database="acceptance",
+    )
+    bodies = iter((b"release_a\t20\tpublished", b"release_a"))
+
+    class Response:
+        def __enter__(self): return self
+        def __exit__(self, *_): return False
+        def read(self): return next(bodies)
+
+    monkeypatch.delenv("CH_USER", raising=False)
+    monkeypatch.delenv("CH_PASSWORD", raising=False)
+    monkeypatch.setattr(module.urllib.request, "urlopen", lambda *_args, **_kwargs: Response())
+
+    result = module.verify_active_release(config, allow_missing=False)
+
+    assert result["release_id"] == "release_a"
+    assert result["serving_release_id"] == "release_a"
+
+
+def test_active_release_rejects_stale_serving_marker(monkeypatch):
+    config = SimpleNamespace(
+        clickhouse_host="isolated-clickhouse",
+        clickhouse_port=8123,
+        clickhouse_database="acceptance",
+    )
+    bodies = iter((b"release_b\t20\tpublished", b"release_a"))
+
+    class Response:
+        def __enter__(self): return self
+        def __exit__(self, *_): return False
+        def read(self): return next(bodies)
+
+    monkeypatch.delenv("CH_USER", raising=False)
+    monkeypatch.delenv("CH_PASSWORD", raising=False)
+    monkeypatch.setattr(module.urllib.request, "urlopen", lambda *_args, **_kwargs: Response())
+
+    with pytest.raises(
+        module.OrchestrationError,
+        match="serving release does not match active release",
+    ):
+        module.verify_active_release(config, allow_missing=False)
+
+
+def test_serving_release_guard_fails_closed_for_missing_or_stale_marker():
+    assert module.verify_serving_release("release_a", "release_a") is None
+    for marker in ("", "release_old"):
+        with pytest.raises(
+            module.OrchestrationError,
+            match="serving release does not match active release",
+        ):
+            module.verify_serving_release("release_a", marker)
+
+
 @pytest.mark.parametrize(
     "failure",
     [

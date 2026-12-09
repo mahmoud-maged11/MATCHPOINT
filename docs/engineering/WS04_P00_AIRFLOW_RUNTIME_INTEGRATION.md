@@ -425,6 +425,46 @@ pull request merge and post-merge verification remain pending.
 
 ## Integrated Acceptance Update - 2026-12-09
 
+### December 9 final integration checkpoint
+
+The local integration candidate at `6465fa5e400a73b8ee587ad2a8911687000abbd7`
+is based on cached `origin/main` commit `0c793192283588ba92ce7290619f1b206d14dd8f`.
+The direct local ancestry check and final `origin/main` fetch passed; the
+fetched main remained the candidate's common ancestor. GitHub push and PR
+operations remain pending.
+
+Existing Airflow acceptance services passed read-only startup checks: zero DAG
+import errors; `ingestion_sources` and `matchpoint_downstream` are paused; no
+run was started. The scheduler is running the previously accepted packaged
+image, not this source candidate. No rebuild or service restart was performed.
+The scheduler had no downstream host, database, or backend target variables.
+The scheduler was temporarily attached to the isolated downstream acceptance
+network; the DAG processor was not attached. Remove that attachment after the
+acceptance session.
+
+Docker source-mounted regression on `matchpoint-airflow:final-test-v3` passed
+212 focused Airflow orchestration, security, operational-contract,
+provenance-fixture, and loader tests. The existing packaged image manifest
+verified successfully, but that image predates the local candidate and does
+not certify candidate image provenance.
+
+Full runtime acceptance is not claimed. The downstream environment requires
+approved scoped credentials to be provisioned through the acceptance
+provisioner. No values were copied from Docker metadata or guessed. Fresh
+collection was not triggered. Serving cutover now fails closed because current
+Power BI integration does not pin one release across independent queries.
+
+| Criterion | Current status |
+|---|---|
+| IMPLEMENTATION_STATUS | COMPLETE_SCOPED |
+| STATIC_VALIDATION_STATUS | PASSED_SCOPED |
+| UNIT_TEST_STATUS | PASSED_SCOPED |
+| INTEGRATION_TEST_STATUS | PASSED_COMPONENTS |
+| RUNTIME_VALIDATION_STATUS | PASSED_EXISTING_STARTUP_ONLY |
+| LIVE_EXECUTION_STATUS | NOT_EXECUTED |
+| OPERATIONAL_ACCEPTANCE_STATUS | NOT_ACCEPTED |
+| GIT_DELIVERY_STATUS | PENDING_PR |
+
 ### Candidate runtime integration
 
 Airflow 3.3.2 with Python 3.12 separates collector, dbt and
@@ -458,6 +498,7 @@ the new candidate as permanently deployed.
 - Historical protected executor: ef6a66b, recovered from 3d9e35f.
 - Security foundations: 6d1e73c and 20c6446.
 - Active scope: six sources, seven collection units.
+- Final integration candidate source policy: five active sources and six collection units; Forasna is historical-only.
 - Data contract: 3.0.0; content hash version: 1.
 - Historical nine-unit recovery contract remains preserved.
 - Permanent data, historical checkpoints and releases were not
@@ -471,9 +512,9 @@ the new candidate as permanently deployed.
 |---|---|
 | IMPLEMENTATION_STATUS | COMPLETE_SCOPED |
 | STATIC_VALIDATION_STATUS | PASSED |
-| UNIT_TEST_STATUS | PASSED |
-| INTEGRATION_TEST_STATUS | PASSED_ISOLATED |
-| RUNTIME_VALIDATION_STATUS | PASSED_CANDIDATE |
-| LIVE_EXECUTION_STATUS | PASSED_SCOPED |
-| OPERATIONAL_ACCEPTANCE_STATUS | PENDING_FINAL_DEPLOYMENT |
+| UNIT_TEST_STATUS | PASSED_SCOPED (212 combined focused tests) |
+| INTEGRATION_TEST_STATUS | PASSED_COMPONENTS |
+| RUNTIME_VALIDATION_STATUS | PASSED_EXISTING_STARTUP_ONLY |
+| LIVE_EXECUTION_STATUS | NOT_EXECUTED |
+| OPERATIONAL_ACCEPTANCE_STATUS | NOT_ACCEPTED |
 | GIT_DELIVERY_STATUS | PENDING_PR |

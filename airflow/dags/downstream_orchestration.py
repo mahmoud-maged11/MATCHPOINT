@@ -815,13 +815,18 @@ def verify_packaged_provenance(
         if not isinstance(files, dict) or not files:
             raise ValueError("Missing runtime inventory")
 
+        dag_root = (
+            Path("/opt/airflow/dags")
+            if repo_root.resolve() == Path("/opt/matchpoint").resolve()
+            else repo_root / "airflow" / "dags"
+        )
         roots = (
             repo_root / "scrapers",
             repo_root / "database",
             repo_root / "dbt",
             repo_root / "clickhouse_loader",
             repo_root / "clickhouse" / "contracts",
-            Path("/opt/airflow/dags"),
+            dag_root,
         )
 
         allowed = {
@@ -1146,11 +1151,42 @@ def verify_active_release(
 
     if not release_id or table_count_value != REQUIRED_RELEASE_TABLE_COUNT or status != "published":
         raise OrchestrationError("Active-release pointer is not publishable")
+    serving_request = urllib.request.Request(
+        f"http://{config.clickhouse_host}:{config.clickhouse_port}/?{query_parameters}",
+        data=(
+            "SELECT release_id FROM `vw_active_release_info` LIMIT 1 "
+            "FORMAT TabSeparated"
+        ).encode("utf-8"),
+        method="POST",
+    )
+    if user:
+        serving_request.add_header("X-ClickHouse-User", user)
+    if password:
+        serving_request.add_header("X-ClickHouse-Key", password)
+    try:
+        with urllib.request.urlopen(serving_request, timeout=30) as response:
+            serving_release = response.read().decode(
+                "utf-8", errors="replace"
+            ).strip()
+    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as error:
+        raise OrchestrationError(
+            "Analytical serving readiness verification failed"
+        ) from error
+    verify_serving_release(release_id, serving_release)
     return {
         "release_id": release_id,
         "table_count": table_count_value,
         "status": status,
+        "serving_release_id": serving_release,
     }
+
+
+def verify_serving_release(active_release: str, serving_release: str) -> None:
+    """Fail closed when Power BI's current serving marker is not active."""
+    if not active_release or serving_release != active_release:
+        raise OrchestrationError(
+            "Analytical serving release does not match active release"
+        )
 
 
 def reconcile_uncertain_publication(

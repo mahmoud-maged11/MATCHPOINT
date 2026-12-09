@@ -42,7 +42,9 @@ ClickHouse 25.8 was used in an isolated acceptance environment.
 - Active release: atomic_b_66339c60d997.
 
 These releases were isolated component acceptance releases,
-not fresh operational releases produced by the complete DAG.
+not fresh operational releases produced by the complete DAG. They predate
+the current six-unit Forasna-retirement contract and do not validate the
+candidate serving cutover.
 
 Concurrent reader stress testing remains unverified.
 
@@ -54,17 +56,28 @@ Contract: clickhouse/contracts/powerbi_views.json.
 Definition builder: clickhouse_loader/serving_views.py.
 Provisioner: clickhouse_loader/provision_serving_views.py.
 
-The existing contract contains 15 views covering opportunities,
+The current candidate contract contains 14 release-pinned analytical
+serving views, including release metadata, covering opportunities,
 sources, collection runs, dimensions, bridges, executive KPIs
-and release metadata.
+and operational release metadata. The prior 15-view isolated provisioning
+evidence below is historical component evidence and does not certify the
+updated contract or operational lifecycle.
 
 The existing provisioner is acceptance-only and creates
 release-suffixed views in an isolated database.
 It does not automatically follow future active releases.
 
-Production serving must preserve the existing schema and
-semantic contracts while exposing a stable consumer interface
-that follows successful publication and rollback.
+The candidate verifies that publication still uses the established atomic
+`__active_release` pointer and rollback contract. It fails closed before any
+serving DDL because ClickHouse cannot atomically exchange the full set of
+stable views, and the current Power BI integration does not establish a
+release pin across multiple independent queries. A query that starts before
+and another that starts after publication or rollback could otherwise observe
+different releases. This is a confirmed acceptance limitation, not a
+successful serving lifecycle. No acceptance-only database creation
+provisioner is used in production. Runtime lifecycle acceptance is blocked
+pending a supported consumer release-pinning mechanism and isolated
+concurrent-read, publication, rollback, and failed-cutover tests.
 
 Power BI and backend must consume the same intended release.
 Read-only consumer privileges, release consistency and
@@ -98,9 +111,19 @@ Production serving integration remains a cross-workstream gate.
 |---|---|
 | IMPLEMENTATION_STATUS | COMPLETE_SCOPED |
 | STATIC_VALIDATION_STATUS | PASSED |
-| UNIT_TEST_STATUS | PASSED |
-| INTEGRATION_TEST_STATUS | PASSED_ISOLATED |
-| RUNTIME_VALIDATION_STATUS | PASSED_ISOLATED |
-| LIVE_EXECUTION_STATUS | PASSED_PUBLICATION_COMPONENT |
-| OPERATIONAL_ACCEPTANCE_STATUS | PENDING_OPERATIONAL_SERVING |
+| UNIT_TEST_STATUS | PASSED (loader tests included in 212 combined focused tests) |
+| INTEGRATION_TEST_STATUS | PASSED_COMPONENTS |
+| RUNTIME_VALIDATION_STATUS | PENDING_SERVING_LIFECYCLE |
+| LIVE_EXECUTION_STATUS | NOT_EXECUTED |
+| OPERATIONAL_ACCEPTANCE_STATUS | NOT_ACCEPTED |
 | GIT_DELIVERY_STATUS | PENDING_PR |
+
+### December 9 candidate status
+
+Serving publication remains **NOT ACCEPTED**. Source-level checks and existing
+isolated component evidence do not prove atomic consistency across independent
+Power BI queries during publication or rollback. The candidate has an explicit
+fail-closed guard before serving DDL. The protected release pointer and
+rollback code remain unchanged. Do not count the old 15-view acceptance
+provisioner or the historical 14-view isolated snapshot as candidate runtime
+acceptance.

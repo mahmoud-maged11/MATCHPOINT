@@ -2,6 +2,15 @@
 
 ## Downstream Warehouse Security Gate
 
+## December 9 integration checkpoint
+
+Source-mounted Docker regression passed 212 Airflow orchestration,
+downstream-security, operational-contract, provenance-fixture, and loader tests. Provenance tests passed, and the
+existing packaged image manifest verified. The existing scheduler
+has no approved isolated downstream targets configured, so dedicated identity
+authentication, dbt execution, publication, and backend acceptance were not
+run. Runtime acceptance remains pending; security gates remain enabled.
+
 ### Implementation
 - Added fail-closed PostgreSQL privilege validation.
 - Integrated production checks before dbt stages and loader execution.
@@ -150,9 +159,9 @@ did not itself establish protected DAG execution.
 |---|---|
 | IMPLEMENTATION_STATUS | COMPLETE_SCOPED |
 | STATIC_VALIDATION_STATUS | PASSED |
-| UNIT_TEST_STATUS | PASSED |
-| INTEGRATION_TEST_STATUS | PASSED_ISOLATED |
-| RUNTIME_VALIDATION_STATUS | PASSED_CANDIDATE |
-| LIVE_EXECUTION_STATUS | PASSED_DBT_COMPONENT |
-| OPERATIONAL_ACCEPTANCE_STATUS | PENDING_PROTECTED_LIFECYCLE |
+| UNIT_TEST_STATUS | PASSED_SCOPED (212 combined focused tests) |
+| INTEGRATION_TEST_STATUS | PASSED_COMPONENTS |
+| RUNTIME_VALIDATION_STATUS | PENDING_ISOLATED_AUTHENTICATION |
+| LIVE_EXECUTION_STATUS | NOT_EXECUTED |
+| OPERATIONAL_ACCEPTANCE_STATUS | NOT_ACCEPTED |
 | GIT_DELIVERY_STATUS | PENDING_PR |

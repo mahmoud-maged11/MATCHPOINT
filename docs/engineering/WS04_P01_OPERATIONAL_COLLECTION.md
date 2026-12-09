@@ -8,7 +8,21 @@ Implement bounded collection limits, pagination correctness and backward-compati
 ## 2. Provenance
 Branch: feature/ws04-p01-operational-collection.
 Baseline: bf8829baab3f4a0e25909e7bdc816a26741ff517.
-WS04-P00 was merged through PR #28.
+WS04-P00 was merged through PR #28. The current integration candidate
+supersedes the historical seven-unit source scope with five active sources
+and six collection units (Wuzzuf, EgyIncs Jobs, EgyIncs Courses / lp_course,
+ITIDA, NTI and Devpost). Forasna is disabled for collection; historical
+records remain preserved for analytics.
+
+## December 9 integration checkpoint
+
+Candidate Airflow orchestration and handoff contract tests passed in the
+existing test image (112 focused Airflow tests). No collection task ran. Both
+existing DAGs were paused and imported without errors, but the running
+Scheduler still uses the prior packaged image. Candidate Scheduler execution
+and validation of existing persisted six-unit evidence remain pending
+provisioned isolated runtime configuration. Do not report live or operational
+acceptance from component tests.
 
 ## 3. Implementation
 Created shared collection limit helpers.
@@ -226,9 +240,9 @@ authorize operational downstream publication.
 |---|---|
 | IMPLEMENTATION_STATUS | COMPLETE_SCOPED |
 | STATIC_VALIDATION_STATUS | PASSED |
-| UNIT_TEST_STATUS | PASSED |
-| INTEGRATION_TEST_STATUS | PASSED_ISOLATED |
-| RUNTIME_VALIDATION_STATUS | PASSED_CANDIDATE |
-| LIVE_EXECUTION_STATUS | IN_PROGRESS |
-| OPERATIONAL_ACCEPTANCE_STATUS | PENDING_FULL_COLLECTION |
+| UNIT_TEST_STATUS | PASSED_SCOPED (212 combined focused tests) |
+| INTEGRATION_TEST_STATUS | PASSED_COMPONENTS |
+| RUNTIME_VALIDATION_STATUS | PASSED_EXISTING_STARTUP_ONLY |
+| LIVE_EXECUTION_STATUS | NOT_EXECUTED |
+| OPERATIONAL_ACCEPTANCE_STATUS | NOT_ACCEPTED |
 | GIT_DELIVERY_STATUS | PENDING_PR |

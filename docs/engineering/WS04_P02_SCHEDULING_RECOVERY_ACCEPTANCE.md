@@ -11,7 +11,8 @@ The upstream DAG verifies persisted collection evidence
 before preparing the downstream handoff.
 
 Operational publication requires:
-- Seven distinct active collection units.
+- Six distinct active collection units across five sources (Wuzzuf,
+  EgyIncs Jobs, EgyIncs Courses / lp_course, ITIDA, NTI and Devpost).
 - Full collection strategy and completed finalized runs.
 - Matching source, scope, contract and hash identities.
 - Valid timezone-aware timestamps and freshness within 72 hours.
@@ -42,7 +43,7 @@ No scheduler was started for the current collection operation.
 
 ### Remaining work
 
-Complete all seven live collections, verify automatic
+Complete all six live collection units, verify automatic
 handoff through the actual scheduler, validate recovery and
 confirm the downstream terminal result.
 
@@ -54,6 +55,7 @@ confirm the downstream terminal result.
 - Historical protected executor: ef6a66b, recovered from 3d9e35f.
 - Security foundations: 6d1e73c and 20c6446.
 - Active scope: six sources, seven collection units.
+- Final integration candidate scope: five active sources and six operational collection units; Forasna remains historical-only.
 - Data contract: 3.0.0; content hash version: 1.
 - Historical nine-unit recovery contract remains preserved.
 - Permanent data, historical checkpoints and releases were not
@@ -67,9 +69,18 @@ confirm the downstream terminal result.
 |---|---|
 | IMPLEMENTATION_STATUS | COMPLETE_SCOPED |
 | STATIC_VALIDATION_STATUS | PASSED |
-| UNIT_TEST_STATUS | PASSED |
-| INTEGRATION_TEST_STATUS | PASSED_ISOLATED |
-| RUNTIME_VALIDATION_STATUS | PASSED_CANDIDATE |
-| LIVE_EXECUTION_STATUS | PENDING_SCHEDULER |
-| OPERATIONAL_ACCEPTANCE_STATUS | PENDING_OPERATIONAL_ACCEPTANCE |
+| UNIT_TEST_STATUS | PASSED_SCOPED (212 combined focused tests) |
+| INTEGRATION_TEST_STATUS | PASSED_COMPONENTS |
+| RUNTIME_VALIDATION_STATUS | PASSED_EXISTING_STARTUP_ONLY |
+| LIVE_EXECUTION_STATUS | NOT_EXECUTED |
+| OPERATIONAL_ACCEPTANCE_STATUS | NOT_ACCEPTED |
 | GIT_DELIVERY_STATUS | PENDING_PR |
+
+### December 9 execution checkpoint
+
+The running candidate acceptance scheduler was not configured with downstream
+warehouse or backend target variables. Both DAGs remain paused, zero import
+errors were reported, and no runs were started. The scheduler's current image
+does not contain this branch's source revision. Do not infer execution from
+the earlier packaged startup evidence. Runtime and operational acceptance
+remain pending scoped acceptance credentials and a candidate image.
