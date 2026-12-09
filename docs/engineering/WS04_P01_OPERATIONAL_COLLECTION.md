@@ -168,3 +168,67 @@ remains pending.
 - No production writes or external requests during validation.
 - Original rejection root cause remains unknown.
 - Live diagnostic acceptance remains pending.
+
+## Integrated Acceptance Update - 2026-12-09
+
+### Live collection and Bronze handoff
+
+Current collector fixes were reconciled against main.
+No collector differences were found between the accepted
+baseline and the candidate source inventory.
+
+Relevant historical fixes include cae8dd7, 699bde3,
+c4aa87f, e23e690, 75eb6a4, 2dfc5d9 and 2a3b005.
+
+The isolated PostgreSQL environment uses a dedicated
+ingestion login and restricted effective ingestion role.
+
+Initial collection startup failed before Bronze registration.
+Confirmed causes were missing mandatory collector settings
+and inaccessible isolated lock/snapshot storage.
+
+The runtime configuration was corrected without changing
+collector implementation or rotating existing security keys.
+Collector environment, executable and storage preflight passed.
+
+Actual full collection started with two concurrent workers.
+
+Verified interim evidence:
+- EgyIncs courses: completed.
+- Run ID: baf7c358-06dd-4116-92b3-530e82d34752.
+- EgyIncs jobs: running at the observed checkpoint.
+- Wuzzuf: running at the observed checkpoint.
+- Three new Bronze runs, one completed, two running.
+
+This is an interim observation, not final collection acceptance.
+All seven units must complete and finalize successfully.
+Partial runs must not advance incremental checkpoints or
+authorize operational downstream publication.
+
+### Shared provenance and governance
+
+- Integrated main baseline: 33080fcc83391405c57ba3c64b92bda011f0aaf2.
+- Candidate implementation: 8e55a3502acc48dd2de2ffdd81b2a500173d911e.
+- Candidate branch: fix/airflow-operational-handoff.
+- Historical protected executor: ef6a66b, recovered from 3d9e35f.
+- Security foundations: 6d1e73c and 20c6446.
+- Active scope: six sources, seven collection units.
+- Data contract: 3.0.0; content hash version: 1.
+- Historical nine-unit recovery contract remains preserved.
+- Permanent data, historical checkpoints and releases were not
+  modified during the current isolated acceptance operation.
+- Credentials and private configuration must never be documented.
+- Final security review, delivery and post-merge verification remain pending.
+
+### Current Section 21 status
+
+| Criterion | Status |
+|---|---|
+| IMPLEMENTATION_STATUS | COMPLETE_SCOPED |
+| STATIC_VALIDATION_STATUS | PASSED |
+| UNIT_TEST_STATUS | PASSED |
+| INTEGRATION_TEST_STATUS | PASSED_ISOLATED |
+| RUNTIME_VALIDATION_STATUS | PASSED_CANDIDATE |
+| LIVE_EXECUTION_STATUS | IN_PROGRESS |
+| OPERATIONAL_ACCEPTANCE_STATUS | PENDING_FULL_COLLECTION |
+| GIT_DELIVERY_STATUS | PENDING_PR |

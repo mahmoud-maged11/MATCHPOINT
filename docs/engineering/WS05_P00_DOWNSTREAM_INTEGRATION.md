@@ -83,3 +83,76 @@
 - Execute isolated dbt bootstrap and full transformation lifecycle.
 - Validate ClickHouse publication and release reconciliation.
 - Complete live downstream operational acceptance.
+
+## Integrated Acceptance Update - 2026-12-09
+
+### Actual isolated warehouse transformation
+
+The permanent warehouse was backed up and restored into
+a dedicated isolated PostgreSQL environment.
+
+Restored Bronze listing count: 24126.
+Count parity passed; full historical content fingerprint
+parity was not established by this restore check.
+
+Actual restricted transformation and loader identities
+were provisioned and verified.
+
+Actual dbt execution:
+- Seeds: 6/6, approximately 11 seconds.
+- Models: 44/44, approximately 50.5 seconds.
+- Tests: 508/508, approximately 32.2 seconds.
+- Errors, failures, warnings and skipped tests: zero.
+- Silver relations: 30.
+- Gold relations: 20.
+- Bronze listing count unchanged.
+
+Migration registry verification now requires 001 through 011.
+The transformation identity has restricted version-column access.
+Packaged bootstrap verification passed without administrative writes.
+
+The standalone dbt image was not independently accepted.
+
+### Protected execution
+
+The recovered executor retains one warehouse advisory lock
+across transformation and publication.
+
+Operational evidence is checked before transformation and
+again before loader execution.
+
+Two focused sequencing regression cases passed, including
+second-gate rejection, loader exclusion and lock release.
+These regression cases use simulated lock management.
+
+Actual full protected execution with fresh collection evidence
+remains pending. The successful dbt component execution
+did not itself establish protected DAG execution.
+
+### Shared provenance and governance
+
+- Integrated main baseline: 33080fcc83391405c57ba3c64b92bda011f0aaf2.
+- Candidate implementation: 8e55a3502acc48dd2de2ffdd81b2a500173d911e.
+- Candidate branch: fix/airflow-operational-handoff.
+- Historical protected executor: ef6a66b, recovered from 3d9e35f.
+- Security foundations: 6d1e73c and 20c6446.
+- Active scope: six sources, seven collection units.
+- Data contract: 3.0.0; content hash version: 1.
+- Historical nine-unit recovery contract remains preserved.
+- Permanent data, historical checkpoints and releases were not
+  modified during the current isolated acceptance operation.
+- Credentials and private configuration must never be documented.
+- Final security review, delivery and post-merge verification remain pending.
+
+### Current Section 21 status
+
+| Criterion | Status |
+|---|---|
+| IMPLEMENTATION_STATUS | COMPLETE_SCOPED |
+| STATIC_VALIDATION_STATUS | PASSED |
+| UNIT_TEST_STATUS | PASSED |
+| INTEGRATION_TEST_STATUS | PASSED_ISOLATED |
+| RUNTIME_VALIDATION_STATUS | PASSED_CANDIDATE |
+| LIVE_EXECUTION_STATUS | PASSED_DBT_COMPONENT |
+| OPERATIONAL_ACCEPTANCE_STATUS | PENDING_PROTECTED_LIFECYCLE |
+| GIT_DELIVERY_STATUS | PENDING_PR |

@@ -496,7 +496,8 @@ def test_operational_contract_matches_registry_and_builds_exact_evidence_command
         )
 
 
-def test_protected_lifecycle_keeps_loader_inside_protected_sequence(monkeypatch):
+@pytest.mark.parametrize("reject_second_gate", [False, True])
+def test_protected_lifecycle_keeps_loader_inside_protected_sequence(monkeypatch, reject_second_gate):
     identity = make_identity()
     config = module.EnvironmentConfig(
         repo_root=ROOT,
@@ -513,6 +514,7 @@ def test_protected_lifecycle_keeps_loader_inside_protected_sequence(monkeypatch)
         require_runtime_secrets=False,
     )
     events = []
+    gate_connections = []
 
     class FakeManager:
         def __init__(self, factory, timeout):
@@ -564,8 +566,14 @@ def test_protected_lifecycle_keeps_loader_inside_protected_sequence(monkeypatch)
 
     # Lifecycle sequencing tests isolate evidence validation.
     # The real validator is exercised independently below.
+    def evidence_gate(config, identity, conf, connection):
+        gate_connections.append(connection)
+        events.append("evidence_gate")
+        if reject_second_gate and len(gate_connections) == 2:
+            raise module.BronzeReadinessError("second gate rejected")
+
     monkeypatch.setattr(
-        module, "verify_operational_evidence", lambda *args: None
+        module, "verify_operational_evidence", evidence_gate
     )
 
     monkeypatch.setattr(module, "ConcurrencyManager", FakeManager)
@@ -575,6 +583,26 @@ def test_protected_lifecycle_keeps_loader_inside_protected_sequence(monkeypatch)
         "verify_bronze_readiness",
         lambda connection, current_identity, expected: None,
     )
+    if reject_second_gate:
+        with pytest.raises(module.BronzeReadinessError, match="second gate rejected"):
+            module.execute_protected_lifecycle(
+                config,
+                identity,
+                lambda: object(),
+                command_runner=command_runner,
+                protected_command_runner=protected_command_runner,
+                release_checker=release_checker,
+                operational_handoff={"sources": {}},
+            )
+        assert events[0] == "lock_acquired"
+        assert events[-1] == "lock_released"
+        assert events.count("run_dbt.py") == 3
+        assert "gold_loader.py" not in events
+        assert len(release_checks) == 1
+        assert len(gate_connections) == 2
+        assert gate_connections[0] is gate_connections[1]
+        return
+
     result = module.execute_protected_lifecycle(
         config,
         identity,
@@ -590,6 +618,8 @@ def test_protected_lifecycle_keeps_loader_inside_protected_sequence(monkeypatch)
     assert events[-1] == "lock_released"
     assert events.index("gold_loader.py") < events.index("lock_released")
     assert len(release_checks) == 2
+    assert len(gate_connections) == 2
+    assert gate_connections[0] is gate_connections[1]
 
 
 def test_backend_response_requires_success_and_data(monkeypatch):

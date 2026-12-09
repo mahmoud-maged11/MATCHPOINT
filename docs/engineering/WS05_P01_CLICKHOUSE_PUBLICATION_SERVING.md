@@ -1,0 +1,106 @@
+# WS05-P01: ClickHouse Load, Protected Publication and Serving Views
+
+### Objective
+
+Publish validated immutable analytical releases and preserve
+consistent release-aware consumption and rollback.
+
+### Implementation and security
+
+The loader validates Gold artifacts before publication.
+Publication uses an atomic active-release pointer and an
+expected-release precondition.
+
+Migration 011 introduces a restricted SECURITY DEFINER
+operational evidence verifier. Its dedicated non-login owner
+has limited Bronze metadata access. The loader does not
+receive direct Bronze access.
+
+The function returns boolean evidence rather than raw
+collection records. PUBLIC execution is revoked.
+
+Actual isolated identity, privilege and evidence checks passed.
+Loader regression: 70 passed.
+
+The final migration role hardening was tested with an existing
+dedicated owner. Fresh-role and unsafe-role negative acceptance
+of the final revision remain outstanding.
+
+### Actual isolated ClickHouse evidence
+
+ClickHouse 25.8 was used in an isolated acceptance environment.
+
+- Diagnostic load: 20 validated Gold artifacts.
+- Load duration: approximately 28.7 seconds.
+- Row count, content fingerprint and applicable key checks passed.
+- Diagnostic-only publication was rejected.
+- First publication: approximately 24.7 seconds.
+- Second publication: approximately 25.2 seconds.
+- Atomic pointer switch passed.
+- Rollback and restoration of the latest release passed.
+- Publication audit passed.
+- Active release: atomic_b_66339c60d997.
+
+These releases were isolated component acceptance releases,
+not fresh operational releases produced by the complete DAG.
+
+Concurrent reader stress testing remains unverified.
+
+### Serving contract and Power BI handoff
+
+Historical implementation: af909fc.
+
+Contract: clickhouse/contracts/powerbi_views.json.
+Definition builder: clickhouse_loader/serving_views.py.
+Provisioner: clickhouse_loader/provision_serving_views.py.
+
+The existing contract contains 15 views covering opportunities,
+sources, collection runs, dimensions, bridges, executive KPIs
+and release metadata.
+
+The existing provisioner is acceptance-only and creates
+release-suffixed views in an isolated database.
+It does not automatically follow future active releases.
+
+Production serving must preserve the existing schema and
+semantic contracts while exposing a stable consumer interface
+that follows successful publication and rollback.
+
+Power BI and backend must consume the same intended release.
+Read-only consumer privileges, release consistency and
+DirectQuery compatibility require actual verification.
+
+Do not promote the acceptance-only provisioner unchanged.
+Do not introduce a second independent active-release authority.
+Do not remove monitoring-related contract views merely because
+the monitoring dashboard was removed from the reporting scope.
+
+Production serving integration remains a cross-workstream gate.
+
+### Shared provenance and governance
+
+- Integrated main baseline: 33080fcc83391405c57ba3c64b92bda011f0aaf2.
+- Candidate implementation: 8e55a3502acc48dd2de2ffdd81b2a500173d911e.
+- Candidate branch: fix/airflow-operational-handoff.
+- Historical protected executor: ef6a66b, recovered from 3d9e35f.
+- Security foundations: 6d1e73c and 20c6446.
+- Active scope: six sources, seven collection units.
+- Data contract: 3.0.0; content hash version: 1.
+- Historical nine-unit recovery contract remains preserved.
+- Permanent data, historical checkpoints and releases were not
+  modified during the current isolated acceptance operation.
+- Credentials and private configuration must never be documented.
+- Final security review, delivery and post-merge verification remain pending.
+
+### Current Section 21 status
+
+| Criterion | Status |
+|---|---|
+| IMPLEMENTATION_STATUS | COMPLETE_SCOPED |
+| STATIC_VALIDATION_STATUS | PASSED |
+| UNIT_TEST_STATUS | PASSED |
+| INTEGRATION_TEST_STATUS | PASSED_ISOLATED |
+| RUNTIME_VALIDATION_STATUS | PASSED_ISOLATED |
+| LIVE_EXECUTION_STATUS | PASSED_PUBLICATION_COMPONENT |
+| OPERATIONAL_ACCEPTANCE_STATUS | PENDING_OPERATIONAL_SERVING |
+| GIT_DELIVERY_STATUS | PENDING_PR |

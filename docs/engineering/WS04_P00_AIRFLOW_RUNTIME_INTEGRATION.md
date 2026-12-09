@@ -422,3 +422,58 @@ Implementation commit:
 
 Documentation commit, remote push, compatibility review,
 pull request merge and post-merge verification remain pending.
+
+## Integrated Acceptance Update - 2026-12-09
+
+### Candidate runtime integration
+
+Airflow 3.3.2 with Python 3.12 separates collector, dbt and
+ClickHouse loader execution environments.
+
+The exact candidate image was built from a Git archive of
+the implementation revision. Packaged provenance, DAG import,
+trigger contract, security gate, migration gate and bootstrap
+verification passed.
+
+Image: matchpoint-airflow:handoff-8e55a3502acc.
+
+Both DAGs imported successfully: ingestion_sources and
+matchpoint_downstream. Task counts were 10 and 4.
+
+The previous deployed scheduler remains stopped.
+The new candidate has not replaced the permanent deployment.
+
+### Remaining acceptance
+
+Final deployment, actual scheduler execution and integrated
+runtime verification remain pending. Historical scoped
+infrastructure acceptance is retained without certifying
+the new candidate as permanently deployed.
+
+### Shared provenance and governance
+
+- Integrated main baseline: 33080fcc83391405c57ba3c64b92bda011f0aaf2.
+- Candidate implementation: 8e55a3502acc48dd2de2ffdd81b2a500173d911e.
+- Candidate branch: fix/airflow-operational-handoff.
+- Historical protected executor: ef6a66b, recovered from 3d9e35f.
+- Security foundations: 6d1e73c and 20c6446.
+- Active scope: six sources, seven collection units.
+- Data contract: 3.0.0; content hash version: 1.
+- Historical nine-unit recovery contract remains preserved.
+- Permanent data, historical checkpoints and releases were not
+  modified during the current isolated acceptance operation.
+- Credentials and private configuration must never be documented.
+- Final security review, delivery and post-merge verification remain pending.
+
+### Current Section 21 status
+
+| Criterion | Status |
+|---|---|
+| IMPLEMENTATION_STATUS | COMPLETE_SCOPED |
+| STATIC_VALIDATION_STATUS | PASSED |
+| UNIT_TEST_STATUS | PASSED |
+| INTEGRATION_TEST_STATUS | PASSED_ISOLATED |
+| RUNTIME_VALIDATION_STATUS | PASSED_CANDIDATE |
+| LIVE_EXECUTION_STATUS | PASSED_SCOPED |
+| OPERATIONAL_ACCEPTANCE_STATUS | PENDING_FINAL_DEPLOYMENT |
+| GIT_DELIVERY_STATUS | PENDING_PR |
