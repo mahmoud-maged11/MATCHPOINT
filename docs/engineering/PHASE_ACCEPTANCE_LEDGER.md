@@ -19,7 +19,17 @@ Section 21 applies to every phase across all ten workstreams. Each phase must pu
 | WS04-P00 | COMPLETE_SCOPED | PASSED | PASSED_140_OF_140 | PASSED_SCOPED | PASSED_FINAL_IMAGE | PASSED_PERSISTENT_RUNTIME_SCOPED | ACCEPTED_SCOPED | PENDING_PUSH_PR |
 | WS04-P01 | COMPLETE_SCOPED | PASSED | PASSED_270_OF_270 | PASSED_ISOLATED_FIXTURES | NOT_RUN | NOT_EXECUTED | PENDING_LIVE_ACCEPTANCE | PENDING_COMMIT_PUSH_PR |
 | WS06-P00 | COMPLETE_SCOPED | PASSED | PASSED_57 | PASSED_26_SQLSERVER | PASSED_ISOLATED | PASSED_SCOPED | ACCEPTED_SCOPED_ISOLATED | MERGED_VERIFIED_PR41 |
+| WS06-P01 | COMPLETE_ON_MAIN | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN | NOT_EXECUTED | PENDING_LIVE_ACCEPTANCE | MERGED_ON_MAIN_PRE_WS06_P00 |
+| WS06-P02 | COMPLETE_SCOPED | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN | NOT_EXECUTED | PENDING_LIVE_ACCEPTANCE | COMMITTED_BRANCH_PENDING_PR |
+| WS06-P03 | COMPLETE_ON_MAIN | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN | NOT_EXECUTED | PENDING_LIVE_ACCEPTANCE | MERGED_ON_MAIN_PRE_WS06_P00 |
+| WS06-P04 | COMPLETE_ON_MAIN | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN | NOT_EXECUTED | PENDING_LIVE_ACCEPTANCE | MERGED_ON_MAIN_PRE_WS06_P00 |
+| WS06-P05 | INCOMPLETE_BLOCKED_TOOLCHAIN | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN | NOT_EXECUTED | PENDING_LIVE_ACCEPTANCE | DOCUMENTED_PENDING_EXECUTION |
 | WS07-P00 | COMPLETE_SCOPED | PASSED | PASSED_25 | PASSED_8_MOCKED_BROWSER | PASSED_ISOLATED_ARTIFACT_VERIFIED | PASSED_3_REAL_BROWSER | ACCEPTED_SCOPED_ISOLATED | MERGED_VERIFIED_PR43 |
+| WS07-P01 | COMPLETE_SCOPED | PASSED | PASSED_27 | PASSED_10_MOCKED_BROWSER | NOT_RUN | NOT_EXECUTED | PENDING_LIVE_ACCEPTANCE | COMMITTED_BRANCH_PENDING_PR |
+| WS07-P02 | COMPLETE_SCOPED | PASSED | PASSED_28 | PASSED_9_MOCKED_BROWSER | NOT_RUN | NOT_EXECUTED | PENDING_LIVE_ACCEPTANCE | COMMITTED_BRANCH_PENDING_PR |
+| WS07-P03 | COMPLETE_SCOPED | PASSED | PASSED_28 | PASSED_9_MOCKED_BROWSER | NOT_RUN | NOT_EXECUTED | PENDING_LIVE_ACCEPTANCE | COMMITTED_BRANCH_PENDING_PR |
+| WS07-P04 | COMPLETE_SCOPED | PASSED | PASSED_25 | PASSED_9_MOCKED_BROWSER | NOT_RUN | NOT_EXECUTED | PENDING_LIVE_ACCEPTANCE | COMMITTED_BRANCH_PENDING_PR |
+| WS07-P05 | INCOMPLETE_BLOCKED_TOOLCHAIN | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN | NOT_EXECUTED | PENDING_LIVE_ACCEPTANCE | COMMITTED_BRANCH_PENDING_PR |
 
 WS01-P01 detail and evidence are in [the phase checkpoint](WS01_P01_SOURCE_COVERAGE_EXTRACTION.md). All seven units have bounded extraction evidence. NTI final current-code acceptance returned 20 records, three listing pages, zero missing required fields, invalid or unsupported records, requested_limit and exit 0. Eight acceptance guard scenarios passed. Earlier NTI timeouts remain documented with unconfirmed root cause; Devpost had one malformed record. Full collection is not certified. Final security review passed. PR #16 merged. Phase commit 2062036951b9f9e1c726cf00a0a61ca4fa7ffc06 verified as an ancestor of main cca6407ed7963e8220a13ed42a94a11df0b38fe6.
 
@@ -108,3 +118,16 @@ Exact remaining phase titles and overall roadmap total require
 reconciliation against the approved roadmap.
 
 WS07-P00 evidence: [Frontend Architecture and Authentication](WS07_P00_FRONTEND_ARCHITECTURE_AUTHENTICATION.md). 36 post-upgrade tests passed, including three real browser tests. Final test isolation and negative guard validation passed.
+
+## WS06 and WS07 Remaining Work Delivery - 2026-12-10
+
+- [WS06-P01](WS06_P01_PROFILES_OPPORTUNITY_DISCOVERY.md): Existing code verified on `main`; backend test and live runs are `NOT_RUN` on this workstation because .NET 10 SDK and Docker are not installed.
+- [WS06-P02](WS06_P02_RECOMMENDATIONS_LEARNING.md): Added `LearningController`, unit tests, integration tests, and API contract docs on `feature/ws06-p02-recommendations-learning` (`d00c91e`). Backend `dotnet test` is `NOT_RUN` (.NET 10 SDK absent).
+- [WS06-P03](WS06_P03_SAVED_APPLICATION_TRACKING.md): Existing saved-opportunity endpoints and validators verified on `main`; live execution `NOT_EXECUTED`.
+- [WS06-P04](WS06_P04_INSIGHTS_DATA_PULSE.md): Existing Insights and Data Pulse controllers/repositories verified on `main`; live execution `NOT_EXECUTED`.
+- [WS06-P05](WS06_P05_BACKEND_INTEGRATION_ACCEPTANCE.md): Live backend stack acceptance `NOT_EXECUTED` (requires .NET 10 SDK, `dotnet-ef`, and Docker).
+- [WS07-P01](WS07_P01_PROFILE_DASHBOARD.md): Implemented `DashboardPage`, helpers, and profile/dashboard e2e coverage on `feature/ws07-p01-profile-dashboard` (`b49f825`); `npm run build`, 27 Vitest unit tests, and 10 mocked Playwright tests passed.
+- [WS07-P02](WS07_P02_OPPORTUNITY_DISCOVERY.md): Widened `Opportunity` contract fields and updated card/detail display on `feature/ws07-p02-opportunity-discovery` (`cf2d045`); `npm run build`, 28 Vitest unit tests, and 9 mocked Playwright tests passed.
+- [WS07-P03](WS07_P03_RECOMMENDATIONS_LEARNING.md): Implemented `LearningPage`, `/app/learning` route, nav item, skill search links, and tests on `feature/ws07-p03-recommendations-learning` (`1fa0c2b`); `npm run build`, 28 Vitest unit tests, and 9 mocked Playwright tests passed.
+- [WS07-P04](WS07_P04_SAVED_APPLICATION_TRACKING.md): Implemented status `<select>` and on-demand notes editor on `feature/ws07-p04-saved-application-tracking` (`9fb4929`); `npm run build`, 25 Vitest unit tests, and 9 mocked Playwright tests passed.
+- [WS07-P05](WS07_P05_ANALYTICS_ACCEPTANCE.md): Updated `frontend/.env.example`, ledger, and closure documentation on `feature/ws07-p05-analytics-acceptance`; full two-account live browser journey `NOT_EXECUTED` until .NET 10 SDK and Docker are installed.
