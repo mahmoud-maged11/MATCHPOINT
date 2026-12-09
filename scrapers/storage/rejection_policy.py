@@ -20,6 +20,9 @@ SAFE_ERROR_CODES = frozenset({
 })
 
 
+ITIDA_REJECTION_REASONS = {'Invalid ITIDA URL': 'invalid_url', 'Invalid ITIDA page': 'invalid_page', 'Unsupported ITIDA page': 'unsupported_page', 'Event metadata not found': 'missing_event_metadata', 'Unsupported program type': 'unsupported_program_type', 'Program title not found': 'missing_program_title', 'Program content not found': 'missing_program_content', 'Event title not found': 'missing_event_title', 'Event description not found': 'missing_event_description', 'Unsupported event category': 'unsupported_event_category', 'Observation time must be aware': 'invalid_observation_time', 'Main content not found': 'missing_main_content'}
+
+
 DEVPOST_REJECTION_REASONS = {
     "Invalid listing record": "invalid_listing_record",
     "Invalid displayed location": "invalid_displayed_location",
@@ -182,6 +185,13 @@ class RejectionPolicy:
             )
 
         elif source == "itida":
+
+            keep(
+                "rejection_reason",
+                ITIDA_REJECTION_REASONS.get(
+                    record.error_message, "unclassified"
+                ),
+            )
 
             page_type = keep(
                 "page_type",

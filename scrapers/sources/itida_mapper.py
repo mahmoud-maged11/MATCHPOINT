@@ -42,8 +42,12 @@ class ITIDAMapper:
     EVENT_TYPES = {
         "training": "training",
         "workshop": "training",
+        "programs": "training",
+        "exams": "event",
         "conference": "event",
+        "conference events": "event",
         "summit": "event",
+        "summit events": "event",
         "webinar": "event",
         "employment fair": "event",
         "exhibition": "event",

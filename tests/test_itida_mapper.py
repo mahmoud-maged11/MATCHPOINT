@@ -243,6 +243,10 @@ def test_event_basic_mapping():
     [
         ("Training", "training"),
         ("Workshop", "training"),
+        ("Summit Events", "event"),
+        ("Conference Events", "event"),
+        ("Exams", "event"),
+        ("Programs", "training"),
         ("Conference", "event"),
         ("Summit", "event"),
         ("Webinar", "event"),
@@ -261,6 +265,7 @@ def test_event_category_mapping(category, expected):
     )
 
     assert result.opportunity_type == expected
+    assert result.categories == [category]
 
 
 def test_future_event_status_unknown():
