@@ -37,3 +37,49 @@
 - Review inherited role memberships and additional privilege paths.
 - Complete protected publication and downstream operational acceptance.
 - Verify scheduled upstream-to-downstream execution.
+
+## Security Gate Hardening - Follow-up
+
+### Scope
+- Removed environment-conditional bypass around transformation and loader security checks.
+- Enforced production environment validation inside the runtime identity verifier.
+- Production runtime secret validation cannot be disabled through configuration.
+- Preserved dedicated transformation and loader identities.
+- Preserved recursive role-membership and unsafe privilege checks.
+- Preserved exact 20-model Gold contract validation.
+- Bootstrap remains restricted to transformation execution.
+
+### Test Isolation
+- Isolated the runtime security verifier in orchestration regression tests.
+- Kept security unit tests independent and active.
+- Added non-production environment rejection coverage.
+- Added production gate integration coverage.
+- Test-only credentials were used only in isolated test configuration.
+
+### Actual Validation Results
+- Orchestration and security regression: 80 passed.
+- Runtime hardening checks: 5/5 passed.
+- Previous runtime security checks: 6/6 passed.
+- Gold contract: 20 models verified.
+- Diff check: passed.
+- Secret pattern scan: zero matches.
+- Production database writes: none.
+- dbt execution: not performed.
+- ClickHouse publication: not performed.
+- Airflow restart or interruption: none.
+
+### Section 21 Acceptance Status
+- IMPLEMENTATION_STATUS: COMPLETE_SCOPED
+- STATIC_VALIDATION_STATUS: PASSED
+- UNIT_TEST_STATUS: PASSED
+- INTEGRATION_TEST_STATUS: PASSED_SCOPED
+- RUNTIME_VALIDATION_STATUS: PASSED_READ_ONLY
+- LIVE_EXECUTION_STATUS: PENDING
+- OPERATIONAL_ACCEPTANCE_STATUS: NOT_ACCEPTED
+- GIT_DELIVERY_STATUS: PENDING_PR
+
+### Remaining Work
+- Validate default privileges after actual dbt model creation and replacement.
+- Execute isolated dbt bootstrap and full transformation lifecycle.
+- Validate ClickHouse publication and release reconciliation.
+- Complete live downstream operational acceptance.

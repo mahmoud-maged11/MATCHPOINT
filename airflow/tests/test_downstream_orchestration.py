@@ -28,6 +28,17 @@ adapter = importlib.util.module_from_spec(ADAPTER_SPEC)
 sys.modules[ADAPTER_SPEC.name] = adapter
 ADAPTER_SPEC.loader.exec_module(adapter)
 
+@pytest.fixture(autouse=True)
+def isolate_runtime_security_gate(monkeypatch):
+    import downstream_security
+
+    monkeypatch.setattr(
+        downstream_security,
+        "verify_runtime_identity",
+        lambda *args, **kwargs: {},
+    )
+
+
 
 def make_identity(*, allow_partial=False):
     return module.validate_run_identity(
@@ -1327,13 +1338,21 @@ def test_security_gate_blocks_protected_execution(monkeypatch, blocked):
 
     monkeypatch.setenv("MATCHPOINT_ENVIRONMENT", "production")
 
+    # Isolated test-only credentials. The security verifier is mocked
+    # below, so no database connection uses these values.
+    from dataclasses import replace
+
+    config = replace(config, require_runtime_secrets=True)
+    monkeypatch.setenv("POSTGRES_PASSWORD", "test-only-not-a-secret")
+    monkeypatch.setenv("CH_PASSWORD", "test-only-not-a-secret")
+
     monkeypatch.setattr(
         module,
         "build_downstream_child_environment",
         lambda command: {},
     )
 
-    def security_gate(environment, database, purpose):
+    def security_gate(environment, database, purpose, **kwargs):
         events.append("security_" + purpose)
         if purpose == blocked:
             raise downstream_security.DownstreamSecurityError(

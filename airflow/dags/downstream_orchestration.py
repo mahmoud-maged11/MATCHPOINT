@@ -232,9 +232,13 @@ class EnvironmentConfig:
                     str(DEFAULT_SUBPROCESS_TIMEOUT_SECONDS),
                 )
             ),
-            require_runtime_secrets=os.environ.get(
-                "MATCHPOINT_REQUIRE_RUNTIME_SECRETS", "1"
-            ).lower() not in {"0", "false", "off"},
+            require_runtime_secrets=(
+                os.environ.get("MATCHPOINT_ENVIRONMENT", "").strip().lower()
+                == "production"
+                or os.environ.get(
+                    "MATCHPOINT_REQUIRE_RUNTIME_SECRETS", "1"
+                ).lower() not in {"0", "false", "off"}
+            ),
         )
 
 
@@ -393,6 +397,15 @@ def validate_environment(config: EnvironmentConfig) -> EnvironmentConfig:
         exists = path.is_file() if is_file else path.is_dir()
         if not exists:
             raise ConfigurationError(f"{label} is unavailable")
+
+    if (
+        os.environ.get("MATCHPOINT_ENVIRONMENT", "").strip().lower()
+        == "production"
+        and not config.require_runtime_secrets
+    ):
+        raise ConfigurationError(
+            "Production cannot disable runtime secret validation"
+        )
 
     if config.require_runtime_secrets:
         if not any(os.environ.get(name) for name in ("PG_PASSWORD", "POSTGRES_PASSWORD")):
@@ -1230,16 +1243,17 @@ def execute_protected_lifecycle(
                 )
 
     def run_stage(stage: str, connection: Any) -> int:
-        if os.environ.get("MATCHPOINT_ENVIRONMENT", "").strip().lower() == "production":
-            from downstream_security import verify_runtime_identity
+        from downstream_security import verify_runtime_identity, load_gold_contract
 
-            verify_runtime_identity(
-                build_downstream_child_environment(
-                    build_dbt_command(config, stage)
-                ),
-                config.expected_database,
-                "transformation",
-            )
+        verify_runtime_identity(
+            build_downstream_child_environment(
+                build_dbt_command(config, stage)
+            ),
+            config.expected_database,
+            "transformation",
+            expected_gold=load_gold_contract(config.repo_root),
+            allow_bootstrap=stage in {"seed", "run"},
+        )
         if command_runner is run_command:
             run_monitored_command(
                 build_dbt_command(config, stage),
@@ -1295,14 +1309,14 @@ def execute_protected_lifecycle(
                 else identity.bronze_run_ids
             ),
         )
-        if os.environ.get("MATCHPOINT_ENVIRONMENT", "").strip().lower() == "production":
-            from downstream_security import verify_runtime_identity
+        from downstream_security import verify_runtime_identity, load_gold_contract
 
-            verify_runtime_identity(
-                build_downstream_child_environment(loader_command),
-                config.expected_database,
-                "loader",
-            )
+        verify_runtime_identity(
+            build_downstream_child_environment(loader_command),
+            config.expected_database,
+            "loader",
+            expected_gold=load_gold_contract(config.repo_root),
+        )
 
         loader_started = True
 

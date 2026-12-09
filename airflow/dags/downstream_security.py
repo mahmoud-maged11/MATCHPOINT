@@ -10,7 +10,33 @@ def require(condition, reason):
         raise DownstreamSecurityError(reason)
 
 
-def verify_warehouse_privileges(connection, expected_database, purpose):
+
+def load_gold_contract(repo_root):
+    import ast
+    from pathlib import Path
+
+    tree = ast.parse(
+        (Path(repo_root) / "clickhouse_loader/gold_loader.py")
+        .read_text(encoding="utf-8")
+    )
+
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name)
+            and target.id == "GOLD_TABLES"
+            for target in node.targets
+        ):
+            tables = ast.literal_eval(node.value)
+            require(
+                len(tables) == 20 and len(set(tables)) == 20,
+                "INVALID_GOLD_CONTRACT",
+            )
+            return frozenset(tables)
+
+    raise DownstreamSecurityError("GOLD_CONTRACT_MISSING")
+
+
+def verify_warehouse_privileges(connection, expected_database, purpose, *, expected_gold=None, allow_bootstrap=False):
     require(
         purpose in {"transformation", "loader"},
         "INVALID_SECURITY_PURPOSE",
@@ -32,6 +58,33 @@ def verify_warehouse_privileges(connection, expected_database, purpose):
         require(database == expected_database, "WRONG_DATABASE")
         require(role == expected_role, "WRONG_EFFECTIVE_ROLE")
         require(login != role, "DEDICATED_LOGIN_REQUIRED")
+
+        expected_login = (
+            "matchpoint_dbt_runtime"
+            if purpose == "transformation"
+            else "matchpoint_loader_runtime"
+        )
+        require(login == expected_login, "WRONG_RUNTIME_LOGIN")
+
+        cur.execute("""
+            WITH RECURSIVE reachable(oid) AS (
+                SELECT oid FROM pg_roles
+                WHERE rolname IN (session_user, current_user)
+                UNION
+                SELECT m.roleid
+                FROM pg_auth_members m
+                JOIN reachable r ON m.member = r.oid
+            )
+            SELECT count(*)
+            FROM reachable r
+            JOIN pg_roles p ON p.oid = r.oid
+            WHERE p.rolname NOT IN (%s, %s)
+               OR p.rolsuper OR p.rolcreatedb
+               OR p.rolcreaterole OR p.rolreplication
+               OR p.rolbypassrls
+        """, (expected_login, expected_role))
+        require(cur.fetchone()[0] == 0, "UNSAFE_ROLE_MEMBERSHIP")
+
         require(read_only == "on", "READ_ONLY_AUDIT_REQUIRED")
 
         cur.execute("""
@@ -62,7 +115,13 @@ def verify_warehouse_privileges(connection, expected_database, purpose):
 
         counts = {"bronze": 0, "silver": 0, "gold": 0}
 
+        gold_names = set()
+
         for schema, name, readable, writable, col_read, col_write, owner in cur.fetchall():
+
+            if schema == "gold":
+
+                gold_names.add(name)
             counts[schema] += 1
 
             if purpose == "loader":
@@ -83,8 +142,15 @@ def verify_warehouse_privileges(connection, expected_database, purpose):
                 require(owner == expected_role, "MODEL_OWNERSHIP_MISMATCH")
 
         require(counts["bronze"] > 0, "BRONZE_RELATIONS_MISSING")
-        require(counts["silver"] > 0, "SILVER_RELATIONS_MISSING")
-        require(counts["gold"] == 20, "GOLD_RELATION_COUNT_MISMATCH")
+        if allow_bootstrap:
+            require(purpose == "transformation", "INVALID_BOOTSTRAP_PURPOSE")
+            require(expected_gold is not None, "GOLD_CONTRACT_REQUIRED")
+            require(gold_names <= expected_gold, "UNEXPECTED_GOLD_MODELS")
+        else:
+            require(counts["silver"] > 0, "SILVER_RELATIONS_MISSING")
+            require(counts["gold"] == 20, "GOLD_RELATION_COUNT_MISMATCH")
+            if expected_gold is not None:
+                require(gold_names == expected_gold, "GOLD_MODEL_CONTRACT_MISMATCH")
 
         for schema in counts:
             cur.execute("""
@@ -106,7 +172,13 @@ def verify_warehouse_privileges(connection, expected_database, purpose):
     return counts
 
 
-def verify_runtime_identity(environment, expected_database, purpose):
+def verify_runtime_identity(environment, expected_database, purpose, *, expected_gold=None, allow_bootstrap=False):
+    require(
+        environment.get("MATCHPOINT_ENVIRONMENT", "").strip().lower()
+        == "production",
+        "PRODUCTION_ENVIRONMENT_REQUIRED",
+    )
+
     import psycopg
 
     keys = (
@@ -139,7 +211,9 @@ def verify_runtime_identity(environment, expected_database, purpose):
             options="-c default_transaction_read_only=on",
         ) as connection:
             return verify_warehouse_privileges(
-                connection, expected_database, purpose
+                connection, expected_database, purpose,
+                expected_gold=expected_gold,
+                allow_bootstrap=allow_bootstrap,
             )
     except DownstreamSecurityError:
         raise
