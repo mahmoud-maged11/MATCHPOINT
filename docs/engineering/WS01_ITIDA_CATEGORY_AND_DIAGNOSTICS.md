@@ -67,16 +67,40 @@ The Workshop rejection and two missing stored identities remain
 unresolved. The category fix is not proof that all 34 historical
 rejections have been resolved.
 
-Isolated PostgreSQL persistence for the new diagnostic field
-has not been independently certified in this phase.
+Isolated PostgreSQL persistence for the new diagnostic field passed.
 
 ## Section 21 acceptance
 
 - IMPLEMENTATION_STATUS: COMPLETE_SCOPED
 - STATIC_VALIDATION_STATUS: PASSED
 - UNIT_TEST_STATUS: PASSED
-- INTEGRATION_TEST_STATUS: PASSED_SCOPED_COMPONENTS
-- RUNTIME_VALIDATION_STATUS: PENDING
+- INTEGRATION_TEST_STATUS: PASSED_ISOLATED_POSTGRES
+- RUNTIME_VALIDATION_STATUS: PASSED_ISOLATED_CANDIDATE
 - LIVE_EXECUTION_STATUS: PENDING
 - OPERATIONAL_ACCEPTANCE_STATUS: NOT_ACCEPTED
-- GIT_DELIVERY_STATUS: PENDING_PR_VERIFICATION
+- GIT_DELIVERY_STATUS: IMPLEMENTATION_MERGED_PR38
+
+## Isolated PostgreSQL acceptance evidence
+
+- Candidate revision: fa1d4c8d9fff9ffacbfeeca40a577d6b9f60813c.
+- Image: matchpoint-airflow:ws04-p01-fa1d4c8.
+- Image provenance: 205 files verified.
+- Operation ID: 9f62bbc69f474a7e9790a5aa2d36bf40.
+- Fresh isolated PostgreSQL database verified.
+- All 10 migrations applied.
+- All 12 allowlisted reason codes and unclassified persisted.
+- Duplicate rejection records deduplicated.
+- Partial run status and rejection counters verified.
+- Persisted privacy assertions passed.
+- Listing versions and historical records preserved.
+- Full collection checkpoint state unchanged.
+- PostgreSQL acceptance exit code: 0.
+
+The test used synthetic fixtures and actual PostgreSQL persistence.
+Checkpoint advancement was not exercised in this full collection test.
+Expected diagnostic values were derived from the implementation mapping.
+
+No permanent database writes, Airflow modifications, deployment,
+or external live collection occurred.
+
+Operational acceptance remains pending deployment and live execution.
