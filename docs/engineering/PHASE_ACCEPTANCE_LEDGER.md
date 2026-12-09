@@ -169,3 +169,18 @@ integration`); GitHub CLI is unavailable. No PR was created or merged.
   accepted.
 - PR metadata update was rejected by the GitHub integration with HTTP 403.
   PR remains open and must not merge until all live gates pass.
+
+### December 9, 2026 follow-up evidence
+
+- Local commits `385ca57` and `7d377bd` preserve the earlier checkpoint and
+  add Scheduler backend configuration, paused-at-creation behavior, and an
+  acceptance-only runtime env provisioner.
+- Compose config validation passed with isolated placeholders. The provisioner
+  read-only check confirmed the isolated target group and image revision.
+- Focused regression passed: 88 tests. Candidate packaged provenance passed:
+  2 tests against the image built by overlaying committed runtime sources on
+  the existing test image; no dependency installs were needed for that image.
+- The helper requires four existing restricted DB passwords through secure
+  prompts. No Scheduler was started and no run ID exists. WS05-P02 remains
+  `LIVE_EXECUTION_STATUS=NOT_EXECUTED` and
+  `OPERATIONAL_ACCEPTANCE_STATUS=NOT_ACCEPTED`; PR #45 remains unmerged.

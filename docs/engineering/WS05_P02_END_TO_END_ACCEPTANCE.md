@@ -154,3 +154,37 @@ publication were performed during this acceptance checkpoint.
 | LIVE_EXECUTION_STATUS | PARTIAL_COMPONENT_EXECUTION |
 | OPERATIONAL_ACCEPTANCE_STATUS | NOT_ACCEPTED |
 | GIT_DELIVERY_STATUS | PENDING_PR |
+
+## December 9, 2026 - candidate runtime continuation
+
+- Recovered history contains only an older acceptance Compose wrapper; it
+  requires a preexisting private environment file and targets a different
+  environment. The new acceptance-only provisioner is
+  `tools/acceptance/New-AirflowAcceptanceRuntime.ps1`.
+- The helper's read-only check passed for the uniquely identified isolated
+  PostgreSQL, ClickHouse, Backend, and internal network targets. It confirmed
+  the candidate image revision without reading credentials or changing
+  services or databases.
+- Compose validation passed using isolated placeholders; no services started.
+- Focused source-mounted regression: 88 passed, 2 packaged-provenance tests
+  excluded for the image run. The candidate overlay reused
+  `matchpoint-airflow:final-test-v3` virtual environments and added the
+  committed runtime sources and manifest without installing dependencies.
+- Both packaged-provenance tests passed against
+  `matchpoint-airflow:acceptance-7d377bd5a73c` (2 passed).
+- No Scheduler stack was started and no DAG was triggered. The helper still
+  requires the four existing scoped passwords (ingestion, dbt, loader, and
+  ClickHouse publisher) through secure prompts, plus the two acceptance
+  database names. Actual DAG, dbt, publication, Backend and Power BI runtime
+  acceptance therefore remain pending.
+- Local commits: `385ca57` and `7d377bd`. No push or PR #45 update was made;
+  the PR remains unmerged.
+
+Section 21 status: `IMPLEMENTATION_STATUS=COMPLETE_SCOPED`,
+`STATIC_VALIDATION_STATUS=PASSED_SCOPED`,
+`UNIT_TEST_STATUS=PASSED_FOCUSED (88 + 2 packaged provenance)`,
+`INTEGRATION_TEST_STATUS=PASSED_COMPONENTS`,
+`RUNTIME_VALIDATION_STATUS=PASSED_ISOLATED_TARGET_PREFLIGHT`,
+`LIVE_EXECUTION_STATUS=NOT_EXECUTED`,
+`OPERATIONAL_ACCEPTANCE_STATUS=NOT_ACCEPTED`,
+`GIT_DELIVERY_STATUS=LOCAL_COMMITS_ONLY`.

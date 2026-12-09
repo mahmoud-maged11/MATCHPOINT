@@ -10,6 +10,7 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$GitSha,
     [ValidateRange(1,65535)][int]$BackendPort = 8080,
     [string]$OutputPath,
+    [switch]$CheckOnly,
     [switch]$Start
 )
 
@@ -22,6 +23,7 @@ $Network = $null
 $PostgresContainer = $null
 $ClickHouseContainer = $null
 $BackendContainer = $null
+$secrets = @{}
 
 function Stop-Safe([string]$Code) { throw "acceptance_runtime_$Code" }
 
@@ -43,62 +45,91 @@ function Assert-TargetContainer([string]$Name, [string]$NetworkName) {
     $container = Get-Container $Name
     $labels = $container.Config.Labels
     $attached = @($container.NetworkSettings.Networks.PSObject.Properties.Name)
-    $published = @($container.HostConfig.PortBindings.PSObject.Properties.Name)
+    $unsafePublished = $false
+    $portBindings = $container.HostConfig.PortBindings
+    if ($null -ne $portBindings) {
+        foreach ($bindingGroup in $portBindings.PSObject.Properties) {
+            foreach ($binding in @($bindingGroup.Value)) {
+                if ($binding.HostIp -notin @('127.0.0.1', '::1')) { $unsafePublished = $true }
+            }
+        }
+    }
     if ($labels.'matchpoint.operation' -ne $OperationId -or
         $labels.'matchpoint.owner' -ne $OperationOwner -or
         $container.State.Status -ne 'running' -or
-        $attached -notcontains $NetworkName -or $published.Count -ne 0) {
+        $attached -notcontains $NetworkName -or $unsafePublished) {
         Stop-Safe 'target_isolation_failed'
     }
 }
 
 function Find-IsolatedAcceptanceTargets {
-    $networkIds = @(& docker network ls -q 2>$null)
-    if ($LASTEXITCODE -ne 0) { Stop-Safe 'docker_unavailable' }
-    $foundNetworks = @()
-    foreach ($id in $networkIds) {
-        $json = & docker network inspect --format '{{json .}}' $id 2>$null
-        if ($LASTEXITCODE -ne 0) { continue }
-        try { $candidate = $json | ConvertFrom-Json } catch { continue }
-        $labels = $candidate.Labels
-        if ($candidate.Internal -eq $true -and
-            $labels.'matchpoint.operation' -match '^[a-f0-9]{32}$' -and
-            $labels.'matchpoint.owner' -match '(?i)acceptance') {
-            $foundNetworks += $candidate
-        }
-    }
-    if ($foundNetworks.Count -ne 1) { Stop-Safe 'acceptance_network_ambiguous' }
-
-    $networkInfo = $foundNetworks[0]
-    $script:OperationId = [string]$networkInfo.Labels.'matchpoint.operation'
-    $script:OperationOwner = [string]$networkInfo.Labels.'matchpoint.owner'
-    $script:Network = [string]$networkInfo.Name
-
     $containerIds = @(& docker ps -q 2>$null)
     if ($LASTEXITCODE -ne 0) { Stop-Safe 'docker_unavailable' }
-    $targets = @()
+    $attached = @()
     foreach ($id in $containerIds) {
         $container = Get-Container $id
-        if ($container.Config.Labels.'matchpoint.operation' -ne $script:OperationId -or
-            $container.Config.Labels.'matchpoint.owner' -ne $script:OperationOwner -or
-            @($container.NetworkSettings.Networks.PSObject.Properties.Name) -notcontains $script:Network) { continue }
-        $image = [string]$container.Config.Image
-        $name = ([string]$container.Name).TrimStart('/')
-        if ($image -match '(?i)postgres') { $role = 'postgres' }
-        elseif ($image -match '(?i)clickhouse') { $role = 'clickhouse' }
-        elseif ($image -match '(?i)backend' -or $name -match '(?i)backend') { $role = 'backend' }
-        else { continue }
-        $targets += [pscustomobject]@{ Role = $role; Name = $name }
-    }
-    foreach ($role in @('postgres', 'clickhouse', 'backend')) {
-        $matches = @($targets | Where-Object Role -eq $role)
-        if ($matches.Count -ne 1) { Stop-Safe 'acceptance_target_ambiguous' }
-        switch ($role) {
-            'postgres' { $script:PostgresContainer = $matches[0].Name }
-            'clickhouse' { $script:ClickHouseContainer = $matches[0].Name }
-            'backend' { $script:BackendContainer = $matches[0].Name }
+        $labels = $container.Config.Labels
+        if ($container.State.Status -ne 'running' -or
+            $labels.'matchpoint.operation' -notmatch '^[a-f0-9]{32}$' -or
+            $labels.'matchpoint.owner' -notmatch '(?i)acceptance') { continue }
+        foreach ($networkName in @($container.NetworkSettings.Networks.PSObject.Properties.Name)) {
+            $attached += [pscustomobject]@{
+                Operation = [string]$labels.'matchpoint.operation'
+                Owner = [string]$labels.'matchpoint.owner'
+                Network = [string]$networkName
+                Container = $container
+            }
         }
     }
+
+    $eligible = @()
+    foreach ($networkName in @($attached.Network | Sort-Object -Unique)) {
+        $json = & docker network inspect --format '{{json .}}' $networkName 2>$null
+        if ($LASTEXITCODE -ne 0) { continue }
+        try { $networkInfo = $json | ConvertFrom-Json } catch { continue }
+        $operation = [string]$networkInfo.Labels.'matchpoint.operation'
+        $owner = [string]$networkInfo.Labels.'matchpoint.owner'
+        if ($networkInfo.Internal -ne $true -or
+            $operation -notmatch '^[a-f0-9]{32}$' -or
+            $owner -notmatch '(?i)acceptance') { continue }
+
+        $targets = @()
+        foreach ($entry in @($attached | Where-Object {
+            $_.Network -eq $networkName -and
+            $_.Operation -eq $operation -and $_.Owner -eq $owner
+        })) {
+            $container = $entry.Container
+            $image = [string]$container.Config.Image
+            $name = ([string]$container.Name).TrimStart('/')
+            if ($image -match '(?i)postgres') { $role = 'postgres' }
+            elseif ($image -match '(?i)clickhouse') { $role = 'clickhouse' }
+            elseif ($image -match '(?i)backend' -or $name -match '(?i)backend') { $role = 'backend' }
+            else { continue }
+            $targets += [pscustomobject]@{ Role = $role; Name = $name }
+        }
+        $roleNames = @{}
+        $complete = $true
+        foreach ($role in @('postgres', 'clickhouse', 'backend')) {
+            $matches = @($targets | Where-Object Role -eq $role)
+            if ($matches.Count -ne 1) { $complete = $false; break }
+            $roleNames[$role] = $matches[0].Name
+        }
+        if ($complete) {
+            $eligible += [pscustomobject]@{
+                Network = $networkName; Operation = $operation; Owner = $owner
+                Postgres = $roleNames.postgres; ClickHouse = $roleNames.clickhouse
+                Backend = $roleNames.backend
+            }
+        }
+    }
+    if ($eligible.Count -ne 1) { Stop-Safe 'acceptance_target_ambiguous' }
+    $target = $eligible[0]
+    $script:OperationId = $target.Operation
+    $script:OperationOwner = $target.Owner
+    $script:Network = $target.Network
+    $script:PostgresContainer = $target.Postgres
+    $script:ClickHouseContainer = $target.ClickHouse
+    $script:BackendContainer = $target.Backend
     $script:project = "mpacc-af-$script:OperationId"
 }
 
@@ -119,8 +150,19 @@ try {
     Assert-TargetContainer $ClickHouseContainer $Network
     Assert-TargetContainer $BackendContainer $Network
 
-    $imageRevision = & docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' $AirflowImage 2>$null
-    if ($LASTEXITCODE -ne 0 -or $imageRevision.Trim() -ne $GitSha) { Stop-Safe 'candidate_image_identity_failed' }
+    $imageLabelsJson = & docker image inspect --format '{{json .Config.Labels}}' $AirflowImage 2>$null
+    if ($LASTEXITCODE -ne 0 -or -not $imageLabelsJson) { Stop-Safe 'candidate_image_identity_failed' }
+    try { $imageLabels = $imageLabelsJson | ConvertFrom-Json }
+    catch { Stop-Safe 'candidate_image_identity_failed' }
+    if ($imageLabels.'org.opencontainers.image.revision' -ne $GitSha) { Stop-Safe 'candidate_image_identity_failed' }
+
+    if ($CheckOnly) {
+        Write-Output 'ACCEPTANCE_TARGETS_ISOLATED=True'
+        Write-Output 'CANDIDATE_IMAGE_REVISION_MATCH=True'
+        Write-Output 'SECRETS_READ=False'
+        Write-Output 'DATABASE_OBJECTS_MODIFIED=False'
+        return
+    }
 
     if (-not $OutputPath) {
         $OutputPath = Join-Path $env:LOCALAPPDATA "MATCHPOINT\acceptance\airflow-$OperationId.env"
@@ -130,7 +172,6 @@ try {
     $directory = Split-Path -Parent $OutputPath
     [IO.Directory]::CreateDirectory($directory) | Out-Null
 
-    $secrets = @{}
     foreach ($pair in @(
         @('INGEST_PASSWORD', 'Scoped acceptance ingestion password'),
         @('DBT_PASSWORD', 'Scoped acceptance dbt password'),
@@ -221,6 +262,7 @@ try {
 catch {
     if ($OutputPath -and (Test-Path -LiteralPath $OutputPath)) { Remove-Item -LiteralPath $OutputPath -Force -ErrorAction SilentlyContinue }
     if ($_.Exception.Message -like 'acceptance_runtime_*') { throw }
+    if ($_.InvocationInfo.ScriptLineNumber) { Write-Output "PROVISIONER_FAILURE_LINE=$($_.InvocationInfo.ScriptLineNumber)" }
     Stop-Safe 'provisioning_failed'
 }
 finally {

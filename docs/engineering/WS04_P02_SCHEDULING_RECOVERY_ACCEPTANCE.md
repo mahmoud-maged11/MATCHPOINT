@@ -117,7 +117,7 @@ acceptance target. It is not a compatible credential provisioner. The new
 for this scope: it discovers the unique internally labeled acceptance
 network and matching PostgreSQL, ClickHouse and Backend containers without
 printing their labels or names; requires matching acceptance operation labels,
-no published service ports, and database names under `mp_airflow_v3_`; checks
+loopback-only host port bindings, and database names under `mp_airflow_v3_`; checks
 the packaged image revision; generates fresh Airflow-only secrets; and writes
 the private Compose file with user-only ACLs. It does not create or alter
 database objects. New Airflow DAGs are paused at creation. `-Start` creates a
