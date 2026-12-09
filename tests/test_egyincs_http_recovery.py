@@ -128,3 +128,35 @@ def test_normal_collection_remains_completed():
     assert len(results) == 4
     assert scraper.stats["accepted"] == 4
     assert scraper.stop_reason == "source_exhausted"
+
+def test_multi_endpoint_failure_preserves_previous_jobs():
+    scraper = make_scraper(endpoint="all", page_size=2)
+
+    response = requests.Response()
+    response.status_code = 503
+
+    scraper.fetch_page = Mock(side_effect=[
+        ([make_record(930001), make_record(930002)], 1),
+        requests.HTTPError(response=response),
+    ])
+
+    results = scraper.run()
+
+    assert len(results) == 2
+    assert scraper.stop_reason == "source_error"
+    assert scraper.endpoint_stop_reasons["jobs"] == "source_exhausted"
+    assert scraper.endpoint_stop_reasons["lp_course"] == "source_error"
+
+
+def test_multi_endpoint_first_failure_remains_failed():
+    scraper = make_scraper(endpoint="all", page_size=2)
+
+    response = requests.Response()
+    response.status_code = 503
+
+    scraper.fetch_page = Mock(
+        side_effect=requests.HTTPError(response=response)
+    )
+
+    with pytest.raises(requests.HTTPError):
+        scraper.run()

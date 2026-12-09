@@ -514,13 +514,19 @@ class EgyincsScraper(BaseScraper):
             if limit == 0:
                 continue
 
-            opportunities.extend(
-                self.collect_endpoint(
-                    endpoint,
-                    limit,
-                    seen_ids,
+            try:
+                opportunities.extend(
+                    self.collect_endpoint(
+                        endpoint,
+                        limit,
+                        seen_ids,
+                    )
                 )
-            )
+            except requests.HTTPError:
+                if not opportunities:
+                    raise
+                self.endpoint_stop_reasons[endpoint] = "source_error"
+                break
 
         self.logger.info(
             "Egyincs collection statistics: %s",

@@ -84,3 +84,26 @@ Deploy only through the coordinated Airflow delivery workflow.
 Validate actual source connectivity and operational collection.
 Verify partial persistence and checkpoint protection after deployment.
 Complete Git delivery and post-merge verification.
+
+## Multi-endpoint recovery follow-up
+
+The original recovery implementation was integrated into main
+through commit c4aa87f.
+
+A subsequent review identified an additional failure path:
+an HTTPError before accepting records from the second endpoint
+could discard accepted results from the preceding endpoint.
+
+The follow-up implementation preserves previously accepted
+opportunities, records source_error for the failing endpoint,
+and retains failed behavior when no opportunities were accepted.
+
+Validation:
+- Two additional multi-endpoint regression tests passed.
+- All 54 focused EgyIncs tests passed in 0.93 seconds.
+- Earlier 94 CLI and checkpoint tests remain applicable to
+  the unchanged single-endpoint contracts.
+- Previous isolated PostgreSQL acceptance remains valid
+  for its original full and incremental single-endpoint scope.
+- Multi-endpoint PostgreSQL acceptance is not independently certified.
+- Live execution and operational acceptance remain pending.
