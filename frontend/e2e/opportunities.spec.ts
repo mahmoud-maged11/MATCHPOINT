@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+﻿import { test, expect } from '@playwright/test'
 
 const key = 'matchpoint.auth.session'
 
@@ -141,7 +141,7 @@ test('opportunities cards and detail dialog display salary period, deadline reli
     await route.continue()
   })
 
-  await page.goto('/app')
+  await page.goto('/app/explore')
 
   // Reliable deadline chip shown only on reliable card.
   await expect(page.getByText('Deadline: Dec 25, 2026')).toBeVisible()
