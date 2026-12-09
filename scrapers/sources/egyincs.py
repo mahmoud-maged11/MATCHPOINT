@@ -289,11 +289,17 @@ class EgyincsScraper(BaseScraper):
 
         for page in page_numbers(self.max_pages):
 
-            records, total_pages = self.fetch_page(
-                endpoint,
-                page,
-                page_size,
-            )
+            try:
+                records, total_pages = self.fetch_page(
+                    endpoint,
+                    page,
+                    page_size,
+                )
+            except requests.HTTPError:
+                if not opportunities:
+                    raise
+                stop_reason = "source_error"
+                break
 
             self.stats["pages"] += 1
             self.stats["fetched"] += len(records)
@@ -385,11 +391,17 @@ class EgyincsScraper(BaseScraper):
                 if endpoint == "jobs":
 
                     deferred_before = self.stats["company_enrichment_deferred"]
-                    company_name = self.fetch_company_name(
-                        record.get(
-                            "felan-jobs_select_company"
+                    try:
+                        company_name = self.fetch_company_name(
+                            record.get(
+                                "felan-jobs_select_company"
+                            )
                         )
-                    )
+                    except requests.HTTPError:
+                        if not opportunities:
+                            raise
+                        stop_reason = "source_error"
+                        break
 
                     if self.stats["company_enrichment_deferred"] > deferred_before:
                         continue
@@ -409,6 +421,9 @@ class EgyincsScraper(BaseScraper):
 
                 if opportunity.status == "unknown":
                     self.stats["unknown_status"] += 1
+
+            if stop_reason == "source_error":
+                break
 
             if limit_reached(len(opportunities), limit):
                 if (total_pages is not None and page >= total_pages
@@ -514,7 +529,8 @@ class EgyincsScraper(BaseScraper):
 
         reasons = set(self.endpoint_stop_reasons.values())
         self.stop_reason = ("source_exhausted" if reasons == {"source_exhausted"}
-                            else "repeated_page" if "repeated_page" in reasons
+                            else "source_error" if "source_error" in reasons
+                              else "repeated_page" if "repeated_page" in reasons
                             else "requested_limit")
 
         return opportunities
