@@ -1396,3 +1396,24 @@ def test_security_gate_blocks_protected_execution(monkeypatch, blocked):
         assert events.index("security_loader") < events.index("gold_loader.py")
 
     assert events[-1] == "lock_released"
+
+
+def test_dbt_child_production_environment_propagation():
+    import os
+    from unittest.mock import patch
+    from downstream_orchestration import build_downstream_child_environment
+
+    with patch.dict(os.environ, {
+        "MATCHPOINT_ENVIRONMENT": " Production ",
+        "PG_PASSWORD": "loader-test-placeholder",
+        "CH_PASSWORD": "clickhouse-test-placeholder",
+        "POSTGRES_PASSWORD": "dbt-test-placeholder",
+    }, clear=True):
+        result = build_downstream_child_environment(
+            ["python", "dbt/run_dbt.py", "run"]
+        )
+
+        assert result["MATCHPOINT_ENVIRONMENT"] == "production"
+        assert result["POSTGRES_PASSWORD"] == "dbt-test-placeholder"
+        assert "PG_PASSWORD" not in result
+        assert "CH_PASSWORD" not in result

@@ -18,6 +18,7 @@ clickhouse_loader/*
 !dbt/dbt_project.yml
 !dbt/profiles.yml.example
 !dbt/run_dbt.py
+!dbt/run_protected.py
 !dbt/packages.yml
 !dbt/dependencies.yml
 !dbt/package-lock.yml
