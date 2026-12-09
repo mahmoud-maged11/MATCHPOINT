@@ -1255,7 +1255,12 @@ def verify_operational_evidence(config, identity, conf, connection):
             and now - started <= timedelta(hours=72)
             and contract == identity.contract_version
             and version == identity.hash_version
-            and strategy == "full"
+            and strategy == (
+                "incremental"
+                if conf.get("load_strategy") == "recurring"
+                and source == "egyincs"
+                else "full"
+            )
         )
 
         if not valid:

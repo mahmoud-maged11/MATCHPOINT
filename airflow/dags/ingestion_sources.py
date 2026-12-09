@@ -1,14 +1,13 @@
 """MATCHPOINT ingestion: run the active collectors into Bronze, then gate on a clean state.
 
-- Manual trigger only (schedule=None): the proposed cadences in loading_strategies.json are not approved
-  (scheduler_enabled=false there).
+- Daily scheduled collection at 02:00 UTC using the recurring source policy.
 - One TaskGroup per source, generated from the registry (no per-source code). egyincs has one task per endpoint.
 - Collector tasks never auto-retry a run: only a busy source lock is retryable (see matchpoint_ingestion.runner).
 - The final gate fails unless every selected source completed AND no run is left in 'running'.
-  `ready_for_dbt` is true only for a full-strategy run that completed all 6 active sources (7 units); bounded or partial-coverage
+  `ready_for_dbt` is true only for a full or recurring run that completed all 6 active sources (7 units); bounded or partial-coverage
   runs return a payload with `ready_for_dbt: false` and the reasons. Only an eligible handoff triggers the downstream DAG.
 - An egyincs endpoint without a checkpoint is never bootstrapped (full history load) unless allow_bootstrap=true.
-- Default parameters are the small ACCEPTANCE limits (bounded, 5 listings, 1 page).
+- Default strategy is recurring; bounded acceptance remains explicitly selectable.
 """
 from __future__ import annotations
 
@@ -54,7 +53,7 @@ SOURCE_IDS = list(registry.SOURCES)
 with DAG(
     dag_id="ingestion_sources",
     description="Collect all sources into Bronze with bounded or full loads, then gate.",
-    schedule=None,
+    schedule="0 2 * * *",
     render_template_as_native_obj=True,
     start_date=pendulum.datetime(2026, 1, 1, tz="UTC"),
     catchup=False,
@@ -65,7 +64,7 @@ with DAG(
     params={
         "sources": Param(SOURCE_IDS, type="array", items={"type": "string", "enum": SOURCE_IDS},
                          description="Sources to collect in this run."),
-        "load_strategy": Param("bounded", type="string", enum=["bounded", "recurring", "full"],
+        "load_strategy": Param("recurring", type="string", enum=["bounded", "recurring", "full"],
                                description="bounded = small test limits; recurring = per-source policy "
                                            "(egyincs incremental, others full); full = unbounded full load."),
         "endpoints": Param(["jobs", "lp_course"], type="array",
@@ -147,7 +146,7 @@ with DAG(
             handoff.get("ready_for_dbt") is not True
             or handoff.get("trigger_enabled") is not True
             or handoff.get("all_sources_complete") is not True
-            or handoff.get("load_strategy") != "full"
+            or handoff.get("load_strategy") not in ("full", "recurring")
             or handoff.get("allow_partial") is not False
             or handoff.get("historical_recovery_policy") is not None
         ):

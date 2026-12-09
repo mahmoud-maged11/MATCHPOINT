@@ -91,8 +91,8 @@ def _validate_handoff_units(conf: dict, identity: RunIdentity) -> None:
             raise ConfigurationError("Operational collection contract version is unsupported")
 
     if historical_policy is None:
-        if conf.get("load_strategy") != "full":
-            raise ConfigurationError("Operational handoff requires full strategy")
+        if conf.get("load_strategy") not in ("full", "recurring"):
+            raise ConfigurationError("Operational handoff requires full or recurring strategy")
         if conf.get("all_sources_complete") is not True:
             raise ConfigurationError("Operational handoff requires complete coverage")
         if identity.allow_partial:

@@ -172,7 +172,7 @@ def test_invalid_operational_timestamps_block_trigger(scenario):
 
 
 @pytest.mark.parametrize("strategy", ["bounded", "recurring"])
-def test_non_full_strategy_cannot_trigger(strategy):
+def test_operational_strategy_trigger_policy(strategy):
     units = registry.all_units()
     results, persisted = _complete_evidence(units)
 
@@ -195,5 +195,59 @@ def test_non_full_strategy_cannot_trigger(strategy):
         logical_date=None,
         git_sha="a" * 40,
     )
-    assert handoff["ready_for_dbt"] is False
-    assert handoff["trigger_enabled"] is False
+    assert handoff["ready_for_dbt"] is (strategy == "recurring")
+    assert handoff["trigger_enabled"] is (strategy == "recurring")
+
+
+@pytest.mark.parametrize("scenario", [
+    "wrong_strategy", "mixed_strategy", "partial",
+    "running", "expired", "zero_uuid",
+])
+def test_recurring_rejects_invalid_evidence(scenario):
+    units = registry.all_units()
+    results, persisted = _complete_evidence(units)
+
+    for unit in units:
+        persisted[unit.key]["load_strategy"] = unit.source.recurring_strategy
+
+    key = "egyincs.jobs"
+    running = []
+
+    if scenario == "wrong_strategy":
+        persisted["wuzzuf"]["load_strategy"] = "incremental"
+    elif scenario == "mixed_strategy":
+        persisted[key]["load_strategy"] = "full"
+    elif scenario == "partial":
+        persisted[key]["status"] = "partial"
+    elif scenario == "running":
+        running = [persisted[key]["run_id"]]
+    elif scenario == "expired":
+        persisted[key]["started_at"] = (
+            datetime.now(timezone.utc) - timedelta(hours=73)
+        ).isoformat()
+    elif scenario == "zero_uuid":
+        zero = "00000000-0000-0000-0000-000000000000"
+        persisted[key]["run_id"] = zero
+        results[key]["run_id"] = zero
+
+    kwargs = dict(
+        params={
+            "sources": list(registry.SOURCES),
+            "endpoints": ["jobs", "lp_course"],
+            "load_strategy": "recurring",
+        },
+        results=results,
+        persisted_runs=persisted,
+        still_running=running,
+        workflow_run_id="test-recurring-invalid",
+        logical_date=None,
+        git_sha="a" * 40,
+    )
+
+    if scenario in ("expired", "zero_uuid"):
+        handoff = gate.build_gate_result(**kwargs)
+        assert handoff["ready_for_dbt"] is False
+        assert handoff["trigger_enabled"] is False
+    else:
+        with pytest.raises(gate.GateClosed):
+            gate.build_gate_result(**kwargs)

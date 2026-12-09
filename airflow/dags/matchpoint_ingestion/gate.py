@@ -2,7 +2,7 @@
 
 The gate is an explicit decision, not "the tasks finished". It either raises GateClosed (nothing may proceed) or
 returns a bounded-size payload. `ready_for_dbt` inside that payload is true ONLY when the run was a complete
-(full-strategy) collection of all seven active collection units. A bounded test run, or a run that selected a subset,
+(full or recurring) collection of all seven active collection units. A bounded test run, or a run that selected a subset,
 returns `ready_for_dbt: false` with the reasons, so it can never be mistaken for a completion signal.
 """
 from __future__ import annotations
@@ -140,10 +140,10 @@ def build_gate_result(*, params, results, persisted_runs, still_running, workflo
     strategy = params.get("load_strategy")
 
     reasons = []
-    if strategy != "full":
-        reasons.append("operational publication requires full collection strategy")
+    if strategy not in ("full", "recurring"):
+        reasons.append("operational publication requires full or recurring collection strategy")
 
-    if strategy == "full":
+    if strategy in ("full", "recurring"):
         for key in sources:
             persisted = persisted_runs[key]
             try:
