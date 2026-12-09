@@ -1230,6 +1230,16 @@ def execute_protected_lifecycle(
                 )
 
     def run_stage(stage: str, connection: Any) -> int:
+        if os.environ.get("MATCHPOINT_ENVIRONMENT", "").strip().lower() == "production":
+            from downstream_security import verify_runtime_identity
+
+            verify_runtime_identity(
+                build_downstream_child_environment(
+                    build_dbt_command(config, stage)
+                ),
+                config.expected_database,
+                "transformation",
+            )
         if command_runner is run_command:
             run_monitored_command(
                 build_dbt_command(config, stage),
@@ -1254,7 +1264,6 @@ def execute_protected_lifecycle(
                     "Historical publication requires verified degraded coverage"
                 )
 
-        loader_started = True
         from historical_recovery import EXPECTED_RUNS
 
         historical_partial_ids = {
@@ -1286,6 +1295,17 @@ def execute_protected_lifecycle(
                 else identity.bronze_run_ids
             ),
         )
+        if os.environ.get("MATCHPOINT_ENVIRONMENT", "").strip().lower() == "production":
+            from downstream_security import verify_runtime_identity
+
+            verify_runtime_identity(
+                build_downstream_child_environment(loader_command),
+                config.expected_database,
+                "loader",
+            )
+
+        loader_started = True
+
         try:
             if protected_command_runner is None:
                 run_monitored_command(
