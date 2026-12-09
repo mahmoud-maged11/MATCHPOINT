@@ -66,6 +66,7 @@ test('authentication page renders', async ({ page }) => {
 test('anonymous users cannot access protected routes', async ({ page }) => {
   for (const path of [
     '/app',
+    '/app/explore',
     '/app/profile',
     '/app/saved',
     '/app/recommendations',

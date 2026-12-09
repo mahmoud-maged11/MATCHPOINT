@@ -176,6 +176,20 @@ export interface OpportunitySkillGap {
   note: string | null
 }
 
+export interface InsightsOverview {
+  total_canonical_opportunities: number
+  active_canonical_opportunities: number
+  expired_canonical_opportunities: number
+  closed_canonical_opportunities: number
+  unknown_status_canonical_opportunities: number
+  total_source_listings: number
+  multi_source_opportunities: number
+  disclosed_salary_opportunities: number
+  dataset_scope_note: string
+  by_opportunity_type: { label: string; canonical_count: number; active_count: number }[]
+  by_experience_level: { label: string; canonical_count: number; active_count: number }[]
+}
+
 export interface DataPulseOverview {
   supported_sources_count: number
   total_source_listings: number
