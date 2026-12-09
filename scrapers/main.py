@@ -182,6 +182,14 @@ def main(argv=None):
         stop_reason = getattr(scraper, "stop_reason", "requested_limit")
         if stop_reason == "source_exhausted" and getattr(scraper, "invalid_records", []):
             stop_reason = "parsing_error"
+        if (
+            args.source == "egyincs"
+            and getattr(scraper, "stats", {}).get(
+                "company_enrichment_deferred", 0
+            ) > 0
+        ):
+            stop_reason = "source_error"
+
         if stop_reason not in {"source_exhausted", "requested_limit", "repeated_page",
                                "unsupported_record", "parsing_error", "source_error"}:
             raise ValueError("Invalid collection stop reason")

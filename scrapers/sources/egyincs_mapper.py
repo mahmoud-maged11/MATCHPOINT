@@ -257,6 +257,34 @@ class EgyincsMapper:
                 if event_title:
                     return "event"
 
+        job_signal = re.search(
+            r"\b(job|hiring|vacancy|recruitment|position)\b"
+            r"|\u0648\u0638\u0627\u0626\u0641"
+            r"|\u0648\u0638\u064a\u0641\u0629"
+            r"|\u062a\u0648\u0638\u064a\u0641",
+            title_lower,
+        )
+        intern_signal = re.search(
+            r"\b(internship|intern|trainee)\b|\u062a\u062f\u0631\u064a\u0628",
+            title_lower,
+        )
+        graduate_signal = re.search(
+            r"\bgraduate\b|\u0627\u0644\u062e\u0631\u064a\u062c\u064a\u0646",
+            title_lower,
+        )
+
+        if not mapped and (
+            not slugs or slugs <= set(cls.EMPLOYMENT_MAPPING)
+        ):
+            if job_signal and not intern_signal and not graduate_signal:
+                return "job"
+
+        if mapped == {"job", "internship"}:
+            if job_signal and not intern_signal and not graduate_signal:
+                return "job"
+            if intern_signal and not job_signal:
+                return "internship"
+
         raise ValueError(
             "Missing or ambiguous opportunity type"
         )
