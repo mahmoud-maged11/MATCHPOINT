@@ -236,7 +236,7 @@ implementation and runtime compatibility verification.
 | RUNTIME_VALIDATION_STATUS | PASSED_ISOLATED |
 | LIVE_EXECUTION_STATUS | PASSED_SCOPED_25_ASSERTIONS |
 | OPERATIONAL_ACCEPTANCE_STATUS | ACCEPTED_SCOPED_ISOLATED |
-| GIT_DELIVERY_STATUS | NOT_DELIVERED |
+| GIT_DELIVERY_STATUS | MERGED_VERIFIED_PR41 |
 
 ## 13. Delivery checkpoint
 
@@ -320,3 +320,20 @@ downstream gates.
 
 No Git delivery is claimed until the pull request,
 merge and post-merge verification are completed.
+
+
+## 15. Git delivery and post-merge verification
+
+- Pull request: #41.
+- Accepted commit: 04cd3abf50029155acf3bb1c06558353d39840cf.
+- Merge commit: 0a76bc041c8614e33aea07d5536576c22c14a1b0.
+- Merged into main on 2026-12-09.
+- Accepted commit and merge commit ancestry verified.
+- All 13 phase files were included in the pull request.
+- No overlapping upstream file changes were identified.
+- No GitHub check runs or commit statuses were recorded.
+- Branch protection settings could not be independently inspected.
+- Local and isolated live acceptance evidence remains valid within its recorded scope.
+- Production deployment and full-system acceptance remain separate gates.
+
+GIT_DELIVERY_STATUS: MERGED_VERIFIED_PR41
