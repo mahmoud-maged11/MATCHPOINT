@@ -142,6 +142,11 @@ operationally unaccepted pending a supported Power BI release-pinning contract,
 scoped isolated runtime credentials, actual Scheduler downstream execution,
 and post-merge verification.
 
+Checkpoint commit `febc270` was pushed to
+`integration/airflow-final-acceptance`. Draft PR creation was rejected by the
+connected GitHub integration with HTTP 403 (`Resource not accessible by
+integration`); GitHub CLI is unavailable. No PR was created or merged.
+
 | Phase | Implementation | Static | Unit | Integration | Runtime | Live | Operational | Git |
 |---|---|---|---|---|---|---|---|---|
 | WS04-P00 | COMPLETE_SCOPED | PASSED_SCOPED | PASSED_SCOPED | PASSED_COMPONENTS | PASSED_EXISTING_STARTUP_ONLY | NOT_EXECUTED | NOT_ACCEPTED | PENDING_PR |
