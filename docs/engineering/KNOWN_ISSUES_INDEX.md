@@ -16,6 +16,8 @@ Historical issue statuses below describe their original checkpoints.
 | MP-CURRENT-008 | Fresh clone end-to-end execution | Pending |
 | MP-CURRENT-009 | Historical roadmap phase count | Reconciliation pending |
 | MP-CURRENT-010 | Stable rejection fingerprint key provisioning | Deployment verification pending |
+| MP-WS06-P00-001 | Initial runtime access and SQL Server test-source restrictions | RESOLVED through authorized host execution; 26 SQL Server integration tests passed |
+| MP-WS06-P00-002 | Source-controlled development SQL Server/PostgreSQL/JWT values removed; deployments must provide external configuration | ACTION REQUIRED before API startup |
 
 ---
 
@@ -88,3 +90,14 @@ Detailed records live in `troubleshooting/`. Status reflects available evidence 
   end-to-end acceptance.
 - LIMITATION: PostgreSQL fallback is configuration-selected;
   automatic outage failover is not implemented.
+
+
+## WS06-P00 remaining acceptance gates - 2026-12-09
+
+| ID | Issue | Status |
+|---|---|---|
+| MP-WS06-P00-003 | Production database identity and migration privilege separation | PENDING_DEPLOYMENT_VALIDATION |
+| MP-WS06-P00-004 | Expired JWT and restart persistence | RESOLVED_SCOPED; historical record survival verified |
+| MP-WS06-P00-005 | Full analytical and system integration | DEFERRED_TO_INTEGRATION_ACCEPTANCE |
+| MP-WS06-P00-006 | Dependency security audit | RESOLVED; six projects audited, zero reported findings |
+| MP-WS06-P00-007 | Isolated runtime stopped after prior acceptance | RESOLVED; three containers recovered and API health HTTP 200 |
