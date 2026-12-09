@@ -1,6 +1,7 @@
 import sys
 from pathlib import Path
 from uuid import uuid4
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -31,6 +32,8 @@ def _complete_evidence(units):
             "contract_version": registry.CONTRACT_VERSION,
             "hash_version": registry.HASH_VERSION,
             "load_strategy": "full",
+            "started_at": (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat(),
+            "finished_at": datetime.now(timezone.utc).isoformat(),
         }
     return results, persisted
 
@@ -131,3 +134,66 @@ def test_unexpected_retired_collection_evidence_is_rejected():
             logical_date=None,
             git_sha="c" * 40,
         )
+
+
+@pytest.mark.parametrize("scenario", ["expired", "future", "missing", "naive", "reversed"])
+def test_invalid_operational_timestamps_block_trigger(scenario):
+    results, persisted = _complete_evidence(registry.all_units())
+    evidence = next(iter(persisted.values()))
+    now = datetime.now(timezone.utc)
+
+    if scenario == "expired":
+        evidence["started_at"] = (now - timedelta(hours=73)).isoformat()
+    elif scenario == "future":
+        evidence["finished_at"] = (now + timedelta(hours=1)).isoformat()
+    elif scenario == "missing":
+        evidence.pop("started_at")
+    elif scenario == "naive":
+        evidence["started_at"] = now.replace(tzinfo=None).isoformat()
+    else:
+        evidence["started_at"] = (now + timedelta(minutes=1)).isoformat()
+
+    handoff = gate.build_gate_result(
+        params={
+            "sources": list(registry.SOURCES),
+            "endpoints": ["jobs", "lp_course"],
+            "load_strategy": "full",
+        },
+        results=results,
+        persisted_runs=persisted,
+        still_running=[],
+        workflow_run_id="test-invalid-evidence",
+        logical_date=None,
+        git_sha="a" * 40,
+        now=now,
+    )
+    assert handoff["ready_for_dbt"] is False
+    assert handoff["trigger_enabled"] is False
+
+
+@pytest.mark.parametrize("strategy", ["bounded", "recurring"])
+def test_non_full_strategy_cannot_trigger(strategy):
+    units = registry.all_units()
+    results, persisted = _complete_evidence(units)
+
+    for unit in units:
+        persisted[unit.key]["load_strategy"] = (
+            unit.source.recurring_strategy
+            if strategy == "recurring" else strategy
+        )
+
+    handoff = gate.build_gate_result(
+        params={
+            "sources": list(registry.SOURCES),
+            "endpoints": ["jobs", "lp_course"],
+            "load_strategy": strategy,
+        },
+        results=results,
+        persisted_runs=persisted,
+        still_running=[],
+        workflow_run_id="test-non-full",
+        logical_date=None,
+        git_sha="a" * 40,
+    )
+    assert handoff["ready_for_dbt"] is False
+    assert handoff["trigger_enabled"] is False

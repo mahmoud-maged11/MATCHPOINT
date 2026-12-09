@@ -18,4 +18,4 @@ COPY database/warehouse_bootstrap.py /app/warehouse_bootstrap.py
 COPY dbt/profiles.yml.example /root/.dbt/profiles.yml
 
 WORKDIR /app/dbt
-CMD ["sh", "-c", "python /app/warehouse_bootstrap.py && dbt seed --profiles-dir /root/.dbt --no-use-colors && dbt run --profiles-dir /root/.dbt --no-use-colors"]
+CMD ["sh", "-c", "python /app/warehouse_bootstrap.py --verify-only && dbt seed --profiles-dir /root/.dbt --no-use-colors && dbt run --profiles-dir /root/.dbt --no-use-colors"]

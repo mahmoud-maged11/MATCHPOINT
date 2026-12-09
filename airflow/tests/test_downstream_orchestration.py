@@ -244,6 +244,8 @@ def test_adapter_requires_ready_handoff_and_rejects_coercion(ready_for_dbt):
         "handoff_schema_version": 2,
         "operational_contract_version": "matchpoint-operational-v2",
         "ready_for_dbt": ready_for_dbt,
+        "load_strategy": "full",
+        "all_sources_complete": True,
         "bronze_run_ids": bronze_run_ids,
         "sources": sources,
         "git_sha": "a" * 40,
@@ -318,6 +320,8 @@ def test_adapter_rejects_non_finalized_handoff_unit():
         "handoff_schema_version": 2,
         "operational_contract_version": "matchpoint-operational-v2",
         "ready_for_dbt": True,
+        "load_strategy": "full",
+        "all_sources_complete": True,
         "bronze_run_ids": bronze_run_ids,
         "sources": sources,
         "git_sha": "a" * 40,
@@ -558,6 +562,12 @@ def test_protected_lifecycle_keeps_loader_inside_protected_sequence(monkeypatch)
             "status": "published",
         }
 
+    # Lifecycle sequencing tests isolate evidence validation.
+    # The real validator is exercised independently below.
+    monkeypatch.setattr(
+        module, "verify_operational_evidence", lambda *args: None
+    )
+
     monkeypatch.setattr(module, "ConcurrencyManager", FakeManager)
     monkeypatch.setattr(module, "_load_protected_executor", lambda repo: Protected())
     monkeypatch.setattr(
@@ -572,6 +582,7 @@ def test_protected_lifecycle_keeps_loader_inside_protected_sequence(monkeypatch)
         command_runner=command_runner,
         protected_command_runner=protected_command_runner,
         release_checker=release_checker,
+        operational_handoff={"sources": {}},
     )
 
     assert result.dbt_stages == ("seed", "run", "test")
@@ -940,12 +951,22 @@ def test_lifecycle_reconciles_uncertain_loader_failures_without_retry(
             return Context()
 
     class Protected:
+        @staticmethod
+        def verify_session(connection):
+            pass
+
         def execute_protected(self, manager, runner, *, publication_gate, after_stages):
             with manager.warehouse() as connection:
                 publication_gate(connection)
                 for stage in ("seed", "run", "test"):
                     runner(stage, connection)
                 after_stages(connection)
+
+    # Lifecycle sequencing tests isolate evidence validation.
+    # The real validator is exercised independently below.
+    monkeypatch.setattr(
+        module, "verify_operational_evidence", lambda *args: None
+    )
 
     monkeypatch.setattr(module, "ConcurrencyManager", FakeManager)
     monkeypatch.setattr(module, "_load_protected_executor", lambda repo: Protected())
@@ -978,6 +999,7 @@ def test_lifecycle_reconciles_uncertain_loader_failures_without_retry(
             ),
             protected_command_runner=loader_runner,
             release_checker=release_checker,
+            operational_handoff={"sources": {}},
         )
 
     assert calls == ["release_check", "loader", "release_check"]
@@ -1166,6 +1188,12 @@ def test_historical_lifecycle_coverage_contract(monkeypatch, scenario):
         module, "build_dbt_command",
         lambda config, stage: ["synthetic-dbt", stage]
     )
+    # Lifecycle sequencing tests isolate evidence validation.
+    # The real validator is exercised independently below.
+    monkeypatch.setattr(
+        module, "verify_operational_evidence", lambda *args: None
+    )
+
     def execute():
         return module.execute_protected_lifecycle(
             config,
@@ -1174,6 +1202,7 @@ def test_historical_lifecycle_coverage_contract(monkeypatch, scenario):
             command_runner=command_runner,
             protected_command_runner=loader_runner,
             release_checker=release_checker,
+            operational_handoff={"sources": {}},
         )
 
     if scenario in ("historical_success", "normal_success"):
@@ -1215,7 +1244,7 @@ def test_historical_lifecycle_coverage_contract(monkeypatch, scenario):
         else:
             assert not forwarded_ids
             assert "--historical-recovery-policy" not in command
-        assert len(readiness_calls) == (2 if historical else 1)
+        assert len(readiness_calls) == 2
         assert events.index("loader") < events.index("lock_released")
 
         if historical:
@@ -1327,6 +1356,12 @@ def test_security_gate_blocks_protected_execution(monkeypatch, blocked):
             "status": "published",
         }
 
+    # Lifecycle sequencing tests isolate evidence validation.
+    # The real validator is exercised independently below.
+    monkeypatch.setattr(
+        module, "verify_operational_evidence", lambda *args: None
+    )
+
     monkeypatch.setattr(module, "ConcurrencyManager", FakeManager)
     monkeypatch.setattr(module, "_load_protected_executor", lambda repo: Protected())
     monkeypatch.setattr(
@@ -1373,6 +1408,7 @@ def test_security_gate_blocks_protected_execution(monkeypatch, blocked):
             command_runner=command_runner,
             protected_command_runner=protected_command_runner,
             release_checker=release_checker,
+            operational_handoff={"sources": {}},
         )
 
     if blocked is not None:
@@ -1417,3 +1453,69 @@ def test_dbt_child_production_environment_propagation():
         assert result["POSTGRES_PASSWORD"] == "dbt-test-placeholder"
         assert "PG_PASSWORD" not in result
         assert "CH_PASSWORD" not in result
+
+
+@pytest.mark.parametrize("scenario", [
+    "valid", "expired", "future", "partial", "incremental",
+    "swapped_units", "missing_run", "wrong_contract", "wrong_hash",
+])
+def test_real_operational_evidence_validator(scenario):
+    from datetime import datetime, timedelta, timezone
+
+    identity = make_identity()
+    now = datetime.now(timezone.utc)
+    units = sorted(module.REQUIRED_COLLECTION_UNITS)
+    sources = {}
+    rows = []
+
+    for rid, (source, scope) in zip(identity.bronze_run_ids, units):
+        sources[source + "." + scope] = {
+            "run_id": rid,
+            "source_name": source,
+            "collection_scope": scope,
+        }
+        rows.append([
+            rid, source, scope, "completed",
+            now - timedelta(minutes=5), now,
+            identity.contract_version, identity.hash_version, "full",
+        ])
+
+    if scenario == "expired":
+        rows[0][4] = now - timedelta(hours=73)
+    elif scenario == "future":
+        rows[0][5] = now + timedelta(hours=1)
+    elif scenario == "partial":
+        rows[0][3] = "partial"
+    elif scenario == "incremental":
+        rows[0][8] = "incremental"
+    elif scenario == "swapped_units":
+        rows[0][1:3], rows[1][1:3] = rows[1][1:3], rows[0][1:3]
+    elif scenario == "missing_run":
+        rows.pop()
+    elif scenario == "wrong_contract":
+        rows[0][6] = "invalid"
+    elif scenario == "wrong_hash":
+        rows[0][7] = 999
+
+    class Connection:
+        def execute(self, sql, params=None):
+            return self
+
+        def fetchone(self):
+            return ("matchpoint",)
+
+        def fetchall(self):
+            return rows
+
+    config = SimpleNamespace(expected_database="matchpoint")
+    conf = {"sources": sources}
+
+    if scenario == "valid":
+        module.verify_operational_evidence(
+            config, identity, conf, Connection()
+        )
+    else:
+        with pytest.raises(module.ConfigurationError):
+            module.verify_operational_evidence(
+                config, identity, conf, Connection()
+            )

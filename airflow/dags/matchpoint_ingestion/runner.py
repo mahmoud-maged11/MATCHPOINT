@@ -387,13 +387,15 @@ with psycopg.connect(host=os.environ["POSTGRES_HOST"], port=os.environ.get("POST
         print(json.dumps({"status": row[0] if row else None}))
     elif kind == "run_details":
         cur.execute("SELECT run_id::text, source_name, collection_scope, status, contract_version, hash_version, "
-                    "metadata ->> 'load_strategy' AS load_strategy FROM bronze.collection_runs WHERE run_id = %s",
+                    "metadata ->> 'load_strategy' AS load_strategy, started_at, finished_at FROM bronze.collection_runs WHERE run_id = %s",
                     (arg1,))
         row = cur.fetchone()
         print(json.dumps({
             "run_id": row[0], "source_name": row[1], "collection_scope": row[2],
             "status": row[3], "contract_version": row[4], "hash_version": row[5],
             "load_strategy": row[6],
+            "started_at": row[7].isoformat() if row[7] else None,
+            "finished_at": row[8].isoformat() if row[8] else None,
         } if row else None))
     elif kind == "checkpoint":
         cur.execute("SELECT count(*) FROM bronze.source_checkpoints WHERE source_name = %s AND collection_scope = %s",

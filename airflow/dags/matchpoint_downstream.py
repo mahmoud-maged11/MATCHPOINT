@@ -26,6 +26,7 @@ from downstream_orchestration import (
     verify_backend_analytical_consumption,
     verify_active_release,
     verify_runtime_git_provenance,
+    verify_operational_evidence,
 )
 
 
@@ -88,6 +89,18 @@ def _validate_handoff_units(conf: dict, identity: RunIdentity) -> None:
             raise ConfigurationError("Operational handoff schema version is unsupported")
         if conf.get("operational_contract_version") != OPERATIONAL_CONTRACT_VERSION:
             raise ConfigurationError("Operational collection contract version is unsupported")
+
+    if historical_policy is None:
+        if conf.get("load_strategy") != "full":
+            raise ConfigurationError("Operational handoff requires full strategy")
+        if conf.get("all_sources_complete") is not True:
+            raise ConfigurationError("Operational handoff requires complete coverage")
+        if identity.allow_partial:
+            raise ConfigurationError("Operational partial publication is forbidden")
+        if identity.contract_version != "3.0.0" or identity.hash_version != 1:
+            raise ConfigurationError("Operational data contract mismatch")
+        if any(UUID(run_id).int == 0 for run_id in identity.bronze_run_ids):
+            raise ConfigurationError("Zero Bronze UUID is forbidden")
 
     raw_sources = conf.get("sources")
     if not isinstance(raw_sources, dict):
@@ -272,6 +285,15 @@ def validate_environment_and_run_identity(**context):
         config.repo_root,
         identity.git_sha,
     )
+    if identity.historical_recovery_policy is None:
+        with _connect_postgres(config) as connection:
+            connection.execute(
+                "SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY"
+            )
+            verify_operational_evidence(
+                config, identity, _run_conf(context), connection
+            )
+
     return {
         "workflow_run_id": identity.workflow_run_id,
         "git_sha": identity.git_sha,
@@ -291,6 +313,7 @@ def protected_transform_to_publication(**context):
         config,
         identity,
         lambda: _connect_postgres(config),
+        operational_handoff=_run_conf(context),
     )
     return {
         "workflow_run_id": result.workflow_run_id,

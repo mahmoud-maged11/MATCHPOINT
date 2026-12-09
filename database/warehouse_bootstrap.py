@@ -121,5 +121,43 @@ def main() -> None:
         connection.close()
 
 
+def verify_only():
+    migrations = Path("/app/migrations")
+    required = {
+        p.name.split("_", 1)[0]
+        for p in migrations.glob("*.sql")
+    }
+    if not required:
+        raise RuntimeError("MIGRATION_FILES_MISSING")
+
+    connection = psycopg2.connect(
+        host=os.environ["POSTGRES_HOST"],
+        port=int(os.environ["POSTGRES_PORT"]),
+        dbname=os.environ["POSTGRES_DB"],
+        user=os.environ["POSTGRES_USER"],
+        password=os.environ["POSTGRES_PASSWORD"],
+        connect_timeout=10,
+    )
+    try:
+        connection.set_session(readonly=True)
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT version FROM public.matchpoint_schema_migrations"
+            )
+            applied = {row[0] for row in cursor.fetchall()}
+            if not required.issubset(applied):
+                raise RuntimeError("REQUIRED_MIGRATIONS_MISSING")
+        print("Warehouse migrations verified.")
+    finally:
+        connection.close()
+
+
 if __name__ == "__main__":
-    main()
+    import sys
+
+    if sys.argv[1:] == ["--verify-only"]:
+        verify_only()
+    elif not sys.argv[1:]:
+        main()
+    else:
+        raise SystemExit("Unsupported bootstrap arguments")

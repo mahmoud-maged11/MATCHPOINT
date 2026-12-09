@@ -34,18 +34,18 @@ from gold_loader import (
 
 
 class DiagnosticTests(unittest.TestCase):
-    def test_operational_evidence_compares_uuid_text_to_text_array(self):
+    def test_operational_evidence_uses_secure_uuid_array_function(self):
         class Cursor:
             def __enter__(self): return self
             def __exit__(self, *_): return False
             def execute(self, sql, params):
                 self.sql = sql
                 self.params = params
-            def fetchall(self): return []
+            def fetchone(self): return (False,)
         cursor = Cursor()
         with self.assertRaises(ValueError):
             gold_loader._verify_operational_coverage(SimpleNamespace(cursor=lambda: cursor), contract_version=ACTIVE_OPERATIONAL_CONTRACT_VERSION, run_ids=[f"00000000-0000-4000-8000-{i:012d}" for i in range(1, 8)])
-        self.assertIn("run_id::text = ANY(%s)", cursor.sql)
+        self.assertIn("matchpoint_evidence.verify_operational_runs(%s::uuid[])", cursor.sql)
         self.assertEqual(len(cursor.params[0]), 7)
 
     def test_outlier_date_preserves_exact_value(self):
@@ -271,6 +271,33 @@ class FakePostgres:
                 raise self.owner.unlock_error
 
         def fetchone(self):
+            if "matchpoint_evidence.verify_operational_runs" in self.owner.last_sql:
+                ids = set(self.owner.calls[-1][1][0])
+                rows = [
+                    row for row in self.owner.collection_run_rows
+                    if str(row[0]) in ids
+                ]
+                now = datetime.now(timezone.utc)
+                units = {(row[1], row[2]) for row in rows}
+
+                valid = (
+                    len(ids) == 7
+                    and len(rows) == 7
+                    and units == ACTIVE_OPERATIONAL_UNITS
+                    and {str(row[0]) for row in rows} == ids
+                    and all(
+                        row[3] == "completed"
+                        and row[4] is not None
+                        and row[5] is not None
+                        and row[4] <= row[5] <= now
+                        and now - row[4] <= timedelta(hours=72)
+                        and row[6] == "3.0.0"
+                        and row[7] == 1
+                        and row[8] == "full"
+                        for row in rows
+                    )
+                )
+                return (valid,)
             if "FROM pg_locks" in self.owner.last_sql:
                 if not self.owner.lock_owned:
                     return None
@@ -348,7 +375,7 @@ class LoaderContractTests(unittest.TestCase):
 
         self.assertEqual(coverage, ["complete", ACTIVE_OPERATIONAL_CONTRACT_VERSION, 7, 7, None, True])
         self.assertEqual(len(pg.calls), 1)
-        self.assertIn("started_at", pg.calls[0][0])
+        self.assertIn("matchpoint_evidence.verify_operational_runs", pg.calls[0][0])
 
     def test_loader_operational_units_match_versioned_seed(self):
         from pathlib import Path

@@ -2,12 +2,12 @@
 
 The gate is an explicit decision, not "the tasks finished". It either raises GateClosed (nothing may proceed) or
 returns a bounded-size payload. `ready_for_dbt` inside that payload is true ONLY when the run was a complete
-(non-bounded) collection of all seven active collection units. A bounded test run, or a run that selected a subset,
+(full-strategy) collection of all seven active collection units. A bounded test run, or a run that selected a subset,
 returns `ready_for_dbt: false` with the reasons, so it can never be mistaken for a completion signal.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from . import registry
@@ -140,8 +140,26 @@ def build_gate_result(*, params, results, persisted_runs, still_running, workflo
     strategy = params.get("load_strategy")
 
     reasons = []
-    if strategy == "bounded":
-        reasons.append("bounded run: a test collection with explicit limits, not a complete load")
+    if strategy != "full":
+        reasons.append("operational publication requires full collection strategy")
+
+    if strategy == "full":
+        for key in sources:
+            persisted = persisted_runs[key]
+            try:
+                started = datetime.fromisoformat(persisted["started_at"])
+                finished = datetime.fromisoformat(persisted["finished_at"])
+                valid = (
+                    started.utcoffset() is not None
+                    and finished.utcoffset() is not None
+                    and started <= finished <= now
+                    and now - started <= timedelta(hours=72)
+                    and UUID(sources[key]["run_id"]).int != 0
+                )
+            except (KeyError, ValueError, TypeError, OverflowError):
+                valid = False
+            if not valid:
+                reasons.append(f"{key}: invalid or expired operational evidence")
     if missing:
         reasons.append("not every source was collected in this run; missing: " + ", ".join(missing))
 
@@ -164,5 +182,5 @@ def build_gate_result(*, params, results, persisted_runs, still_running, workflo
         "ready_for_dbt": not reasons,
         "not_ready_reasons": reasons,
         "downstream_dag_id": registry.DOWNSTREAM_DAG_ID,
-        "trigger_enabled": False,
+        "trigger_enabled": not reasons,
     }

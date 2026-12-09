@@ -24,7 +24,7 @@ import urllib.parse
 import urllib.request
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 from uuid import UUID
@@ -1206,6 +1206,67 @@ def _response_release_evidence(response: Any) -> str:
     return normalized[0]
 
 
+def verify_operational_evidence(config, identity, conf, connection):
+    if identity.historical_recovery_policy is not None:
+        return
+
+    current_database = connection.execute(
+        "SELECT current_database()"
+    ).fetchone()[0]
+
+    if current_database != config.expected_database:
+        raise ConfigurationError("Warehouse identity mismatch")
+
+    rows = connection.execute(
+        """
+        SELECT run_id::text, source_name, collection_scope,
+               status, started_at, finished_at,
+               contract_version, hash_version,
+               metadata ->> 'load_strategy'
+        FROM bronze.collection_runs
+        WHERE run_id = ANY(%s)
+        """,
+        ([UUID(run_id) for run_id in identity.bronze_run_ids],),
+    ).fetchall()
+
+    if len(rows) != 7:
+        raise ConfigurationError("Incomplete operational evidence")
+
+    expected = {
+        item["run_id"]: (item["source_name"], item["collection_scope"])
+        for item in conf["sources"].values()
+    }
+
+    now = datetime.now(timezone.utc)
+    observed = set()
+
+    for row in rows:
+        rid, source, scope, status, started, finished, contract, version, strategy = row
+
+        valid = (
+            rid not in observed
+            and expected.get(rid) == (source, scope)
+            and status == "completed"
+            and isinstance(started, datetime)
+            and isinstance(finished, datetime)
+            and started.utcoffset() is not None
+            and finished.utcoffset() is not None
+            and started <= finished <= now
+            and now - started <= timedelta(hours=72)
+            and contract == identity.contract_version
+            and version == identity.hash_version
+            and strategy == "full"
+        )
+
+        if not valid:
+            raise ConfigurationError("Incompatible operational Bronze evidence")
+
+        observed.add(rid)
+
+    if observed != set(expected):
+        raise ConfigurationError("Operational evidence identity mismatch")
+
+
 def execute_protected_lifecycle(
     config: EnvironmentConfig,
     identity: RunIdentity,
@@ -1214,6 +1275,7 @@ def execute_protected_lifecycle(
     command_runner: CommandRunner = run_command,
     protected_command_runner: ProtectedCommandRunner | None = None,
     release_checker: ReleaseChecker = verify_active_release,
+    operational_handoff: Mapping[str, Any] | None = None,
 ) -> PipelineResult:
     config = validate_environment(config)
     identity = validate_run_identity(identity)
@@ -1240,6 +1302,12 @@ def execute_protected_lifecycle(
         bronze_readiness = verify_bronze_readiness(
             connection, identity, config.expected_database
         )
+        if identity.historical_recovery_policy is None:
+            if operational_handoff is None:
+                raise ConfigurationError("Operational handoff evidence is required")
+            verify_operational_evidence(
+                config, identity, operational_handoff, connection
+            )
 
         if identity.historical_recovery_policy is not None:
             if bronze_readiness is None or not bronze_readiness.degraded:
@@ -1274,10 +1342,10 @@ def execute_protected_lifecycle(
 
     def publish_after_dbt(connection: Any) -> None:
         nonlocal active_release, loader_started
-        if identity.historical_recovery_policy is not None:
-            protected.verify_session(connection)
-            publication_gate(connection)
+        protected.verify_session(connection)
+        publication_gate(connection)
 
+        if identity.historical_recovery_policy is not None:
             if bronze_readiness is None or not bronze_readiness.degraded:
                 raise BronzeReadinessError(
                     "Historical publication requires verified degraded coverage"

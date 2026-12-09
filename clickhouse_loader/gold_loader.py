@@ -812,37 +812,17 @@ def _verify_operational_coverage(pg, *, contract_version, run_ids):
     if len(normalized) != 7 or len(set(normalized)) != 7 or any(UUID(x).int == 0 for x in normalized):
         raise ValueError("Exactly seven unique operational run IDs are required")
     with pg.cursor() as cursor:
-        cursor.execute("""
-            SELECT run_id::text, source_name, collection_scope, status,
-                   started_at, finished_at, contract_version, hash_version,
-                   metadata ->> 'load_strategy'
-            FROM bronze.collection_runs WHERE run_id::text = ANY(%s)
-        """, (normalized,))
-        rows = cursor.fetchall()
-    if len(rows) != 7:
-        raise ValueError("Missing operational run evidence")
-    units=set(); ids=set()
-    now = datetime.now(timezone.utc)
-    for row in rows:
-        run_id, source, scope, status, started, finished, contract, hash_version, strategy = row
-        unit=(source,scope)
-        valid_times = (
-            isinstance(started, datetime)
-            and isinstance(finished, datetime)
-            and started.tzinfo is not None
-            and finished.tzinfo is not None
-            and started <= finished <= now
-            and now - started <= OPERATIONAL_EVIDENCE_MAX_AGE
+        cursor.execute(
+            "SELECT matchpoint_evidence.verify_operational_runs(%s::uuid[])",
+            (normalized,),
         )
-        if (unit not in ACTIVE_OPERATIONAL_UNITS or unit in units
-                or status != "completed" or not valid_times
-                or contract != "3.0.0" or hash_version != 1
-                or strategy != "full"):
-            raise ValueError("Incompatible operational run evidence")
-        units.add(unit); ids.add(str(UUID(str(run_id))))
-    if units != ACTIVE_OPERATIONAL_UNITS or ids != set(normalized):
-        raise ValueError("Operational evidence does not match active contract")
+        result = cursor.fetchone()
+
+    if result is None or result[0] is not True:
+        raise ValueError("Incompatible operational run evidence")
+
     return ["complete", contract_version, 7, 7, None, True]
+
 
 
 def _publish_release_locked(pg, ch, database: str, tables: list[str], suffix: str, release: str, expected_active_release: str | None, owner_token: str, *, historical_recovery_policy: str | None=None, fresh_run_ids=None, operational_contract_version: str | None=None, operational_run_ids=None) -> None:
