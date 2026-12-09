@@ -649,6 +649,11 @@ def build_downstream_child_environment(
         if key in allowed
     }
 
+    if script == "run_dbt.py":
+        environment["MATCHPOINT_ENVIRONMENT"] = os.environ.get(
+            "MATCHPOINT_ENVIRONMENT", ""
+        ).strip().lower()
+
     if script == "gold_loader.py":
         runtime_environment = os.environ.get(
             "MATCHPOINT_ENVIRONMENT", ""
