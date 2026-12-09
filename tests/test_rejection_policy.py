@@ -140,7 +140,7 @@ def test_private_payload_removed(policy, source):
         "evidence_fingerprint",
     }
 
-    if source == "devpost":
+    if source in {"devpost", "itida"}:
         expected_fields.add("rejection_reason")
         assert result.record_payload["rejection_reason"] == "unclassified"
 
