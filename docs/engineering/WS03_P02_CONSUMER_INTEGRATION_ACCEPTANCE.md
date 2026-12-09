@@ -88,6 +88,18 @@ retained for diagnosis. Recovery uses a fresh isolated destination.
 The provisioner is intentionally acceptance-scoped. Production
 serving lifecycle integration is deferred to downstream orchestration.
 
+### Power BI release-binding contract
+
+The immutable views created by this acceptance provisioner are the available
+Power BI serving contract. Every semantic-model query must target views pinned
+to the same release for a full refresh/query session; consumer rebinding must
+occur as a controlled cutover after that release has passed serving checks.
+The repository contains no Power BI model implementation that enforces this
+binding, and an active-release marker read by one query cannot pin independent
+queries. Stable public view lifecycle and Power BI consistency therefore
+remain unaccepted until the consumer binding is implemented and tested under
+concurrent publication, rollback, and failed cutover.
+
 ## 5. Backend implementation
 
 Recovered and integrated the ClickHouse analytical client,

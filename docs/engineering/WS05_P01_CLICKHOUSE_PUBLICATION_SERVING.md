@@ -79,6 +79,18 @@ provisioner is used in production. Runtime lifecycle acceptance is blocked
 pending a supported consumer release-pinning mechanism and isolated
 concurrent-read, publication, rollback, and failed-cutover tests.
 
+The safe Power BI contract available today is an immutable, release-specific
+view set: a semantic model must bind all of its tables/queries to the same
+release-suffixed views for its entire refresh or query session. Rebinding to a
+new release is a consumer-controlled cutover after that release's views have
+been verified. The repository does not include a Power BI semantic model or
+integration that performs and verifies this binding, and the current serving
+guard does not supply a Power BI query-session pin. Consequently the
+release-specific contract is a requirement for future consumer integration,
+not evidence that current Power BI queries are consistent. Stable public views
+must remain fail-closed until a real consumer pin and concurrent-read tests
+prove the handoff.
+
 Power BI and backend must consume the same intended release.
 Read-only consumer privileges, release consistency and
 DirectQuery compatibility require actual verification.

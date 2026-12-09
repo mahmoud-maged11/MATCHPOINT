@@ -91,3 +91,47 @@ errors were reported, and no runs were started. The scheduler's current image
 does not contain this branch's source revision. Do not infer execution from
 the earlier packaged startup evidence. Runtime and operational acceptance
 remain pending scoped acceptance credentials and a candidate image.
+
+### Fresh isolated Scheduler provisioning assessment
+
+The supported runtime interface is `airflow/docker-compose.yml` with a
+private `--env-file`; `airflow/.env.example` documents the input names. The
+file must contain fresh Airflow metadata/authentication secrets (`AF_DB_PASSWORD`,
+`AF_FERNET_KEY`, `AF_JWT_SECRET`, `AF_API_SECRET_KEY`,
+`AF_SIMPLE_AUTH_MANAGER_USERS`); acceptance-only PostgreSQL targets
+(`WAREHOUSE_HOST`, `WAREHOUSE_PORT`, `WAREHOUSE_DB`) and restricted identities
+for ingestion, dbt, and loader (`INGEST_*`, `DBT_*`, `LOADER_*`); restricted
+ClickHouse target and publication identity (`CH_*`); the rejection and
+snapshot keys; `MATCHPOINT_BACKEND_BASE_URL`; acceptance `ENV_ID`, isolated
+`WAREHOUSE_NETWORK`, and the candidate `AIRFLOW_IMAGE`/`GIT_SHA`. Compose
+rejects unset required inputs. The template's sample identity, auth user, and
+network/database defaults point at the production runtime or use unsafe
+example values and must not be used for acceptance. The backend URL is now
+passed only to the scheduler, where the downstream DAG performs its
+release-evidence checks.
+
+History contains an older `airflow/scripts/af.ps1` operator wrapper, but it
+requires an already-created environment file and hardcodes a different
+acceptance target. It is not a compatible credential provisioner. The new
+`tools/acceptance/New-AirflowAcceptanceRuntime.ps1` is the minimal replacement
+for this scope: it discovers the unique internally labeled acceptance
+network and matching PostgreSQL, ClickHouse and Backend containers without
+printing their labels or names; requires matching acceptance operation labels,
+no published service ports, and database names under `mp_airflow_v3_`; checks
+the packaged image revision; generates fresh Airflow-only secrets; and writes
+the private Compose file with user-only ACLs. It does not create or alter
+database objects. New Airflow DAGs are paused at creation. `-Start` creates a
+separate Compose project and metadata volume but never triggers a DAG.
+
+The exact external input still required to run it is the four existing
+restricted login passwords (ingestion, dbt, loader, and ClickHouse publisher),
+entered through its secure PowerShell prompts. The two isolated database names,
+candidate image tag, and its 40-character revision are non-secret parameters.
+The helper refuses missing/mismatched target labels or a candidate image whose
+revision does not match. Do not reuse any existing credential from container
+metadata or production configuration.
+
+Until the four restricted passwords and matching candidate image are available
+to the local secure helper, no scheduler-driven downstream run can be started
+safely. Existing collection evidence remains subject to the real freshness
+and six-unit gate; ingestion DAGs stay paused and collection is not triggered.
