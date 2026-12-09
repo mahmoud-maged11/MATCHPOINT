@@ -4,6 +4,14 @@
 
 ## December 9 integration checkpoint
 
+### PR #45 runtime continuation
+
+The current Scheduler still lacks its approved isolated downstream
+configuration; the documented ignored environment file is absent. No
+effective runtime identities, targets, or downstream task execution could be
+validated. Reused prior 212-test evidence. Operational acceptance remains
+pending; no credentials were read from Docker metadata.
+
 Source-mounted Docker regression passed 212 Airflow orchestration,
 downstream-security, operational-contract, provenance-fixture, and loader tests. Provenance tests passed, and the
 existing packaged image manifest verified. The existing scheduler

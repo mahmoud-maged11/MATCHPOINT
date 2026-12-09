@@ -425,6 +425,15 @@ pull request merge and post-merge verification remain pending.
 
 ## Integrated Acceptance Update - 2026-12-09
 
+### PR #45 runtime acceptance continuation
+
+Reused the prior 212-test result and existing packaged-image provenance
+verification; no successful tests were repeated. The documented ignored
+Scheduler environment file is absent, and the running Scheduler has no
+downstream warehouse/backend targets. No run was initiated. PR #45 is open;
+GitHub integration update was rejected with HTTP 403, so PR metadata could not
+be changed. Runtime execution and operational acceptance remain not accepted.
+
 ### December 9 final integration checkpoint
 
 The local integration candidate at `6465fa5e400a73b8ee587ad2a8911687000abbd7`

@@ -120,6 +120,13 @@ Production serving integration remains a cross-workstream gate.
 
 ### December 9 candidate status
 
+### PR #45 runtime continuation
+
+No ClickHouse publication or serving lifecycle was executed by the candidate
+Scheduler because its approved isolated targets are not provisioned. Preserve
+the fail-closed active-release/serving-marker check. Power BI cross-query
+release consistency remains unsupported and unaccepted.
+
 Serving publication remains **NOT ACCEPTED**. Source-level checks and existing
 isolated component evidence do not prove atomic consistency across independent
 Power BI queries during publication or rollback. The candidate has an explicit

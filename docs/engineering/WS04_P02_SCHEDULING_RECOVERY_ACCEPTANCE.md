@@ -78,6 +78,13 @@ confirm the downstream terminal result.
 
 ### December 9 execution checkpoint
 
+### PR #45 continuation
+
+The approved private Scheduler environment file is absent. No candidate
+Scheduler run could be configured or started. Both DAGs remain paused, and no
+collection was triggered. Runtime acceptance remains blocked pending the
+existing acceptance provisioner restoring the restricted environment.
+
 The running candidate acceptance scheduler was not configured with downstream
 warehouse or backend target variables. Both DAGs remain paused, zero import
 errors were reported, and no runs were started. The scheduler's current image

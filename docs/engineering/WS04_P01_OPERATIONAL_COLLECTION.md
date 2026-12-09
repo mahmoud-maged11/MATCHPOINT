@@ -16,6 +16,14 @@ records remain preserved for analytics.
 
 ## December 9 integration checkpoint
 
+### PR #45 continuation
+
+No collection task was run. Reused prior 212-test evidence. The documented
+ignored Scheduler environment file is absent, preventing candidate runtime
+configuration and Scheduler-driven validation of the existing persisted
+handoff. Preserve the six-unit evidence gate; live and operational acceptance
+remain unaccepted.
+
 Candidate Airflow orchestration and handoff contract tests passed in the
 existing test image (112 focused Airflow tests). No collection task ran. Both
 existing DAGs were paused and imported without errors, but the running

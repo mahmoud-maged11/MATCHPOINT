@@ -155,3 +155,17 @@ integration`); GitHub CLI is unavailable. No PR was created or merged.
 | WS05-P00 | COMPLETE_SCOPED | PASSED_SCOPED | PASSED_SCOPED | PASSED_COMPONENTS | PENDING_ISOLATED_AUTHENTICATION | NOT_EXECUTED | NOT_ACCEPTED | PENDING_PR |
 | WS05-P01 | COMPLETE_FAIL_CLOSED_GUARD | PASSED_SCOPED | PASSED_FOCUSED | PASSED_COMPONENTS | PENDING_SERVING_LIFECYCLE | NOT_EXECUTED | NOT_ACCEPTED | PENDING_PR |
 | WS05-P02 | IN_PROGRESS | PASSED_SCOPED | PASSED_SCOPED | PASSED_COMPONENTS | PENDING_ISOLATED_E2E | NOT_EXECUTED | NOT_ACCEPTED | PENDING_PR |
+
+## PR #45 runtime acceptance continuation - 2026-12-09
+
+- PR #45 is open against `main`, head `7b795c7064ddb1a039ba7d9aaa4ffc31e8520aea`.
+- The documented ignored private Scheduler environment file is absent.
+  Scheduler targets/credentials therefore remain unprovisioned.
+- No candidate DAG run, dbt build, ClickHouse publication, or Backend call was
+  executed. No collection was triggered.
+- Prior 212 passing focused tests and prior packaged-image verification were
+  reused; no successful tests were repeated.
+- Power BI cross-query release pinning remains unsupported; serving is not
+  accepted.
+- PR metadata update was rejected by the GitHub integration with HTTP 403.
+  PR remains open and must not merge until all live gates pass.

@@ -102,7 +102,7 @@ has not been established. These blockers do not certify the end-to-end DAG.
 - Database privilege provisioning and data integrity checks passed.
 - Changed-file secret pattern scan: zero findings.
 - Full specialized secret scanner unavailable.
-- Final focused source-mounted Docker regression: 210 Airflow, provenance
+- Final focused source-mounted Docker regression: 212 Airflow, provenance
   fixture, security, operational-contract, and ClickHouse loader tests passed.
 - Existing packaged image runtime manifest verified successfully with the
   packaged verifier. The image predates this local candidate and does not
@@ -112,6 +112,18 @@ has not been established. These blockers do not certify the end-to-end DAG.
 - Airflow runtime: zero DAG import errors; both DAGs remained paused; no DAG
   runs were initiated. Scheduler was temporarily connected only to the
   isolated downstream-acceptance network; the DAG processor was not attached.
+
+### PR #45 final runtime attempt
+
+The documented private Scheduler environment file was not present. The
+running Scheduler has no downstream database or backend targets; no
+credentials were provisioned, no DAG run ID exists, and no dbt, ClickHouse,
+or Backend execution occurred in this continuation. The prior 212 passing
+tests were reused. Operational acceptance remains **NOT_ACCEPTED**.
+
+PR #45 is open at the pushed integration head. The GitHub integration rejected
+the requested PR metadata update with HTTP 403, so its body/state could not be
+updated. Do not merge until runtime and Power BI consistency gates pass.
 
 ### Remaining acceptance gates
 
