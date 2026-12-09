@@ -152,3 +152,19 @@ validation does not establish live source coverage or production
 runtime acceptance. No checkpoint advancement is authorized for
 incomplete collection. Actual dbt privilege lifecycle validation
 remains pending.
+
+## Devpost Rejection Diagnostics
+
+- Live collection received 90 records: 29 inserted, 21 updated,
+  39 unchanged and one rejected.
+- Bronze run: ab6de80a-7e7f-45db-a560-76e7f4fcc0aa.
+- Collection remained partial.
+- Existing rejection sanitization intentionally removed the original error.
+- Added allowlisted Devpost rejection reasons without retaining raw errors.
+- Unknown reasons remain unclassified.
+- Updated the strict security payload contract.
+- Initial regression: 143 passed, one contract assertion failed.
+- Corrected security regression: 58 passed.
+- No production writes or external requests during validation.
+- Original rejection root cause remains unknown.
+- Live diagnostic acceptance remains pending.

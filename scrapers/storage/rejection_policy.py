@@ -20,6 +20,21 @@ SAFE_ERROR_CODES = frozenset({
 })
 
 
+DEVPOST_REJECTION_REASONS = {
+    "Invalid listing record": "invalid_listing_record",
+    "Invalid displayed location": "invalid_displayed_location",
+    "Missing Devpost URL": "missing_url",
+    "Invalid Devpost opportunity URL": "invalid_url",
+    "Invalid Devpost source ID": "invalid_source_id",
+    "Invalid Devpost record": "invalid_record",
+    "Observation time must be timezone-aware": "invalid_observation_time",
+    "Missing hackathon title": "missing_title",
+    "Missing location information": "missing_location",
+    "Canonical URL does not match API URL": "canonical_url_mismatch",
+    "Missing hackathon description": "missing_description",
+}
+
+
 @dataclass(frozen=True, slots=True)
 class SanitizedRejection:
 
@@ -229,6 +244,13 @@ class RejectionPolicy:
                     )
 
         elif source == "devpost":
+
+            keep(
+                "rejection_reason",
+                DEVPOST_REJECTION_REASONS.get(
+                    record.error_message, "unclassified"
+                ),
+            )
 
             identifier = keep(
                 "id",
