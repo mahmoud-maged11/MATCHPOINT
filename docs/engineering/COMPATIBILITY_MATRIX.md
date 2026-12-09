@@ -154,3 +154,24 @@ scope, provenance, execution evidence and limitations.
 - Live collection and Airflow runtime acceptance: pending.
 
 See WS04_P01_OPERATIONAL_COLLECTION.md.
+
+## WS06-P00 backend compatibility checkpoint - 2026-12-09
+
+- ASP.NET Core net10.0: solution build passed.
+- EF Core SQL Server 10.0.12: 26 relational integration tests passed.
+- SQL Server 2022: actual application migration and persistence verified.
+- Backend unit regression: 57 passed.
+- PostgreSQL serving identity: 20 Gold reads passed, zero writable relations.
+- Live authentication: 25 HTTP assertions passed in isolation.
+- Frontend authentication contract and CORS verified.
+- Production identity, analytical integration and final delivery remain pending.
+
+
+## WS06-P00 final acceptance checkpoint - 2026-12-09
+
+- Dependency audit: six projects, zero reported vulnerabilities.
+- Isolated runtime recovery: PASSED.
+- Expired JWT rejection and valid-token control: PASSED.
+- Historical record survival after restart: PASSED_SCOPED.
+- Isolated operational acceptance: ACCEPTED_SCOPED_ISOLATED.
+- Production and full-system integration remain separate gates.

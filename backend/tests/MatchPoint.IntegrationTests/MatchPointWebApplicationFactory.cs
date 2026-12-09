@@ -18,6 +18,9 @@ namespace MatchPoint.IntegrationTests;
 public class MatchPointWebApplicationFactory : WebApplicationFactory<Program>
 {
     private readonly string _dbName = $"MatchPointTestDb_{Guid.NewGuid():N}";
+    private readonly Lazy<string?> _sqlTestConnection = new(() =>
+        SqlServerTestGuard.Prepare(
+            Environment.GetEnvironmentVariable("MATCHPOINT_TEST_SQLSERVER")));
 
     public static readonly Guid ActiveOpportunityId = Guid.Parse("11111111-1111-1111-1111-111111111111");
     public static readonly Guid ActivePrimaryListingId = Guid.Parse("22222222-2222-2222-2222-222222222222");
@@ -39,8 +42,17 @@ public class MatchPointWebApplicationFactory : WebApplicationFactory<Program>
             // Replace SQL Server DbContext with isolated EF Core InMemory database
             services.RemoveAll<DbContextOptions<ApplicationDbContext>>();
             services.RemoveAll<IDbContextOptionsConfiguration<ApplicationDbContext>>();
+            var sqlTestConnection = _sqlTestConnection.Value;
+
             services.AddDbContext<ApplicationDbContext>(options =>
-                options.UseInMemoryDatabase(_dbName));
+            {
+                if (sqlTestConnection is null)
+                    options.UseInMemoryDatabase(_dbName);
+                else
+                    options.UseSqlServer(sqlTestConnection, sql =>
+                        sql.MigrationsAssembly(
+                            typeof(ApplicationDbContext).Assembly.FullName));
+            });
 
             // Replace Warehouse repositories with deterministic read-only test stubs
             services.RemoveAll<IOpportunityRepository>();
