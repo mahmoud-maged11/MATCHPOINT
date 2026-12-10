@@ -34,3 +34,34 @@ Selective recovery must remain within the existing failed DAG run, preserve the
 three successful task states/XCom/UUIDs, and pass independent freshness and runtime
 compatibility checks. No task clearing or live recovery is authorized through Codex.
 No claim of live source success or operational acceptance is made by offline tests.
+
+## Exact-run recovery tooling
+
+The local wrapper Invoke-EgyincsSelectiveRecovery.ps1 is pinned to the failed
+full v4 run f2395e2d2acd468aa10d68d69d5bc5d7. CheckOnly performs no source requests
+or clearing. The user-executed path first checks prerequisites, then performs a
+robots GET and at most one Courses listing-page GET using per_page=1. Failure
+stops before task clearing. It does not change the shared HTTP retry policy.
+
+The compatibility JSON pins all 243 packaged runtime file hashes from the
+successful-unit runtime, allowing only the three reviewed/tested EgyIncs-specific
+source changes. It pins the existing successful UUIDs and XCom hashes. The checker
+verifies completed/finalized, source/scope, contract/hash version, counts,
+observations, freshness (72 hours), versionless DAG bundle and exact DAG version.
+Gate and all DAG code must remain byte-identical. No XCom evidence is fabricated.
+
+Airflow 3.3.2 tasks-clear CLI has no exact-run selector. The user-only execute
+path therefore uses the installed supported clear_task_instances API with the
+five exact TIs belonging to this existing run: EgyIncs Jobs, Courses, gate,
+prepare_downstream and trigger_downstream. It never includes the three successful
+tasks and checks their states/XCom again before commit. A one-time marker and
+transaction lock prevent automatic reclearing after restart or uncertain outcome.
+It queues the existing DAG run through the supported Airflow API; it never creates
+a new DAG run or changes Bronze statuses. The normal gate automatically triggers
+the existing downstream pipeline after successful recovery.
+
+Four offline recovery-planner cases and three Windows PowerShell 5.1 mocked
+wrapper scenarios passed. CheckOnly starts no process in the mocked tests; failed
+connectivity performs no clear; successful mock execution clears once then resumes
+the existing monitor. Actual task clearing/live recovery is user-only. Runtime
+prerequisite checks must pass after deployment before the local command is issued.
