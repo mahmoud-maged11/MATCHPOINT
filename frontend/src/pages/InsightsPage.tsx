@@ -4,21 +4,8 @@ import { useQuery } from '@tanstack/react-query'
 import { Activity, ArrowDownRight, ArrowUpRight, BriefcaseBusiness, Building2, Database, MapPin } from 'lucide-react'
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { useAuth } from '../auth'
-import { apiGet } from '../api'
+import { apiGet, type InsightsOverview } from '../api'
 
-interface InsightsOverview {
-  total_canonical_opportunities: number
-  active_canonical_opportunities: number
-  expired_canonical_opportunities: number
-  closed_canonical_opportunities: number
-  unknown_status_canonical_opportunities: number
-  total_source_listings: number
-  multi_source_opportunities: number
-  disclosed_salary_opportunities: number
-  dataset_scope_note: string
-  by_opportunity_type: { label: string; canonical_count: number; active_count: number }[]
-  by_experience_level: { label: string; canonical_count: number; active_count: number }[]
-}
 interface CategoryInsight { category_key: string; category_name: string; canonical_opportunity_count: number; active_opportunity_count: number }
 interface SkillInsight { skill_key: string; skill_name: string; skill_group: string | null; canonical_opportunity_count: number; active_opportunity_count: number; share_of_opportunities_with_skills: number | null }
 interface TrendPoint { published_date: string; opportunity_type: string; canonical_opportunity_count: number }

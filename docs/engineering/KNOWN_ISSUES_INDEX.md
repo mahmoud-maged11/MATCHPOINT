@@ -110,3 +110,22 @@ Detailed records live in `troubleshooting/`. Status reflects available evidence 
 - MP-WS07-P00-004: Browser test separation and missing live guard. RESOLVED.
 - MP-WS07-P00-005: Generated validation artifact tracking risk. RESOLVED.
 - MP-WS07-P00-006: Production frontend integration. PENDING separate acceptance.
+
+## WS06-WS07 integrated candidate - 2026-12-10
+
+| ID | Issue or acceptance gate | Status |
+|---|---|---|
+| MP-WS0607-001 | Integrated authentication and session isolation | VERIFIED_SCOPED |
+| MP-WS0607-002 | Profile persistence and cross-account isolation | VERIFIED_REAL_HTTP_21_OF_21 |
+| MP-WS0607-003 | Profile browser skill mutation mock contract | RESOLVED; creation and deletion response contracts corrected |
+| MP-WS0607-004 | Real browser profile editing and taxonomy-backed skill mutations | PENDING_LIVE_ACCEPTANCE |
+| MP-WS0607-005 | Discovery, recommendations, skill gaps and learning against accepted Gold records | PENDING_SERVING_HANDOFF |
+| MP-WS0607-006 | Saved opportunity status and notes using real opportunity IDs | PENDING_DATA_ACCEPTANCE |
+| MP-WS0607-007 | Dashboard, Insights, Data Pulse and release freshness | PENDING_SERVING_HANDOFF |
+| MP-WS0607-008 | Complete fresh-clone deployment and production acceptance | PENDING_FINAL_INTEGRATION |
+
+The isolated candidate intentionally excludes warehouse and ClickHouse
+connectivity. No production data failure is inferred from this isolation.
+
+The remaining serving gates require compatible release evidence from
+the Airflow workstream before final application acceptance.

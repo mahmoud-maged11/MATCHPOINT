@@ -186,3 +186,24 @@ See WS04_P01_OPERATIONAL_COLLECTION.md.
 - Build passed; 36 tests passed; five served asset hashes matched.
 - Isolated ASP.NET Core authentication compatibility verified.
 - Production deployment remains a separate acceptance gate.
+
+## WS06-WS07 integrated candidate - 2026-12-10
+
+| Component | Verified evidence | Scope |
+|---|---|---|
+| Backend SDK/runtime | .NET 10 Docker images; Release build passed | Isolated candidate |
+| SQL Server | SQL Server 2022; relational integration and profile persistence passed | Isolated catalogs |
+| Backend tests | 65 unit and 37 integration tests passed | Shared regression suites |
+| Node.js | 26.14.0 | Frontend build and tests |
+| npm | 11.21.3 | Existing dependency tree |
+| Frontend build | Production build passed | Existing artifact |
+| Frontend tests | 35 unit and 15 mocked browser tests passed | Shared regression suites |
+| Live browser | One authentication test; seven stages passed | Real API and isolated SQL Server |
+| Live profile | 21/21 real HTTP checks passed | Persistence and account isolation |
+| PostgreSQL Gold | Current candidate connectivity not exercised | Pending serving handoff |
+| ClickHouse | Current candidate connectivity not exercised | Pending serving handoff |
+| Production deployment | Not yet validated | Pending |
+
+No dependency upgrades were performed during candidate integration.
+Warehouse repository fixtures do not establish live serving compatibility.
+Earlier compatibility and audit results remain historical checkpoints.

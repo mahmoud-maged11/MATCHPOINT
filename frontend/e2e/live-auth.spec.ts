@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 
-const api = 'http://127.0.0.1:8089'
+const api = process.env.MP_LIVE_API_URL ?? 'http://127.0.0.1:8089'
 const key = 'matchpoint.auth.session'
 
 async function register(page: Page, email: string, password: string, name: string) {

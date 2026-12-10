@@ -26,6 +26,8 @@ public class MatchPointWebApplicationFactory : WebApplicationFactory<Program>
     public static readonly Guid ActivePrimaryListingId = Guid.Parse("22222222-2222-2222-2222-222222222222");
     public static readonly Guid ExpiredOpportunityId = Guid.Parse("33333333-3333-3333-3333-333333333333");
     public static readonly Guid ExpiredPrimaryListingId = Guid.Parse("44444444-4444-4444-4444-444444444444");
+    public static readonly Guid TrainingOpportunityId = Guid.Parse("55555555-5555-5555-5555-555555555555");
+    public static readonly Guid TrainingPrimaryListingId = Guid.Parse("66666666-6666-6666-6666-666666666666");
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -116,15 +118,63 @@ public class MatchPointWebApplicationFactory : WebApplicationFactory<Program>
         SourceNames = ["itida"]
     };
 
+    private static OpportunityDetailDto CreateTrainingOpportunity() => new()
+    {
+        OpportunityId = TrainingOpportunityId,
+        PrimarySourceListingId = TrainingPrimaryListingId,
+        Title = "Full-Stack Web Development Bootcamp",
+        Organization = "ITIDA",
+        OpportunityType = "training",
+        ApplicantEligibilityRaw = "Egyptian university students and recent graduates",
+        Location = new OpportunityLocationDto { Display = "Online", IsOnlineLocationLabel = true },
+        WorkModes = ["remote"],
+        Categories = ["Software Engineering"],
+        RequiredSkills = ["React", "SQL"],
+        Dates = new OpportunityDatesDto
+        {
+            PublishedAt = DateTimeOffset.UtcNow.AddDays(-2),
+            Deadline = DateTimeOffset.UtcNow.AddDays(14),
+            DeadlineRaw = "2026-12-24",
+            DeadlinePrecision = "day",
+            IsDeadlineReliable = true
+        },
+        Lifecycle = new OpportunityLifecycleDto { EffectiveStatus = "active", PrimaryEffectiveStatus = "active", LifecycleEvaluatedAt = DateTimeOffset.UtcNow },
+        PrimarySourceName = "egyincs",
+        PrimarySourceUrl = "https://egyincs.com/courses/fullstack",
+        SourceCount = 1,
+        SourceNames = ["egyincs"],
+        Sources = new OpportunitySourcesSummaryDto
+        {
+            PrimarySourceName = "egyincs",
+            PrimarySourceUrl = "https://egyincs.com/courses/fullstack",
+            SourceCount = 1,
+            AllSourceUrls =
+            [
+                new OpportunitySourceLinkDto
+                {
+                    SourceName = "egyincs",
+                    SourceListingId = TrainingPrimaryListingId,
+                    SourceUrl = "https://egyincs.com/courses/fullstack",
+                    IsPrimarySource = true,
+                    MatchMethod = "single_source",
+                    EffectiveStatus = "active"
+                }
+            ]
+        }
+    };
+
     private class StubOpportunityRepository : IOpportunityRepository
     {
         public Task<PagedResult<OpportunitySummaryDto>> SearchAsync(OpportunitySearchRequest request, CancellationToken cancellationToken = default)
         {
-            var items = new List<OpportunitySummaryDto> { CreateActiveOpportunity() };
+            var all = new List<OpportunitySummaryDto> { CreateActiveOpportunity(), CreateTrainingOpportunity() };
+            var filtered = request.OpportunityTypes is { Length: > 0 }
+                ? all.Where(o => request.OpportunityTypes.Contains(o.OpportunityType, StringComparer.OrdinalIgnoreCase)).ToList()
+                : [CreateActiveOpportunity()];
             return Task.FromResult(new PagedResult<OpportunitySummaryDto>
             {
-                Items = items,
-                Total = items.Count,
+                Items = filtered,
+                Total = filtered.Count,
                 Page = request.Page,
                 PageSize = request.PageSize
             });
@@ -134,11 +184,34 @@ public class MatchPointWebApplicationFactory : WebApplicationFactory<Program>
         {
             if (opportunityId == ActiveOpportunityId) return Task.FromResult<OpportunityDetailDto?>(CreateActiveOpportunity());
             if (opportunityId == ExpiredOpportunityId) return Task.FromResult<OpportunityDetailDto?>(CreateExpiredOpportunity());
+            if (opportunityId == TrainingOpportunityId) return Task.FromResult<OpportunityDetailDto?>(CreateTrainingOpportunity());
             return Task.FromResult<OpportunityDetailDto?>(null);
         }
 
         public Task<IReadOnlyList<OpportunitySourceDetailDto>?> GetSourcesByOpportunityIdAsync(Guid opportunityId, CancellationToken cancellationToken = default)
         {
+            if (opportunityId == TrainingOpportunityId)
+            {
+                IReadOnlyList<OpportunitySourceDetailDto> trainingSources =
+                [
+                    new OpportunitySourceDetailDto
+                    {
+                        SourceListingId = TrainingPrimaryListingId,
+                        OpportunityId = TrainingOpportunityId,
+                        SourceName = "egyincs",
+                        SourceDisplayName = "EgyIncs",
+                        SourceOpportunityId = "lp_course_1",
+                        SourceUrl = "https://egyincs.com/courses/fullstack",
+                        IsPrimarySource = true,
+                        SourceAuthorityRank = 5,
+                        SourceTitle = "Full-Stack Web Development Bootcamp",
+                        SourceOpportunityType = "training",
+                        ObservedStatus = "active",
+                        EffectiveStatus = "active"
+                    }
+                ];
+                return Task.FromResult<IReadOnlyList<OpportunitySourceDetailDto>?>(trainingSources);
+            }
             if (opportunityId != ActiveOpportunityId) return Task.FromResult<IReadOnlyList<OpportunitySourceDetailDto>?>(null);
             IReadOnlyList<OpportunitySourceDetailDto> list =
             [

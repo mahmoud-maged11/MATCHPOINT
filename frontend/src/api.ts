@@ -41,19 +41,30 @@ export interface Opportunity {
   organization: string | null
   opportunity_type: string
   location: { display: string | null; city: string | null; country: string | null }
+  applicant_eligibility_raw: string | null
   work_modes: string[] | null
   employment_types: string[] | null
   categories: string[] | null
   required_skills: string[] | null
   experience: { level: string | null; years_min: number | null; years_max: number | null }
   salary: { min: number | null; max: number | null; currency: string | null; period: string | null; has_disclosed_salary: boolean }
-  dates: { published_at: string | null; deadline: string | null }
+  dates: {
+    published_at: string | null
+    published_at_raw: string | null
+    published_at_precision: string | null
+    deadline: string | null
+    deadline_raw: string | null
+    deadline_precision: string | null
+    is_deadline_reliable: boolean
+  }
   lifecycle: { effective_status: string }
   primary_source_name: string
   primary_source_url: string
   source_count: number
   is_multi_source: boolean
 }
+
+export type LearningFeed = PagedResult<Opportunity>
 
 export interface OpportunityDetail extends Opportunity {
   description: string | null
@@ -174,6 +185,20 @@ export interface OpportunitySkillGap {
   missing_skills: string[]
   user_skills: string[]
   note: string | null
+}
+
+export interface InsightsOverview {
+  total_canonical_opportunities: number
+  active_canonical_opportunities: number
+  expired_canonical_opportunities: number
+  closed_canonical_opportunities: number
+  unknown_status_canonical_opportunities: number
+  total_source_listings: number
+  multi_source_opportunities: number
+  disclosed_salary_opportunities: number
+  dataset_scope_note: string
+  by_opportunity_type: { label: string; canonical_count: number; active_count: number }[]
+  by_experience_level: { label: string; canonical_count: number; active_count: number }[]
 }
 
 export interface DataPulseOverview {
