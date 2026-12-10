@@ -12,7 +12,8 @@ COPY --chown=root:0 database/ /opt/matchpoint/database/
 COPY --chown=root:0 airflow/dags/ /opt/airflow/dags/
 COPY --chown=root:0 airflow/build_runtime_provenance.py /tmp/build_runtime_provenance.py
 
-RUN python /tmp/build_runtime_provenance.py "${MATCHPOINT_BUILD_GIT_SHA}" \
+RUN rm -f /opt/airflow/dags/matchpoint_provenance_diagnostic.py \
+    && python /tmp/build_runtime_provenance.py "${MATCHPOINT_BUILD_GIT_SHA}" \
     && chown root:0 /opt/matchpoint/runtime-provenance.json \
     && chmod 0444 /opt/matchpoint/runtime-provenance.json \
     && rm /tmp/build_runtime_provenance.py \
