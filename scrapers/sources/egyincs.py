@@ -90,6 +90,7 @@ class EgyincsScraper(BaseScraper):
         self.company_access_blocked = False
         self.stats = {}
         self.robots = None
+        self.rejection_policy = {"max_count": 1, "max_rate": 0.001, "eligible_reasons": {"opportunity_type"}}
 
     def load_robots(self):
 
@@ -381,6 +382,7 @@ class EgyincsScraper(BaseScraper):
                         raw_payload={
                             "id": source_id,
                             "endpoint": endpoint,
+                            "rejection_reason": reason,
                         },
                         error_type=type(exc).__name__,
                         error_message="Invalid Egyincs record",
@@ -448,6 +450,36 @@ class EgyincsScraper(BaseScraper):
         self.endpoint_stop_reasons[endpoint] = stop_reason
         return opportunities
 
+    def rejection_policy_satisfied(self, *, received=None, invalid_records=None):
+        """Authorize only an isolated ambiguous type rejection after source exhaustion."""
+        records = list(getattr(self, "invalid_records", ()) if invalid_records is None else invalid_records)
+        received = self.stats.get("fetched", 0) if received is None else received
+        rejected = self.stats.get("invalid", 0)
+        if (
+            getattr(self, "stop_reason", None) != "source_exhausted"
+            or not self.endpoint_stop_reasons
+            or any(value != "source_exhausted" for value in self.endpoint_stop_reasons.values())
+            or type(received) is not int or received <= 0
+            or type(rejected) is not int or rejected != len(records)
+            or rejected > self.rejection_policy["max_count"]
+            or rejected / received > self.rejection_policy["max_rate"]
+            or self.stats.get("accepted", 0) != len(getattr(self, "_last_opportunities", ()))
+            or received != (self.stats.get("accepted", 0) + rejected
+                            + self.stats.get("duplicates", 0)
+                            + self.stats.get("unpublished", 0))
+            or self.stats.get("company_enrichment_deferred", 0) != 0
+            or self.stats.get("company_access_failures", 0) != 0
+        ):
+            return False
+        return all(
+            item.error_type == "ValueError"
+            and item.error_message == "Invalid Egyincs record"
+            and item.source_name == "egyincs"
+            and item.raw_payload.get("endpoint") == "jobs"
+            and item.raw_payload.get("rejection_reason") in self.rejection_policy["eligible_reasons"]
+            for item in records
+        )
+
     def incremental_coverage_verified(self):
         evidence = self.pagination_evidence
         stats = self.stats
@@ -491,6 +523,7 @@ class EgyincsScraper(BaseScraper):
 
         seen_ids = set()
         opportunities = []
+        self._last_opportunities = opportunities
         self.endpoint_stop_reasons = {}
 
         if self.endpoint == "all":

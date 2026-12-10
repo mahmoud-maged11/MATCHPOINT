@@ -73,7 +73,7 @@ _SAFE_STOP_REASONS = frozenset({
     "source_exhausted", "requested_limit", "input_exhausted", "source_error",
     "parsing_error", "interrupted", "unknown", "repeated_page", "unsupported_record",
 })
-_SAFE_COUNTERS = frozenset({"records_inserted", "records_rejected", "received", "accepted", "rejected"})
+_SAFE_COUNTERS = frozenset({"records_inserted", "records_rejected", "received", "accepted", "rejected", "fetched", "invalid", "pages", "source_accepted", "duplicates", "unpublished"})
 
 
 def build_child_environment(operation: str, values=None) -> dict:
@@ -118,6 +118,12 @@ def _safe_summary(value):
     stop_reason = value.get("stop_reason")
     if stop_reason in _SAFE_STOP_REASONS:
         safe["stop_reason"] = stop_reason
+    for key, allowed in (("source", frozenset({"egyincs"})),
+                         ("collection_scope", frozenset({"jobs"})),
+                         ("load_strategy", frozenset({"full"})),
+                         ("rejection_policy", frozenset({"egyincs-isolated-opportunity-type-v1"}))):
+        if value.get(key) in allowed:
+            safe[key] = value[key]
     for key in ("accepted", "rejected", "already_finalized", "snapshot_available"):
         candidate = value.get(key)
         if (type(candidate) is int and candidate >= 0) or type(candidate) is bool:
@@ -132,10 +138,14 @@ def _safe_summary(value):
 
 
 def _safe_event(code: str, **metadata) -> str:
-    allowed = {"event", "code", "run_id", "status", "operation", "persistence_status", "action", "count", "stop_reason"}
+    allowed = {"event", "code", "run_id", "status", "operation", "persistence_status", "action", "count", "stop_reason", "stage", "exception_type"}
     event = {"event": "airflow_ingestion", "code": code}
     for key, value in metadata.items():
         if key in allowed and isinstance(value, (str, int, bool)) and not isinstance(value, float):
+            if key == "stage" and value not in {"robots", "programs", "program_detail", "events", "event_detail", "other"}:
+                continue
+            if key == "exception_type" and value not in {"HTTPError", "ConnectionError", "Timeout", "PermissionError", "ValueError", "TypeError", "KeyError", "RuntimeError", "other"}:
+                continue
             event[key] = value
     return json.dumps(event, sort_keys=True)
 
@@ -234,7 +244,31 @@ def classify(exit_code: int, parsed: Parsed) -> tuple:
     if exit_code == 0:
         if not s:
             return "fail", "exit 0 but no JSON summary line was printed"
-        if s.get("status") != "completed":
+        allowed_isolated_rejection = (
+            s.get("operation") == "collection"
+            and s.get("run_id") == parsed.run_id
+            and s.get("source") == "egyincs"
+            and s.get("collection_scope") == "jobs"
+            and s.get("load_strategy") == "full"
+            and s.get("status") == "completed"
+            and s.get("stop_reason") == "source_exhausted"
+            and s.get("rejected") == 1
+            and s.get("rejection_policy") == "egyincs-isolated-opportunity-type-v1"
+            and s.get("persistence_status") == "finalized"
+            and s.get("accepted", -1) >= 0
+            and s.get("rejected") == 1
+            and s.get("counters", {}).get("received", 0) > 0
+            and s.get("counters", {}).get("invalid") == 1
+            and s.get("counters", {}).get("rejected") == 1
+            and s.get("counters", {}).get("received") == s.get("counters", {}).get("accepted", -1) + 1
+            and s.get("counters", {}).get("accepted") == s.get("accepted")
+            and s.get("counters", {}).get("source_accepted", -1) + 1
+                + s.get("counters", {}).get("duplicates", -1)
+                + s.get("counters", {}).get("unpublished", -1)
+                == s.get("counters", {}).get("fetched", -2)
+            and 1 / s.get("counters", {}).get("fetched", 1) <= 0.001
+        )
+        if s.get("status") != "completed" or (s.get("rejected", 0) and not allowed_isolated_rejection):
             return "fail", f"exit 0 but summary status is {s.get('status')!r}"
         if s.get("persistence_status") != "finalized":
             return "fail", f"completed but persistence_status is {s.get('persistence_status')!r}"
@@ -265,6 +299,7 @@ def _safe_source_diagnostic(line):
         "pagination_overlap",
         "egyincs_http_failure",
         "egyincs_invalid_record",
+        "itida_collection_failure",
     })
 
     parts = line.strip().split(" | ")
@@ -279,6 +314,22 @@ def _safe_source_diagnostic(line):
             return rule
 
     return None
+
+
+def _safe_itida_failure_event(line):
+    if "MATCHPOINT_SOURCE_DIAGNOSTIC rule_id=itida_collection_failure" not in line:
+        return None
+    fields = {}
+    for part in line.strip().split(" | ")[1:]:
+        key, separator, value = part.partition("=")
+        if separator and key in {"stage", "exception_type"}:
+            fields[key] = value
+    if "stage" not in fields or "exception_type" not in fields:
+        return None
+    event = json.loads(_safe_event("itida_collection_failure", **fields))
+    if set(event) != {"event", "code", "stage", "exception_type"}:
+        return None
+    return json.dumps(event, sort_keys=True)
 
 
 def run_collector(cmd, cwd=CODE_DIR, timeout_seconds=None, emit: Callable[[str], None] = print,
@@ -310,6 +361,12 @@ def run_collector(cmd, cwd=CODE_DIR, timeout_seconds=None, emit: Callable[[str],
             line = raw.rstrip("\n")
             diagnostic = _safe_source_diagnostic(line)
             if diagnostic is not None:
+                if diagnostic == "itida_collection_failure":
+                    event = _safe_itida_failure_event(line)
+                    if event is not None:
+                        emit(event)
+                        tail.append(event)
+                    continue
                 event = _safe_event(
                     "source_diagnostic",
                     action=diagnostic,
@@ -386,8 +443,14 @@ with psycopg.connect(host=os.environ["POSTGRES_HOST"], port=os.environ.get("POST
         row = cur.fetchone()
         print(json.dumps({"status": row[0] if row else None}))
     elif kind == "run_details":
-        cur.execute("SELECT run_id::text, source_name, collection_scope, status, contract_version, hash_version, "
-                    "metadata ->> 'load_strategy' AS load_strategy, started_at, finished_at FROM bronze.collection_runs WHERE run_id = %s",
+        cur.execute("SELECT r.run_id::text, r.source_name, r.collection_scope, r.status, r.contract_version, r.hash_version, "
+                    "r.metadata ->> 'load_strategy' AS load_strategy, r.started_at, r.finished_at, "
+                    "r.records_received, r.records_inserted, r.records_updated, r.records_unchanged, r.records_invalid, "
+                    "r.metadata -> 'rejection_acceptance' AS rejection_acceptance, "
+                    "(SELECT COUNT(*) FROM bronze.ingestion_observations o WHERE o.collection_run_id=r.run_id) AS observed_count, "
+                    "(SELECT COUNT(*) FROM bronze.invalid_records i WHERE i.collection_run_id=r.run_id) AS rejected_count, "
+                    "(SELECT COUNT(*) FROM bronze.invalid_records i WHERE i.collection_run_id=r.run_id AND i.record_payload->>'rejection_reason'='opportunity_type') AS opportunity_type_rejections "
+                    "FROM bronze.collection_runs r WHERE r.run_id = %s",
                     (arg1,))
         row = cur.fetchone()
         print(json.dumps({
@@ -396,6 +459,11 @@ with psycopg.connect(host=os.environ["POSTGRES_HOST"], port=os.environ.get("POST
             "load_strategy": row[6],
             "started_at": row[7].isoformat() if row[7] else None,
             "finished_at": row[8].isoformat() if row[8] else None,
+            "records_received": row[9], "records_inserted": row[10],
+            "records_updated": row[11], "records_unchanged": row[12],
+            "records_invalid": row[13], "rejection_acceptance": row[14],
+            "observed_count": row[15], "rejected_count": row[16],
+            "opportunity_type_rejections": row[17],
         } if row else None))
     elif kind == "checkpoint":
         cur.execute("SELECT count(*) FROM bronze.source_checkpoints WHERE source_name = %s AND collection_scope = %s",
@@ -488,6 +556,7 @@ def collect(unit_source: str, mode: str, endpoint: Optional[str], strategy: str,
             "status": s.get("status"), "stop_reason": s.get("stop_reason"),
             "accepted": s.get("accepted"), "rejected": s.get("rejected"),
             "persistence_status": s.get("persistence_status"), "counters": s.get("counters"),
+            "rejection_policy": s.get("rejection_policy"),
             "warehouse_status": db_status}
 
 

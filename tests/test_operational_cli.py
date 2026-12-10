@@ -91,6 +91,81 @@ def test_bronze_writer_rejects_retired_source_before_connect(monkeypatch):
         bronze.persist_collection([], source="bayt", scope="default", mode="html", strategy="full")
 
 
+def test_bronze_writer_finalizes_one_isolated_rejection_with_durable_policy_evidence(monkeypatch):
+    from scrapers.utils.invalid_records import InvalidRecord
+    calls = []
+    class Cursor:
+        def __init__(self): self.read_number = 0
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def execute(self, query, params=None): calls.append((query, params))
+        def fetchone(self):
+            self.read_number += 1
+            if self.read_number == 1:
+                return ("running", "egyincs", "jobs", "api", {"load_strategy": "full"})
+            if self.read_number == 2: return (0, 0, 0)
+            if self.read_number == 3: return (1,)
+            return None
+    class Connection:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def cursor(self): return Cursor()
+        def rollback(self): pytest.fail("valid isolated evidence should commit")
+        def close(self): pass
+    monkeypatch.setattr(bronze, "connect", Connection)
+    monkeypatch.setenv("REJECTION_FINGERPRINT_KEY", "test-only-rejection-fingerprint-key-32-bytes-minimum")
+    run_id = "00000000-0000-0000-0000-000000000099"
+    rejection = InvalidRecord(run_id=run_id, source_name="egyincs",
+        raw_payload={"id": 7, "endpoint": "jobs", "rejection_reason": "opportunity_type"},
+        error_type="ValueError", error_message="Invalid Egyincs record")
+    evidence = {"policy": "egyincs-isolated-opportunity-type-v1", "stop_reason": "source_exhausted",
+        "source_fetched": 1000, "source_accepted": 0, "source_invalid": 1,
+        "duplicates": 0, "unpublished": 999}
+    result = bronze.persist_collection([], source="egyincs", scope="jobs", mode="api", strategy="full",
+        status="completed", run_id=run_id, invalid_records=[rejection], completion_evidence=evidence)
+    assert result["status"] == "completed"
+    assert result["accepted"] == 0 and result["rejected"] == 1
+    assert result["counters"] == {"received": 1, "accepted": 0, "rejected": 1}
+    update = next(params for query, params in calls if "metadata=COALESCE" in query)
+    assert update[-2].adapted["rejection_acceptance"] == evidence
+
+
+def test_bronze_writer_rejection_counter_mismatch_rolls_back(monkeypatch):
+    from scrapers.utils.invalid_records import InvalidRecord
+    class Cursor:
+        def __init__(self): self.read_number = 0
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def execute(self, query, params=None): pass
+        def fetchone(self):
+            self.read_number += 1
+            if self.read_number == 1: return ("running", "egyincs", "jobs", "api", {"load_strategy": "full"})
+            if self.read_number == 2: return (0, 0, 0)
+            if self.read_number == 3: return (0,)
+            return None
+    class Connection:
+        rolled_back = False
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def cursor(self): return Cursor()
+        def rollback(self): self.rolled_back = True
+        def close(self): pass
+    conn = Connection()
+    monkeypatch.setattr(bronze, "connect", lambda: conn)
+    monkeypatch.setenv("REJECTION_FINGERPRINT_KEY", "test-only-rejection-fingerprint-key-32-bytes-minimum")
+    run_id = "00000000-0000-0000-0000-000000000099"
+    rejection = InvalidRecord(run_id=run_id, source_name="egyincs",
+        raw_payload={"id": 7, "endpoint": "jobs", "rejection_reason": "opportunity_type"},
+        error_type="ValueError", error_message="Invalid Egyincs record")
+    evidence = {"policy": "egyincs-isolated-opportunity-type-v1", "stop_reason": "source_exhausted",
+        "source_fetched": 1000, "source_accepted": 0, "source_invalid": 1,
+        "duplicates": 0, "unpublished": 999}
+    with pytest.raises(ValueError, match="counters do not reconcile"):
+        bronze.persist_collection([], source="egyincs", scope="jobs", mode="api", strategy="full",
+            status="completed", run_id=run_id, invalid_records=[rejection], completion_evidence=evidence)
+    assert conn.rolled_back
+
+
 def test_cli_forwards_rejections_with_authoritative_run_id(monkeypatch, capsys):
     monkeypatch.setenv("REJECTION_FINGERPRINT_KEY", "test-only-rejection-fingerprint-key-32-bytes-minimum")
     monkeypatch.setattr(bronze, "persist_running_run", lambda **kw: kw["run_id"])
@@ -139,6 +214,85 @@ def test_cli_forwards_rejections_with_authoritative_run_id(monkeypatch, capsys):
     result = json.loads(capsys.readouterr().out)
     assert result["rejected"] == 1
     assert result["stop_reason"] == "parsing_error"
+
+
+def test_only_exhausted_full_jobs_run_can_complete_with_authorized_rejection(monkeypatch, capsys):
+    from scrapers.utils.invalid_records import InvalidRecord
+
+    run_id = "00000000-0000-0000-0000-000000000099"
+    monkeypatch.setenv("REJECTION_FINGERPRINT_KEY", "test-only-rejection-fingerprint-key-32-bytes-minimum")
+    monkeypatch.setenv("MATCHPOINT_COLLECTION_RUN_ID", run_id)
+    monkeypatch.setattr(bronze, "persist_running_run", lambda **kw: kw["run_id"])
+    record = InvalidRecord(run_id=run_id, source_name="egyincs",
+        raw_payload={"id": 7, "endpoint": "jobs", "rejection_reason": "opportunity_type"},
+        error_type="ValueError", error_message="Invalid Egyincs record")
+    accepted_item = object()
+    scraper = SimpleNamespace(
+        run=lambda **kw: [accepted_item], stop_reason="source_exhausted", invalid_records=[record],
+        stats={"fetched": 1000, "accepted": 999, "invalid": 1, "duplicates": 0,
+               "unpublished": 0, "pages": 20, "company_enrichment_deferred": 0},
+        rejection_policy_satisfied=lambda: True,
+    )
+    def persist(opportunities, **kw):
+        assert kw["status"] == "completed"
+        assert kw["completion_evidence"]["policy"] == "egyincs-isolated-opportunity-type-v1"
+        assert kw["completion_evidence"]["stop_reason"] == "source_exhausted"
+        return {"run_id": run_id, "status": "completed", "accepted": 1, "rejected": 1,
+                "persistence_status": "finalized", "counters": {"received": 2}}
+    monkeypatch.setattr(main, "EgyincsScraper", lambda **kw: scraper)
+    monkeypatch.setattr(bronze, "persist_collection", persist)
+    assert main.main(["--source", "egyincs", "--endpoint", "jobs", "--storage", "postgres",
+                      "--load-strategy", "full"]) == [accepted_item]
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "completed"
+    assert result["rejection_policy"] == "egyincs-isolated-opportunity-type-v1"
+    assert result["counters"]["received"] == 2
+
+
+def test_rejection_does_not_complete_bounded_jobs_run(monkeypatch, capsys):
+    from scrapers.utils.invalid_records import InvalidRecord
+
+    run_id = "00000000-0000-0000-0000-000000000099"
+    monkeypatch.setenv("REJECTION_FINGERPRINT_KEY", "test-only-rejection-fingerprint-key-32-bytes-minimum")
+    monkeypatch.setenv("MATCHPOINT_COLLECTION_RUN_ID", run_id)
+    monkeypatch.setattr(bronze, "persist_running_run", lambda **kw: kw["run_id"])
+    record = InvalidRecord(run_id=run_id, source_name="egyincs",
+        raw_payload={"id": 7, "endpoint": "jobs", "rejection_reason": "opportunity_type"},
+        error_type="ValueError", error_message="Invalid Egyincs record")
+    scraper = SimpleNamespace(run=lambda **kw: [], stop_reason="source_exhausted",
+        invalid_records=[record], rejection_policy_satisfied=lambda: True,
+        stats={"fetched": 1000, "accepted": 999, "invalid": 1, "duplicates": 0,
+               "unpublished": 0, "pages": 1, "company_enrichment_deferred": 0})
+    monkeypatch.setattr(main, "EgyincsScraper", lambda **kw: scraper)
+    monkeypatch.setattr(bronze, "persist_collection", lambda *a, **kw: {
+        "run_id": run_id, "status": kw["status"], "accepted": 0, "rejected": 1,
+        "persistence_status": "finalized", "counters": {"received": 1}})
+    main.main(["--source", "egyincs", "--endpoint", "jobs", "--storage", "postgres",
+               "--load-strategy", "bounded", "--max-jobs", "5", "--max-pages", "1"])
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "partial"
+    assert result["stop_reason"] == "parsing_error"
+    assert result["rejection_policy"] is None
+
+
+def test_itida_late_traversal_failure_persists_partial_and_blocking_status(monkeypatch, capsys):
+    run_id = "00000000-0000-0000-0000-000000000099"
+    monkeypatch.setenv("REJECTION_FINGERPRINT_KEY", "test-only-rejection-fingerprint-key-32-bytes-minimum")
+    monkeypatch.setenv("MATCHPOINT_COLLECTION_RUN_ID", run_id)
+    monkeypatch.setattr(bronze, "persist_running_run", lambda **kw: kw["run_id"])
+    record = object()
+    scraper = SimpleNamespace(run=lambda **kw: [record], stop_reason="source_error", invalid_records=[], stats={})
+    def persist(opportunities, **kw):
+        assert opportunities == [record]
+        assert kw["status"] == "partial"
+        return {"run_id": run_id, "status": "partial", "accepted": 1, "rejected": 0,
+                "persistence_status": "finalized", "counters": {"received": 1}}
+    monkeypatch.setattr(main, "ITIDAScraper", lambda **kw: scraper)
+    monkeypatch.setattr(bronze, "persist_collection", persist)
+    assert main.main(["--source", "itida", "--storage", "postgres", "--load-strategy", "full"]) == [record]
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "partial"
+    assert result["stop_reason"] == "source_error"
 
 
 @pytest.mark.parametrize("endpoint", [None, "all"])

@@ -37,6 +37,41 @@ DEVPOST_REJECTION_REASONS = {
     "Missing hackathon description": "missing_description",
 }
 
+EGYINCS_REJECTION_REASONS = frozenset({
+    "opportunity_type", "title", "source_url", "source_id", "other_validation",
+})
+EGYINCS_REJECTION_POLICY_ID = "egyincs-isolated-opportunity-type-v1"
+
+
+def valid_egyincs_rejection_evidence(*, source, scope, strategy, opportunities,
+                                      invalid_records, evidence):
+    """Validate the narrow CLI-to-Bronze completion proof for one source-data rejection."""
+    if (source != "egyincs" or scope != "jobs" or strategy != "full"
+            or not isinstance(evidence, dict)
+            or evidence.get("policy") != EGYINCS_REJECTION_POLICY_ID
+            or evidence.get("stop_reason") != "source_exhausted"):
+        return False
+    numeric = ("source_fetched", "source_accepted", "source_invalid", "duplicates", "unpublished")
+    if any(type(evidence.get(key)) is not int or evidence[key] < 0 for key in numeric):
+        return False
+    fetched = evidence["source_fetched"]
+    if (fetched <= 0 or evidence["source_invalid"] != 1
+            or evidence["source_accepted"] != len(opportunities)
+            or evidence["source_invalid"] != len(invalid_records)
+            or fetched != sum(evidence[key] for key in numeric[1:])
+            or 1 / fetched > 0.001):
+        return False
+    if len(invalid_records) != 1:
+        return False
+    record = invalid_records[0]
+    return (
+        record.source_name == "egyincs"
+        and record.error_type == "ValueError"
+        and record.error_message == "Invalid Egyincs record"
+        and record.raw_payload.get("endpoint") == "jobs"
+        and record.raw_payload.get("rejection_reason") == "opportunity_type"
+    )
+
 
 @dataclass(frozen=True, slots=True)
 class SanitizedRejection:
@@ -181,6 +216,14 @@ class RejectionPolicy:
                 allowed_value(
                     raw.get("endpoint"),
                     {"jobs", "lp_course"},
+                ),
+            )
+
+            keep(
+                "rejection_reason",
+                allowed_value(
+                    raw.get("rejection_reason"),
+                    EGYINCS_REJECTION_REASONS,
                 ),
             )
 

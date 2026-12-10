@@ -297,6 +297,7 @@ class ITIDAScraper(BaseScraper):
         )
 
         identity = f"{page_type}:{slug}"
+        self._diagnostic_stage = "program_detail" if page_type == "program" else "event_detail"
 
         if identity in seen_ids:
             self.stats["duplicates"] += 1
@@ -381,6 +382,7 @@ class ITIDAScraper(BaseScraper):
 
             if opportunity is not None:
                 results.append(opportunity)
+                self._collected_results.append(opportunity)
 
         self.program_stop_reason = ("requested_limit" if limit_reached(len(results), limit)
                                     and len(seen_ids) < len(links) else "source_exhausted")
@@ -466,6 +468,7 @@ class ITIDAScraper(BaseScraper):
 
                 if opportunity is not None:
                     results.append(opportunity)
+                    self._collected_results.append(opportunity)
 
             if limit_reached(len(results), limit):
                 if (remaining is None or len(new_links) <= remaining) and self.extract_postback(soup, page + 1) is None:
@@ -511,23 +514,46 @@ class ITIDAScraper(BaseScraper):
             "unknown": 0
         }
 
-        self.load_robots()
+        self._diagnostic_stage = "robots"
+        self._collected_results = []
+        try:
+            self.load_robots()
 
-        seen_ids = set()
+            seen_ids = set()
 
-        program_limit = None if self.max_jobs is None else self.max_jobs // 2
+            self._diagnostic_stage = "programs"
+            program_limit = None if self.max_jobs is None else self.max_jobs // 2
+            programs = self.collect_programs(
+                program_limit,
+                seen_ids
+            )
 
-        programs = self.collect_programs(
-            program_limit,
-            seen_ids
-        )
-
-        event_limit = remaining_limit(self.max_jobs, len(programs))
-
-        events = self.collect_events(
-            event_limit,
-            seen_ids
-        )
+            self._diagnostic_stage = "events"
+            event_limit = remaining_limit(self.max_jobs, len(programs))
+            events = self.collect_events(
+                event_limit,
+                seen_ids
+            )
+        except Exception as error:
+            kind = type(error).__name__
+            if kind not in {"HTTPError", "ConnectionError", "Timeout", "PermissionError", "ValueError", "TypeError", "KeyError", "RuntimeError"}:
+                kind = "other"
+            stage = self._diagnostic_stage
+            if stage not in {"robots", "programs", "program_detail", "events", "event_detail"}:
+                stage = "other"
+            self.logger.error(
+                "MATCHPOINT_SOURCE_DIAGNOSTIC rule_id=itida_collection_failure"
+                " | stage=%s | exception_type=%s",
+                stage, kind,
+            )
+            # Keep records completed before a later traversal failure. The CLI
+            # persists these as partial evidence; source_error keeps the run
+            # blocking for operational handoff.
+            self.stop_reason = "source_error"
+            self.logger.info("ITIDA partial collection stats: %s", self.stats)
+            if self._collected_results:
+                return list(self._collected_results)
+            raise
 
         results = programs + events
 

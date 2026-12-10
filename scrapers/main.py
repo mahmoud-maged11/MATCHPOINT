@@ -174,8 +174,28 @@ def main(argv=None):
             run_registered = True
 
         opportunities = scraper.run(run_id=run_id) if run_id is not None else scraper.run()
+        source_stats = getattr(scraper, "stats", {})
         stop_reason = getattr(scraper, "stop_reason", "requested_limit")
-        if stop_reason == "source_exhausted" and getattr(scraper, "invalid_records", []):
+        eligible_rejections = (
+            args.source == "egyincs"
+            and args.load_strategy == "full"
+            and hasattr(scraper, "rejection_policy_satisfied")
+            and scraper.rejection_policy_satisfied()
+        )
+        rejection_completion = None
+        if eligible_rejections:
+            rejection_completion = {
+                "policy": "egyincs-isolated-opportunity-type-v1",
+                "stop_reason": stop_reason,
+                "source_fetched": source_stats.get("fetched", 0),
+                "source_accepted": source_stats.get("accepted", 0),
+                "source_invalid": source_stats.get("invalid", 0),
+                "duplicates": source_stats.get("duplicates", 0),
+                "unpublished": source_stats.get("unpublished", 0),
+            }
+        if (stop_reason == "source_exhausted"
+                and getattr(scraper, "invalid_records", [])
+                and not eligible_rejections):
             stop_reason = "parsing_error"
         if (
             args.source == "egyincs"
@@ -209,6 +229,7 @@ def main(argv=None):
                                           strategy=args.load_strategy, run_id=run_id,
                                           invalid_records=getattr(scraper, "invalid_records", []),
                                           status="completed" if stop_reason == "source_exhausted" else "partial",
+                                          completion_evidence=rejection_completion,
                                           **persistence_kwargs)
             run_id = evidence["run_id"]
         else:
@@ -219,8 +240,20 @@ def main(argv=None):
                                               ensure_ascii=False, indent=2), encoding="utf-8")
         if args.storage in {"postgres", "both"}:
             print(json.dumps({"operation": "collection", "source": args.source,
+                              "collection_scope": endpoint or "default",
+                              "load_strategy": args.load_strategy,
                               "stop_reason": stop_reason, "accepted": evidence["accepted"],
-                              "rejected": evidence.get("rejected", 0), **evidence}))
+                              "rejected": evidence.get("rejected", 0),
+                              "rejection_policy": "egyincs-isolated-opportunity-type-v1" if eligible_rejections else None,
+                              "counters": {"received": evidence.get("counters", {}).get("received", evidence.get("accepted", 0) + evidence.get("rejected", 0)),
+                                           "accepted": evidence["accepted"],
+                                           "rejected": evidence.get("rejected", 0),
+                                           "invalid": source_stats.get("invalid", 0),
+                                           "fetched": source_stats.get("fetched", 0),
+                                           "source_accepted": source_stats.get("accepted", 0),
+                                           "duplicates": source_stats.get("duplicates", 0),
+                                           "unpublished": source_stats.get("unpublished", 0),
+                                           "pages": source_stats.get("pages", 0)}, **evidence}))
         return opportunities
     except Exception as exc:
         # Finalize through an independent transaction; never expose raw exception text.

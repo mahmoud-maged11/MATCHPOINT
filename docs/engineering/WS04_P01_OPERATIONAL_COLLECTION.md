@@ -1,5 +1,23 @@
 # WS04-P01: Operational Collection and Checkpoint Compatibility
 
+## Current isolated acceptance checkpoint — 2026-12-10
+
+All six previous collector tasks exited 1 with summaries and run identities. Bronze retained six failed runs with ConnectionError and zero source listings. Both help-environment comparisons passed. No new collection has run.
+
+Confirmed blocker: the LocalExecutor scheduler had only two internal networks and no default route. Both networks remain internal; the scoped `tools/acceptance/airflow-collector-egress.override.yml` now provides a separate bridge attached only to the scheduler. No collector or image change was required. Protected services were not targeted for deployment. Network verification passed. Preflight found zero active DAG/Bronze runs, zero import errors, pool size two, manual-only scheduling and valid packaged provenance.
+
+The working branch remains `integration/airflow-final-acceptance` at `ead1d5f`; fetched main is `0c793192`. PR #45 is open and unmerged. Existing local work is preserved. The diagnostic image is temporary and must not be merged into production. Current changes are uncommitted and end-to-end acceptance remains pending user execution.
+
+Run locally with Windows PowerShell 5.1:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Users\Zalot\Graduation-Project-Airflow-Final\tools\acceptance\Invoke-AirflowFullAcceptance.ps1"
+```
+
+The script changes only Airflow operational run state and, through the approved DAGs, isolated business data/publication. It also writes a persistent run checkpoint and sanitized summary under the existing private acceptance directory. It does not deploy containers, rebuild images, alter networks/volumes/ports, touch production databases, edit Power BI, or change Git. Restarting resumes monitoring the deterministic run; failures are never automatically retriggered. The six failed Bronze runs are retained. The output includes all eight Section 21 statuses for all six phases; operational acceptance stays pending evidence review, even after successful DAG execution. Return the consolidated JSON summary for the next acceptance decision.
+
+
+
 Date: 2026-12-08
 
 ## 1. Objective
@@ -35,6 +53,35 @@ acceptance from component tests.
 ## 3. Implementation
 Created shared collection limit helpers.
 Updated Devpost, EgyIncs, Forasna, ITIDA, NTI and Wuzzuf API.
+
+## Authorized isolated EgyIncs Jobs rejection policy
+
+For a full EgyIncs `jobs` run only, a single source record rejected solely
+because its opportunity type is genuinely unclassifiable may coexist with a
+completed run when the source is exhausted, all accepted records are persisted,
+the rejected record is durably recorded in `bronze.invalid_records`, and every
+source and Bronze counter reconciles. The rejection count is capped at one and
+the rate at 0.1% of fetched source records; both limits apply. Bronze records
+only the allowlisted reason code `opportunity_type`, the sanitized exception
+classification, and the existing safe identity evidence. Raw payload and
+exception text remain excluded.
+
+This exception preserves valid source opportunities when one record lacks
+classifiable source metadata. It does not invent a taxonomy value or treat
+failed traversal as completion. Page/record caps, network failures, incomplete
+traversal, deferred enrichment, unexpected errors, non-type validation failures,
+counter mismatches, incomplete persistence, and any rejected incremental run
+remain blocking. Incremental checkpoint advancement continues to require zero
+rejections. The run stays `completed` only after the collector, transactional
+Bronze writer, Airflow runner, durable evidence check, existing gate, and
+`verify_operational_runs_v3` agree; the downstream handoff still contains all
+six active collection units.
+
+ITIDA now retains already completed in-memory program/event records when a
+later traversal stage throws. Those records are transactionally persisted with
+`source_error` and `partial` status; the original exception type and allowlisted
+failure stage are logged without the raw message. The strict gate continues to
+block that run and no downstream handoff is emitted.
 Fixed pagination, exhaustion and source stop-reason handling.
 Added legacy checkpoint normalization.
 

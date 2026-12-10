@@ -219,7 +219,7 @@ def persist_running_run(
 def persist_collection(
     opportunities, *, source, scope, mode, strategy,
     status="completed", run_id=None, invalid_records=(),
-    checkpoint=None, checkpoint_intent=None,
+    checkpoint=None, checkpoint_intent=None, completion_evidence=None,
 ):
     """Persist one collection atomically; return allowlisted evidence for Airflow."""
     if source not in ACTIVE_SOURCES:
@@ -240,7 +240,7 @@ def persist_collection(
     except (ValueError, TypeError, AttributeError) as exc:
         raise ValueError("collection run ID must be a UUID") from exc
     import os
-    from scrapers.storage.rejection_policy import RejectionPolicy
+    from scrapers.storage.rejection_policy import RejectionPolicy, valid_egyincs_rejection_evidence
 
     from scrapers.checkpoint_intent import CheckpointIntent
 
@@ -313,8 +313,25 @@ def persist_collection(
             if record.run_id != run_id or record.source_name != source:
                 raise ValueError("Invalid record run identity mismatch")
             rejections.append((record, policy.sanitize(record)))
-        if status == "completed":
+        if status == "completed" and not valid_egyincs_rejection_evidence(
+            source=source, scope=scope, strategy=strategy,
+            opportunities=opportunities, invalid_records=invalid_records,
+            evidence=completion_evidence,
+        ):
             status = "partial"
+
+    rejection_completion = None
+    if status == "completed" and invalid_records:
+        if not valid_egyincs_rejection_evidence(
+            source=source, scope=scope, strategy=strategy,
+            opportunities=opportunities, invalid_records=invalid_records,
+            evidence=completion_evidence,
+        ):
+            raise ValueError("completed rejection evidence is invalid")
+        rejection_completion = {key: completion_evidence[key] for key in (
+            "policy", "stop_reason", "source_fetched", "source_accepted",
+            "source_invalid", "duplicates", "unpublished",
+        )}
 
     if strategy == "incremental" and status == "completed" and normalized_checkpoint is None:
         raise ValueError("completed incremental persistence requires verified coverage")
@@ -521,12 +538,20 @@ def persist_collection(
                         (run_id,),
                     )
                     rejected = cur.fetchone()[0]
+                    received = len(opportunities) + len(invalid_records)
+                    accepted_count = inserted + updated + unchanged
+                    if status == "completed" and invalid_records:
+                        if (rejected != 1 or rejected != len(invalid_records)
+                                or accepted_count != len(opportunities)
+                                or received != accepted_count + rejected):
+                            raise ValueError("completed rejection persistence counters do not reconcile")
                     cur.execute(
                         "UPDATE bronze.collection_runs SET status=%s,finished_at=NOW(),"
                         "records_received=%s,records_inserted=%s,records_updated=%s,"
-                        "records_unchanged=%s,records_invalid=%s WHERE run_id=%s",
-                        (status, len(opportunities) + len(invalid_records),
-                         inserted, updated, unchanged, rejected, run_id),
+                        "records_unchanged=%s,records_invalid=%s,"
+                        "metadata=COALESCE(metadata,'{}'::jsonb) || %s WHERE run_id=%s",
+                        (status, received, inserted, updated, unchanged, rejected,
+                         Json({"rejection_acceptance": rejection_completion}) if rejection_completion else Json({}), run_id),
                     )
 
                     if normalized_checkpoint is not None:
@@ -611,7 +636,10 @@ def persist_collection(
 
             return {"run_id": run_id, "source_name": source, "collection_scope": scope, "status": status,
                     "contract_version": CONTRACT_VERSION, "hash_version": HASH_VERSION, "load_strategy": strategy,
-                    "accepted": inserted + updated + unchanged, "rejected": rejected, "persistence_status": "finalized"}
+                    "accepted": inserted + updated + unchanged, "rejected": rejected, "persistence_status": "finalized",
+                    "counters": {"received": len(opportunities) + len(invalid_records),
+                                 "accepted": inserted + updated + unchanged,
+                                 "rejected": rejected}}
         except Exception:
             conn.rollback()
             raise

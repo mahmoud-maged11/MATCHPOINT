@@ -77,6 +77,48 @@ def _validate_persisted_run(*, unit, result, persisted, expected_strategy):
         return "persisted hash version is incompatible"
     if persisted.get("load_strategy") != expected_strategy:
         return "persisted load strategy is incompatible"
+    rejected = result.get("rejected", 0)
+    if type(rejected) is not int or rejected < 0:
+        return "collector rejection count is invalid"
+    if rejected:
+        counters = result.get("counters")
+        proof = persisted.get("rejection_acceptance")
+        if (unit.source.id != "egyincs" or unit.endpoint != "jobs"
+                or expected_strategy != "full" or rejected != 1
+                or result.get("rejection_policy") != "egyincs-isolated-opportunity-type-v1"
+                or result.get("stop_reason") != "source_exhausted"
+                or not isinstance(counters, dict)
+                or counters.get("rejected") != 1
+                or counters.get("invalid") != 1
+                or counters.get("received") != result.get("accepted", -1) + 1
+                or type(counters.get("fetched")) is not int
+                or counters["fetched"] <= 0
+                or 1 / counters["fetched"] > 0.001
+                or counters.get("source_accepted", -1) + 1
+                    + counters.get("duplicates", -1)
+                    + counters.get("unpublished", -1) != counters["fetched"]):
+            return "isolated rejection does not satisfy the authorized source policy"
+        if (not isinstance(proof, dict)
+                or proof.get("policy") != "egyincs-isolated-opportunity-type-v1"
+                or proof.get("stop_reason") != "source_exhausted"
+                or proof.get("source_fetched") != counters["fetched"]
+                or proof.get("source_accepted") != counters["source_accepted"]
+                or proof.get("source_invalid") != 1
+                or proof.get("duplicates") != counters["duplicates"]
+                or proof.get("unpublished") != counters["unpublished"]):
+            return "durable rejection acceptance evidence is missing or inconsistent"
+        accepted = result.get("accepted")
+        persisted_accepted = sum(persisted.get(key, -1) for key in (
+            "records_inserted", "records_updated", "records_unchanged"))
+        if (type(accepted) is not int or persisted_accepted != accepted
+                or persisted.get("observed_count") != accepted
+                or persisted.get("records_received") != accepted + 1
+                or persisted.get("records_invalid") != 1
+                or persisted.get("rejected_count") != 1
+                or persisted.get("opportunity_type_rejections") != 1):
+            return "persisted rejection counters or durable reason do not reconcile"
+    elif persisted.get("records_invalid", 0) != 0 or persisted.get("rejected_count", 0) != 0:
+        return "persisted rejection evidence is missing from the collector result"
     return None
 
 

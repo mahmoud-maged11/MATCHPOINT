@@ -506,9 +506,9 @@ def test_empty_event_listing(scraper):
         event_listing=make_event_listing(slugs=())
     )
 
-    with pytest.raises(ValueError):
-
-        scraper.run()
+    results = scraper.run()
+    assert len(results) == 1
+    assert scraper.stop_reason == "source_error"
 
 
 @pytest.mark.parametrize(

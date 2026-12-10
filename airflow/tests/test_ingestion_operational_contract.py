@@ -7,7 +7,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "dags"))
 
-from matchpoint_ingestion import gate, registry
+from matchpoint_ingestion import gate, registry, runner
 from downstream_orchestration import REQUIRED_COLLECTION_UNITS
 
 
@@ -88,6 +88,117 @@ def test_complete_operational_handoff_is_explicitly_versioned():
     assert handoff["operational_contract_version"] == "matchpoint-operational-v3"
     assert len(handoff["bronze_run_ids"]) == 6
     assert set(handoff["sources"]) == {unit.key for unit in units}
+
+
+def test_single_authorized_egyincs_rejection_requires_durable_reconciled_evidence():
+    units = registry.all_units()
+    results, persisted = _complete_evidence(units)
+    result = results["egyincs.jobs"]
+    proof = {
+        "policy": "egyincs-isolated-opportunity-type-v1",
+        "stop_reason": "source_exhausted", "source_fetched": 1000,
+        "source_accepted": 999, "source_invalid": 1, "duplicates": 0,
+        "unpublished": 0,
+    }
+    result.update({
+        "accepted": 1, "rejected": 1, "stop_reason": "source_exhausted",
+        "rejection_policy": proof["policy"],
+        "counters": {"received": 2, "accepted": 1, "rejected": 1, "invalid": 1,
+                     "fetched": 1000, "source_accepted": 999, "duplicates": 0,
+                     "unpublished": 0},
+    })
+    persisted["egyincs.jobs"].update({
+        "records_received": 2, "records_inserted": 1, "records_updated": 0,
+        "records_unchanged": 0, "records_invalid": 1,
+        "observed_count": 1, "rejected_count": 1,
+        "opportunity_type_rejections": 1, "rejection_acceptance": proof,
+    })
+    handoff = gate.build_gate_result(
+        params={"sources": list(registry.SOURCES), "endpoints": ["jobs", "lp_course"], "load_strategy": "full"},
+        results=results, persisted_runs=persisted, still_running=[],
+        workflow_run_id="test-authorized-rejection", logical_date=None, git_sha="a" * 40,
+    )
+    assert handoff["ready_for_dbt"] is True
+    assert handoff["sources"]["egyincs.jobs"]["rejected"] == 1
+
+
+@pytest.mark.parametrize("mutation", ["missing_proof", "wrong_reason_count", "rate", "bad_counter"])
+def test_authorized_rejection_evidence_fails_closed(mutation):
+    units = registry.all_units()
+    results, persisted = _complete_evidence(units)
+    result = results["egyincs.jobs"]
+    proof = {"policy": "egyincs-isolated-opportunity-type-v1", "stop_reason": "source_exhausted",
+             "source_fetched": 1000, "source_accepted": 999, "source_invalid": 1,
+             "duplicates": 0, "unpublished": 0}
+    result.update({"accepted": 1, "rejected": 1, "stop_reason": "source_exhausted",
+                   "rejection_policy": proof["policy"],
+                   "counters": {"received": 2, "accepted": 1, "rejected": 1, "invalid": 1,
+                                "fetched": 1000, "source_accepted": 999,
+                                "duplicates": 0, "unpublished": 0}})
+    persisted["egyincs.jobs"].update({"records_received": 2, "records_inserted": 1,
+        "records_updated": 0, "records_unchanged": 0, "records_invalid": 1,
+        "observed_count": 1, "rejected_count": 1, "opportunity_type_rejections": 1,
+        "rejection_acceptance": proof})
+    if mutation == "missing_proof":
+        persisted["egyincs.jobs"].pop("rejection_acceptance")
+    elif mutation == "wrong_reason_count":
+        persisted["egyincs.jobs"]["opportunity_type_rejections"] = 0
+    elif mutation == "rate":
+        result["counters"]["fetched"] = 999
+    elif mutation == "bad_counter":
+        persisted["egyincs.jobs"]["records_received"] = 3
+    with pytest.raises(gate.GateClosed, match="gate closed"):
+        gate.build_gate_result(
+            params={"sources": list(registry.SOURCES), "endpoints": ["jobs", "lp_course"], "load_strategy": "full"},
+            results=results, persisted_runs=persisted, still_running=[],
+            workflow_run_id="test-rejection-negative", logical_date=None, git_sha="b" * 40,
+        )
+
+
+def test_late_itida_traversal_partial_blocks_downstream_handoff():
+    units = registry.all_units()
+    results, persisted = _complete_evidence(units)
+    results["itida"].update({"status": "partial", "stop_reason": "source_error"})
+    persisted["itida"]["status"] = "partial"
+    with pytest.raises(gate.GateClosed, match="gate closed"):
+        gate.build_gate_result(
+            params={"sources": list(registry.SOURCES), "endpoints": ["jobs", "lp_course"], "load_strategy": "full"},
+            results=results, persisted_runs=persisted, still_running=[],
+            workflow_run_id="test-itida-partial-blocked", logical_date=None, git_sha="c" * 40,
+        )
+
+
+def test_airflow_runner_accepts_only_reconciled_authorized_rejection_summary():
+    summary = {
+        "run_id": str(uuid4()), "operation": "collection", "source": "egyincs",
+        "collection_scope": "jobs", "load_strategy": "full", "status": "completed",
+        "stop_reason": "source_exhausted", "persistence_status": "finalized",
+        "accepted": 1, "rejected": 1,
+        "rejection_policy": "egyincs-isolated-opportunity-type-v1",
+        "counters": {"received": 2, "accepted": 1, "rejected": 1, "invalid": 1,
+                     "fetched": 1000, "source_accepted": 999, "duplicates": 0, "unpublished": 0},
+    }
+    parsed = runner.Parsed(run_id=summary["run_id"], summary=runner._safe_summary(summary))
+    assert runner.classify(0, parsed)[0] == "success"
+    summary["counters"]["fetched"] = 999
+    parsed = runner.Parsed(run_id=summary["run_id"], summary=runner._safe_summary(summary))
+    assert runner.classify(0, parsed)[0] == "fail"
+
+
+def test_itida_failure_diagnostic_emits_only_allowlisted_stage_and_exception_type():
+    line = ("MATCHPOINT_SOURCE_DIAGNOSTIC rule_id=itida_collection_failure"
+            " | stage=program_detail | exception_type=KeyError"
+            " | private=raw-source-message")
+    event = runner._safe_itida_failure_event(line)
+    assert event is not None
+    assert '"stage": "program_detail"' in event
+    assert '"exception_type": "KeyError"' in event
+    assert "raw-source-message" not in event
+    invalid = runner._safe_itida_failure_event(
+        "MATCHPOINT_SOURCE_DIAGNOSTIC rule_id=itida_collection_failure"
+        " | stage=private-url | exception_type=ValueError"
+    )
+    assert invalid is None
 
 
 def test_selected_subset_cannot_become_operationally_ready():
