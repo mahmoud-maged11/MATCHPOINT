@@ -73,6 +73,8 @@ def validate(args, parser, incremental_window=None, *, validation_only=False):
             "max_pages": args.max_pages,
             "endpoint": args.endpoint or "all",
         }
+        if args.load_strategy == "full" and args.endpoint == "jobs":
+            collector_kwargs["optional_company_enrichment"] = True
         if incremental_window is not None:
             collector_kwargs["incremental_window"] = incremental_window
 
@@ -202,6 +204,10 @@ def main(argv=None, *, cli_exit_contract=False):
             and getattr(scraper, "stats", {}).get(
                 "company_enrichment_deferred", 0
             ) > 0
+            and not (args.load_strategy == "full" and args.endpoint == "jobs"
+                     and getattr(scraper, "optional_company_enrichment", False)
+                     and source_stats.get("company_enrichment_optional", -1)
+                         == source_stats.get("company_enrichment_deferred", 0))
         ):
             stop_reason = "source_error"
 

@@ -440,10 +440,32 @@ def persist_collection(
                                     "Incomplete Devpost observation would erase known description"
                                 )
 
+                        observed_payload = None
+                        if (source == "egyincs" and scope == "jobs" and strategy == "full"
+                                and item.organization is None
+                                and item.raw_payload.get("company_enrichment_status") == "authorization_unavailable"):
+                            observed_payload = item.model_dump(mode="json")
+                            cur.execute(
+                                "SELECT organization, raw_payload #>> '{raw_payload,company_id}', source_opportunity_id "
+                                "FROM bronze.source_listings WHERE source_name=%s AND source_identity_key=%s FOR UPDATE",
+                                (source, f"id:{identifier}"),
+                            )
+                            previous_company = cur.fetchone()
+                            current_company_id = item.raw_payload.get("company_id")
+                            if (previous_company is not None and previous_company[0]
+                                    and current_company_id is not None
+                                    and previous_company[1] == str(current_company_id)
+                                    and previous_company[2] == identifier):
+                                item = item.model_copy(update={
+                                    "organization": previous_company[0],
+                                    "raw_payload": {**item.raw_payload,
+                                        "organization_value_origin": "previous_same_company_observation"},
+                                })
+
                         data = item.model_dump(mode="json")
                         normalized = {k: v for k, v in data.items() if k != "source_url"}
                         normalized["source_url"] = str(item.source_url)
-                        payload = item.model_dump(mode="json")
+                        payload = observed_payload if observed_payload is not None else item.model_dump(mode="json")
                         content_hash = generate_content_hash(item)
                         cur.execute(
                             "INSERT INTO bronze.source_listings (source_name, source_opportunity_id, source_identity_key, source_url, "

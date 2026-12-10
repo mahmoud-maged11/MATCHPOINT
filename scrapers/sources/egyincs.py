@@ -59,6 +59,7 @@ class EgyincsScraper(BaseScraper):
         max_pages=10,
         endpoint="all",
         incremental_window=None,
+        optional_company_enrichment=False,
     ):
 
         validate_limit(max_jobs, "max_jobs")
@@ -83,6 +84,9 @@ class EgyincsScraper(BaseScraper):
             if endpoint not in {"jobs", "lp_course"}:
                 raise ValueError("Incremental collection requires one endpoint")
 
+        if type(optional_company_enrichment) is not bool or (optional_company_enrichment and (endpoint != "jobs" or incremental_window is not None)):
+            raise ValueError("Optional enrichment requires non-incremental Jobs collection")
+        self.optional_company_enrichment = optional_company_enrichment
         self.incremental_window = incremental_window
         self.pagination_evidence = None
 
@@ -406,7 +410,13 @@ class EgyincsScraper(BaseScraper):
                         break
 
                     if self.stats["company_enrichment_deferred"] > deferred_before:
-                        continue
+                        if not self.optional_company_enrichment:
+                            continue
+                        opportunity = opportunity.model_copy(update={"raw_payload": {
+                            **opportunity.raw_payload,
+                            "company_enrichment_status": "authorization_unavailable",
+                        }})
+                        self.stats["company_enrichment_optional"] += 1
 
                     if company_name:
 
@@ -467,8 +477,12 @@ class EgyincsScraper(BaseScraper):
             or received != (self.stats.get("accepted", 0) + rejected
                             + self.stats.get("duplicates", 0)
                             + self.stats.get("unpublished", 0))
-            or self.stats.get("company_enrichment_deferred", 0) != 0
-            or self.stats.get("company_access_failures", 0) != 0
+            or (self.stats.get("company_enrichment_deferred", 0) != 0
+                and not (self.optional_company_enrichment
+                         and self.stats.get("company_enrichment_optional", 0)
+                             == self.stats.get("company_enrichment_deferred", 0)))
+            or (self.stats.get("company_access_failures", 0) != 0
+                and not self.optional_company_enrichment)
         ):
             return False
         return all(
@@ -515,6 +529,7 @@ class EgyincsScraper(BaseScraper):
             "unknown_status": 0,
             "company_access_failures": 0,
             "company_enrichment_deferred": 0,
+            "company_enrichment_optional": 0,
             "jobs": 0,
             "lp_course": 0,
         }
