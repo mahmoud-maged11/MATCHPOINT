@@ -20,6 +20,9 @@ def diagnostic():
 
 
 if __name__=='__main__':
-    with contextlib.redirect_stdout(io.StringIO()),contextlib.redirect_stderr(io.StringIO()):result=diagnostic()
+    try:
+        with contextlib.redirect_stdout(io.StringIO()),contextlib.redirect_stderr(io.StringIO()):result=diagnostic()
+    except Exception:
+        result={'connectivity':'failed','stage':'cleanup','exception_type':'other','database_writes':0}
     print(json.dumps(result,sort_keys=True))
     raise SystemExit(0 if result['connectivity']=='passed' else 2)
