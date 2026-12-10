@@ -87,7 +87,7 @@ public sealed class ClickHouseInsightsRepository(ClickHouseAnalyticsClient clien
     public async Task<IReadOnlyList<SourceInsightDto>> GetSourcesAsync(CancellationToken cancellationToken = default)
     {
         var release = await RequiredRelease(cancellationToken);
-        return await client.QueryAsync<SourceInsightDto>($"SELECT source_name AS SourceName, source_display_name AS SourceDisplayName, source_authority_rank AS SourceAuthorityRank, total_source_listings AS TotalSourceListings, canonical_opportunities_contributed AS CanonicalOpportunitiesContributed, primary_canonical_opportunities AS PrimaryCanonicalOpportunities, multi_source_listings AS MultiSourceListings, primary_active_opportunities AS PrimaryActiveOpportunities FROM {client.Table(release, "mart_opportunities_by_source")} WHERE is_active_collection = true ORDER BY source_authority_rank ASC", cancellationToken);
+        return await client.QueryAsync<SourceInsightDto>($"SELECT source_name AS SourceName, source_display_name AS SourceDisplayName, source_authority_rank AS SourceAuthorityRank, total_source_listings AS TotalSourceListings, canonical_opportunities_contributed AS CanonicalOpportunitiesContributed, primary_canonical_opportunities AS PrimaryCanonicalOpportunities, multi_source_listings AS MultiSourceListings, primary_active_opportunities AS PrimaryActiveOpportunities FROM {client.Table(release, "mart_opportunities_by_source")} WHERE is_analytics_eligible = true ORDER BY source_authority_rank ASC", cancellationToken);
     }
 
     private async Task<ClickHouseRelease> RequiredRelease(CancellationToken cancellationToken) => await client.GetActiveReleaseAsync(cancellationToken) ?? throw new InvalidOperationException("ClickHouse active release is unavailable.");
