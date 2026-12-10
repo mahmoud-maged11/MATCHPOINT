@@ -792,11 +792,11 @@ def _verify_recovery_coverage(
             sys.modules[name] = previous
 
 
-ACTIVE_OPERATIONAL_CONTRACT_VERSION = "matchpoint-operational-v3"
+ACTIVE_OPERATIONAL_CONTRACT_VERSION = "matchpoint-operational-v4"
 ACTIVE_OPERATIONAL_UNITS = {
     ("wuzzuf", "default"),
     ("egyincs", "jobs"), ("egyincs", "lp_course"),
-    ("itida", "default"), ("nti", "default"), ("devpost", "default"),
+    ("nti", "default"), ("devpost", "default"),
 }
 OPERATIONAL_EVIDENCE_MAX_AGE = timedelta(hours=72)
 
@@ -810,10 +810,10 @@ def _verify_operational_coverage(pg, *, contract_version, run_ids):
     except (TypeError, ValueError, AttributeError):
         raise ValueError("Invalid operational run identity") from None
     if len(normalized) != len(ACTIVE_OPERATIONAL_UNITS) or len(set(normalized)) != len(ACTIVE_OPERATIONAL_UNITS) or any(UUID(x).int == 0 for x in normalized):
-        raise ValueError("Exactly six unique operational run IDs are required")
+        raise ValueError("Exactly five unique operational run IDs are required")
     with pg.cursor() as cursor:
         cursor.execute(
-            "SELECT matchpoint_evidence.verify_operational_runs_v3(%s::uuid[])",
+            "SELECT matchpoint_evidence.verify_operational_runs_v4(%s::uuid[])",
             (normalized,),
         )
         result = cursor.fetchone()

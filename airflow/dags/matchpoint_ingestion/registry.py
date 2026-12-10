@@ -11,7 +11,7 @@ from typing import Optional, Tuple
 
 # Handoff contract values (declared by the downstream owners; they are NOT read back from the database).
 HANDOFF_SCHEMA_VERSION = 2
-OPERATIONAL_CONTRACT_VERSION = "matchpoint-operational-v3"
+OPERATIONAL_CONTRACT_VERSION = "matchpoint-operational-v4"
 CONTRACT_VERSION = "3.0.0"
 HASH_VERSION = 1
 SOURCE_DAG_ID = "ingestion_sources"
@@ -62,7 +62,6 @@ SOURCES = {
         Source("egyincs", "api", "incremental", 6, 480, endpoints=("jobs", "lp_course")),
         Source("wuzzuf", "api", "full", 24, 360),
         Source("devpost", "api", "full", 24, 120),
-        Source("itida", "live", "full", 24, 120),
         Source("nti", "live", "full", 24, 120),
     )
 }

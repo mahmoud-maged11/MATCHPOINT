@@ -1,5 +1,5 @@
 source_name,source_display_name,source_authority_rank,collection_approach,is_active_collection,is_current_opportunity_eligible,is_analytics_eligible
-itida,ITIDA,1,sharepoint_html_aspnet,true,true,true
+itida,ITIDA,1,sharepoint_html_aspnet,false,true,true
 nti,NTI,2,html_dynamic_course_discovery,true,true,true
 un_volunteers,UN Volunteers,3,json_api_search_and_details,false,false,false
 devpost,Devpost,4,api_and_html_enrichment,true,true,true

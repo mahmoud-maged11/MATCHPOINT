@@ -243,7 +243,7 @@ def test_adapter_requires_ready_handoff_and_rejects_coercion(ready_for_dbt):
     conf = {
         "workflow_run_id": "upstream-logical-run",
         "handoff_schema_version": 2,
-        "operational_contract_version": "matchpoint-operational-v3",
+        "operational_contract_version": "matchpoint-operational-v4",
         "ready_for_dbt": ready_for_dbt,
         "load_strategy": "full",
         "all_sources_complete": True,
@@ -319,7 +319,7 @@ def test_adapter_rejects_non_finalized_handoff_unit():
     conf = {
         "workflow_run_id": "upstream-logical-run",
         "handoff_schema_version": 2,
-        "operational_contract_version": "matchpoint-operational-v3",
+        "operational_contract_version": "matchpoint-operational-v4",
         "ready_for_dbt": True,
         "load_strategy": "full",
         "all_sources_complete": True,
@@ -432,7 +432,7 @@ def test_operational_contract_matches_registry_and_builds_exact_evidence_command
     }
     assert active_sources == module.REQUIRED_SOURCE_NAMES
     assert active_units == module.REQUIRED_COLLECTION_UNITS
-    assert len(unit_rows) == 6
+    assert len(unit_rows) == 5
     assert {"bayt", "un_volunteers"}.isdisjoint(active_sources)
     assert {"bayt", "un_volunteers"}.issubset(
         {source for source, _ in module.HISTORICAL_RECOVERY_REQUIRED_UNITS}
@@ -449,11 +449,12 @@ def test_operational_contract_matches_registry_and_builds_exact_evidence_command
         for key in node.value.keys
         if isinstance(key, ast.Constant) and isinstance(key.value, str)
     }
-    assert source_config_keys == active_sources | {'forasna'}
+    assert source_config_keys == active_sources | {'forasna', 'itida'}
     from scrapers.source_config import SOURCE_CONFIGS
     assert SOURCE_CONFIGS['forasna'].enabled is False
+    assert SOURCE_CONFIGS['itida'].enabled is False
     assert {name for name, config in SOURCE_CONFIGS.items() if config.enabled} == active_sources
-    assert SUPPORTED_SOURCES == active_sources
+    assert SUPPORTED_SOURCES == active_sources | {'itida'}
     scraper_main = ast.parse((ROOT / "scrapers" / "main.py").read_text(encoding="utf-8"))
     source_choices = {
         item.value for node in ast.walk(scraper_main)
@@ -468,9 +469,9 @@ def test_operational_contract_matches_registry_and_builds_exact_evidence_command
         for item in keyword.value.elts
         if isinstance(item, ast.Constant) and isinstance(item.value, str)
     }
-    assert source_choices == active_sources
+    assert source_choices == active_sources | {'itida'}
 
-    run_ids = [str(uuid4()) for _ in range(6)]
+    run_ids = [str(uuid4()) for _ in range(5)]
     command = module.build_loader_command(
         config,
         "release_operational",
@@ -480,7 +481,7 @@ def test_operational_contract_matches_registry_and_builds_exact_evidence_command
         operational_run_ids=run_ids,
     )
     assert command.count("--operational-contract-version") == 1
-    assert command.count("--operational-run-id") == 6
+    assert command.count("--operational-run-id") == 5
     assert command[-2:] == ["--operational-run-id", run_ids[-1]]
     assert "--historical-recovery-policy" not in command
     assert "--fresh-run-id" not in command

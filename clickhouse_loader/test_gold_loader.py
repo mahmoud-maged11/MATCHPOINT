@@ -44,9 +44,9 @@ class DiagnosticTests(unittest.TestCase):
             def fetchone(self): return (False,)
         cursor = Cursor()
         with self.assertRaises(ValueError):
-            gold_loader._verify_operational_coverage(SimpleNamespace(cursor=lambda: cursor), contract_version=ACTIVE_OPERATIONAL_CONTRACT_VERSION, run_ids=[f"00000000-0000-4000-8000-{i:012d}" for i in range(1, 7)])
-        self.assertIn("matchpoint_evidence.verify_operational_runs_v3(%s::uuid[])", cursor.sql)
-        self.assertEqual(len(cursor.params[0]), 6)
+            gold_loader._verify_operational_coverage(SimpleNamespace(cursor=lambda: cursor), contract_version=ACTIVE_OPERATIONAL_CONTRACT_VERSION, run_ids=[f"00000000-0000-4000-8000-{i:012d}" for i in range(1, 6)])
+        self.assertIn("matchpoint_evidence.verify_operational_runs_v4(%s::uuid[])", cursor.sql)
+        self.assertEqual(len(cursor.params[0]), 5)
 
     def test_outlier_date_preserves_exact_value(self):
         from gold_loader import Column
@@ -281,8 +281,8 @@ class FakePostgres:
                 units = {(row[1], row[2]) for row in rows}
 
                 valid = (
-                    len(ids) == 6
-                    and len(rows) == 6
+                    len(ids) == 5
+                    and len(rows) == 5
                     and units == ACTIVE_OPERATIONAL_UNITS
                     and {str(row[0]) for row in rows} == ids
                     and all(
@@ -362,7 +362,7 @@ class LoaderContractTests(unittest.TestCase):
         ]
         return run_ids, rows
 
-    def test_operational_evidence_accepts_exact_six_fresh_units(self):
+    def test_operational_evidence_accepts_exact_five_fresh_units(self):
         run_ids, rows = self._operational_evidence()
         pg = FakePostgres()
         pg.collection_run_rows = rows
@@ -373,9 +373,9 @@ class LoaderContractTests(unittest.TestCase):
             run_ids=run_ids,
         )
 
-        self.assertEqual(coverage, ["complete", ACTIVE_OPERATIONAL_CONTRACT_VERSION, 6, 6, None, True])
+        self.assertEqual(coverage, ["complete", ACTIVE_OPERATIONAL_CONTRACT_VERSION, 5, 5, None, True])
         self.assertEqual(len(pg.calls), 1)
-        self.assertIn("matchpoint_evidence.verify_operational_runs_v3", pg.calls[0][0])
+        self.assertIn("matchpoint_evidence.verify_operational_runs_v4", pg.calls[0][0])
 
     def test_loader_operational_units_match_versioned_seed(self):
         from pathlib import Path
@@ -391,7 +391,7 @@ class LoaderContractTests(unittest.TestCase):
             for row in rows
         }
         self.assertEqual(seeded_units, ACTIVE_OPERATIONAL_UNITS)
-        self.assertEqual(len(rows), 6)
+        self.assertEqual(len(rows), 5)
 
     def test_operational_evidence_rejects_invalid_membership_and_freshness(self):
         from copy import deepcopy
@@ -1494,11 +1494,11 @@ class LoaderContractTests(unittest.TestCase):
     def test_json_null_is_not_empty_array(self):
         self.assertIsNone(json_value(None))
         self.assertEqual(json_value([]), "[]")
-        self.assertEqual(json.loads(json_value({"مدينة": "القاهرة"})), {"مدينة": "القاهرة"})
+        self.assertEqual(json.loads(json_value({"Ù…Ø¯ÙŠÙ†Ø©": "Ø§Ù„Ù‚Ø§Ù‡Ø±Ø©"})), {"Ù…Ø¯ÙŠÙ†Ø©": "Ø§Ù„Ù‚Ø§Ù‡Ø±Ø©"})
 
     def test_json_fingerprint_is_unicode_and_order_stable(self):
-        self.assertEqual(row_fingerprint(["القاهرة", Decimal("1.20")]),
-                         row_fingerprint(["القاهرة", Decimal("1.20")]))
+        self.assertEqual(row_fingerprint(["Ø§Ù„Ù‚Ø§Ù‡Ø±Ø©", Decimal("1.20")]),
+                         row_fingerprint(["Ø§Ù„Ù‚Ø§Ù‡Ø±Ø©", Decimal("1.20")]))
 
     def test_decimal_fingerprint_is_scale_independent_and_exact(self):
         self.assertEqual(row_fingerprint([Decimal("2")]), row_fingerprint([Decimal("2.00")]))
@@ -1606,7 +1606,7 @@ class LoaderContractTests(unittest.TestCase):
         _, rows, columns, _ = pointer
         values = rows[0]
         self.assertEqual(values[columns.index('operational_contract_version')], ACTIVE_OPERATIONAL_CONTRACT_VERSION)
-        self.assertEqual(values[columns.index('operational_collection_units')], 6)
+        self.assertEqual(values[columns.index('operational_collection_units')], 5)
         self._assert_publication_lock_protocol(self, pg)
 
     def test_operational_publication_lock_loss_after_validation_prevents_pointer_mutation(self):

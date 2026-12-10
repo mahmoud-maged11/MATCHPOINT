@@ -38,15 +38,14 @@ def _complete_evidence(units):
     return results, persisted
 
 
-def test_active_registry_is_exactly_five_sources_and_six_units():
+def test_active_registry_is_exactly_four_sources_and_five_units():
     assert set(registry.SOURCES) == {
         "devpost",
         "wuzzuf",
         "egyincs",
-        "itida",
         "nti",
     }
-    assert len(registry.all_units()) == 6
+    assert len(registry.all_units()) == 5
     assert frozenset(
         (unit.source.id, unit.endpoint or "default") for unit in registry.all_units()
     ) == REQUIRED_COLLECTION_UNITS
@@ -55,12 +54,11 @@ def test_active_registry_is_exactly_five_sources_and_six_units():
         "wuzzuf",
         "egyincs.jobs",
         "egyincs.lp_course",
-        "itida",
         "nti",
     }
 
 
-@pytest.mark.parametrize("retired", ["bayt", "un_volunteers", "amideast", "unknown"])
+@pytest.mark.parametrize("retired", ["itida", "bayt", "un_volunteers", "amideast", "unknown"])
 def test_retired_or_unknown_source_selection_fails_closed(retired):
     with pytest.raises(gate.GateClosed, match="retired or unsupported"):
         gate.selected_units({"sources": [retired], "endpoints": ["jobs", "lp_course"]})
@@ -85,8 +83,8 @@ def test_complete_operational_handoff_is_explicitly_versioned():
 
     assert handoff["ready_for_dbt"] is True
     assert handoff["handoff_schema_version"] == registry.HANDOFF_SCHEMA_VERSION
-    assert handoff["operational_contract_version"] == "matchpoint-operational-v3"
-    assert len(handoff["bronze_run_ids"]) == 6
+    assert handoff["operational_contract_version"] == "matchpoint-operational-v4"
+    assert len(handoff["bronze_run_ids"]) == 5
     assert set(handoff["sources"]) == {unit.key for unit in units}
 
 
@@ -155,11 +153,11 @@ def test_authorized_rejection_evidence_fails_closed(mutation):
         )
 
 
-def test_late_itida_traversal_partial_blocks_downstream_handoff():
+def test_any_required_active_partial_blocks_downstream_handoff():
     units = registry.all_units()
     results, persisted = _complete_evidence(units)
-    results["itida"].update({"status": "partial", "stop_reason": "source_error"})
-    persisted["itida"]["status"] = "partial"
+    results["nti"].update({"status": "partial", "stop_reason": "source_error"})
+    persisted["nti"]["status"] = "partial"
     with pytest.raises(gate.GateClosed, match="gate closed"):
         gate.build_gate_result(
             params={"sources": list(registry.SOURCES), "endpoints": ["jobs", "lp_course"], "load_strategy": "full"},

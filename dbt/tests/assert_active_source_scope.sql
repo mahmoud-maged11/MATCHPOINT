@@ -1,20 +1,18 @@
 WITH expected_sources(source_name) AS (
     VALUES
         ('wuzzuf'), ('egyincs'),
-        ('itida'), ('nti'), ('devpost')
+        ('nti'), ('devpost')
 ),
 actual_sources AS (
     SELECT source_name
     FROM {{ ref('supported_sources') }}
     WHERE is_active_collection
-       OR is_current_opportunity_eligible
 ),
 expected_units(source_name, collection_scope) AS (
     VALUES
         ('wuzzuf', 'default'),
         ('egyincs', 'jobs'),
         ('egyincs', 'lp_course'),
-        ('itida', 'default'),
         ('nti', 'default'),
         ('devpost', 'default')
 ),
@@ -41,7 +39,7 @@ UNION ALL
 SELECT 'active source eligibility flags disagree', source_name, NULL::TEXT
 FROM {{ ref('supported_sources') }}
 WHERE is_active_collection IS DISTINCT FROM
-          (source_name IN ('wuzzuf', 'egyincs', 'itida', 'nti', 'devpost'))
+          (source_name IN ('wuzzuf', 'egyincs', 'nti', 'devpost'))
    OR is_current_opportunity_eligible IS DISTINCT FROM
           (source_name IN ('wuzzuf', 'egyincs', 'itida', 'nti', 'devpost'))
 UNION ALL

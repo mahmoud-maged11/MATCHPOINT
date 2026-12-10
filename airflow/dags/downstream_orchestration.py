@@ -46,7 +46,7 @@ from matchpoint_process_tree import (
 
 
 SUPPORTED_DBT_TARGETS = frozenset({"dev", "test"})
-ACTIVE_OPERATIONAL_CONTRACT_VERSION = "matchpoint-operational-v3"
+ACTIVE_OPERATIONAL_CONTRACT_VERSION = "matchpoint-operational-v4"
 HISTORICAL_RECOVERY_CONTRACT_VERSION = "bayt-recovery-v1"
 DEFAULT_SUBPROCESS_TIMEOUT_SECONDS = 1800.0
 SUBPROCESS_TERMINATION_TIMEOUT_SECONDS = 10.0
@@ -54,7 +54,6 @@ MAX_CAPTURED_OUTPUT_CHARS = 64 * 1024
 REQUIRED_SOURCE_NAMES = frozenset({
     "wuzzuf",
     "egyincs",
-    "itida",
     "nti",
     "devpost",
 })
@@ -65,7 +64,6 @@ REQUIRED_COLLECTION_UNITS = frozenset({
     ("wuzzuf", "default"),
     ("egyincs", "jobs"),
     ("egyincs", "lp_course"),
-    ("itida", "default"),
     ("nti", "default"),
     ("devpost", "default"),
 })
@@ -491,7 +489,7 @@ def build_loader_command(
         except (ValueError, TypeError, AttributeError):
             raise ConfigurationError("Invalid operational run identity") from None
         if len(normalized) != len(REQUIRED_COLLECTION_UNITS) or len(set(normalized)) != len(REQUIRED_COLLECTION_UNITS):
-            raise ConfigurationError("Operational contract requires six unique run IDs")
+            raise ConfigurationError("Operational contract requires five unique run IDs")
         if any(UUID(value).int == 0 for value in normalized):
             raise ConfigurationError("Operational run identity is invalid")
         command.extend(("--operational-contract-version", operational_contract_version))

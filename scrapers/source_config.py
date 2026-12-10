@@ -44,7 +44,7 @@ SOURCE_CONFIGS = {
 
     "itida": SourceConfig(
         base_url="https://itida.gov.eg",
-        enabled=True,
+        enabled=False,
     ),
 
     "nti": SourceConfig(

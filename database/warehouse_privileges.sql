@@ -84,7 +84,8 @@ TO matchpoint_serving;
 
 GRANT EXECUTE ON FUNCTION
     matchpoint_evidence.verify_operational_runs(uuid[]),
-    matchpoint_evidence.verify_operational_runs_v3(uuid[])
+    matchpoint_evidence.verify_operational_runs_v3(uuid[]),
+    matchpoint_evidence.verify_operational_runs_v4(uuid[])
 TO matchpoint_serving;
 
 -- Migration registry is administrator-managed.
