@@ -110,3 +110,13 @@ Detailed records live in `troubleshooting/`. Status reflects available evidence 
 - MP-WS07-P00-004: Browser test separation and missing live guard. RESOLVED.
 - MP-WS07-P00-005: Generated validation artifact tracking risk. RESOLVED.
 - MP-WS07-P00-006: Production frontend integration. PENDING separate acceptance.
+
+## Remaining work and live acceptance findings - 2026-12-10
+
+| ID | Issue | Status |
+|---|---|---|
+| MP-REMAIN-001 | Local workstation lacks .NET 10 SDK (`dotnet --list-sdks` empty) and Docker/Docker Compose | OPEN; blocks `dotnet test MatchPoint.slnx`, `dotnet ef database update`, and full Docker stack run (`WS06-P02` tests, `WS06-P05`, `WS07-P05`) |
+| MP-REMAIN-002 | Prior local-only worktrees `Graduation-Project-WS06-P00-Security` and `Graduation-Project-WS07-P01` were absent on this machine | `WS07-P01` rebuilt fresh on `feature/ws07-p01-profile-dashboard`; `feature/ws06-p00-security-followup` remains absent here |
+| MP-REMAIN-003 | `frontend/.env.example` pointed to `http://localhost:5000` instead of `5086` (`launchSettings.json`) or `8080` (Docker container) | FIXED on `feature/ws07-p05-analytics-acceptance` |
+| MP-REMAIN-004 | Warehouse provisioning order between `docker-compose.yml` `warehouse-init` dbt service and PostgreSQL backup restore (`backend/docs/setup.md`) | NEEDS-CONFIRMATION during live Docker stack run |
+| MP-REMAIN-005 | ClickHouse env mismatch (`ClickHouseAnalyticsClient.cs` fallback `CLICKHOUSE_DATABASE` vs `.env.example` `CLICKHOUSE_DB`; backend Compose service omits `ClickHouse__*` vars so PostgreSQL fallback is active) | NEEDS-CONFIRMATION if ClickHouse consumer path is enabled in Docker |

@@ -92,6 +92,22 @@ See [requests.http](../requests.http) and `/swagger` for full request/response e
 - **Taxonomy:** `GET /api/v1/skills`, `GET /api/v1/categories`
 - **Opportunities:** `GET /api/v1/opportunities`, `GET /api/v1/opportunities/filters`, `GET /api/v1/opportunities/{id}`, `GET /api/v1/opportunities/{id}/sources`
 - **Recommendations:** `GET /api/v1/recommendations`, `GET /api/v1/opportunities/{id}/match`, `GET /api/v1/opportunities/{id}/skill-gap`
+- **Learning:** `GET /api/v1/learning`, `GET /api/v1/learning/{id}`, `GET /api/v1/learning/{id}/sources`
 - **Saved:** `GET /api/v1/users/me/saved`, `GET|PUT|DELETE /api/v1/users/me/saved/{id}`
 - **Insights:** `GET /api/v1/insights/{overview,skills,organizations,categories,locations,trends,work-modes,sources}`
 - **Data Pulse:** `GET /api/v1/data-pulse`, `GET /api/v1/data-pulse/{sources,freshness}`
+
+### Learning Endpoints
+
+All Learning endpoints require `Authorization: Bearer <access_token>` (`401` when missing or invalid) and restrict results to Gold warehouse records where `opportunity_type = "training"` and `is_operationally_eligible = TRUE`.
+
+- **`GET /api/v1/learning`**
+  - **Query parameters:** `q` (optional search string), `category` (repeatable category key), `source` (repeatable source name), `work_mode` (repeatable work mode), `page` (default `1`, min `1`), `page_size` (default `20`, range `1..50`), `sort` (`newest` default, `relevance`, `recently_collected`).
+  - **Response (`200 OK`):** `ApiResponse<PagedResult<OpportunitySummaryDto>>`. Empty results return `200 OK` with `items: []`, `total: 0`, `has_next_page: false`.
+  - **Nullability:** `work_modes`, `employment_types`, `categories`, `required_skills`, `applicant_eligibility_raw`, `dates.deadline`, `dates.deadline_raw`, `dates.deadline_precision`, and `salary.*` are explicitly serialized as `null` when not provided by the source.
+- **`GET /api/v1/learning/{id}`**
+  - **Response (`200 OK`):** `ApiResponse<OpportunityDetailDto>` when the record exists and `opportunity_type = "training"`.
+  - **Error (`404 Not Found`):** `error.code = "LEARNING_OPPORTUNITY_NOT_FOUND"` when `{id}` does not exist or belongs to a non-training opportunity.
+- **`GET /api/v1/learning/{id}/sources`**
+  - **Response (`200 OK`):** `ApiResponse<OpportunitySourceDetailDto[]>` listing source enrollment URLs when the record exists and `opportunity_type = "training"`.
+  - **Error (`404 Not Found`):** `error.code = "LEARNING_OPPORTUNITY_NOT_FOUND"` when `{id}` does not exist or belongs to a non-training opportunity.
