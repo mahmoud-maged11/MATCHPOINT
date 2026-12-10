@@ -34,15 +34,21 @@ try:
 finally:
  s.rollback();s.close()
 '@
-$runtimeProbe = @'
+$collectorRuntimeProbe = @'
 import inspect,json
 from scrapers.sources.itida import ITIDAScraper
 from scrapers.storage.rejection_policy import valid_egyincs_rejection_evidence
-from matchpoint_ingestion.runner import _safe_itida_failure_event
 source=inspect.getsource(ITIDAScraper.scrape)
 assert '_collected_results' in source and callable(valid_egyincs_rejection_evidence)
+assert inspect.getfile(ITIDAScraper).startswith('/opt/matchpoint/')
+print(json.dumps({'updated_itida_collector':True}))
+'@
+$airflowRuntimeProbe = @'
+import inspect,json
+from matchpoint_ingestion.runner import _safe_itida_failure_event
 assert callable(_safe_itida_failure_event)
-print(json.dumps({'updated_collector_and_airflow_diagnostics':True}))
+assert inspect.getfile(_safe_itida_failure_event).startswith('/opt/airflow/dags/')
+print(json.dumps({'updated_airflow_diagnostics':True}))
 '@
 
 function Get-RunState([string]$RunId) {
@@ -53,8 +59,12 @@ function Get-RunState([string]$RunId) {
 
 $exists = & docker inspect --type container --format '{{.State.Running}}' $SchedulerContainer 2>$null
 if ($LASTEXITCODE -ne 0 -or $exists -ne 'true') { throw 'existing_airflow_scheduler_not_running' }
-$runtimeStatus = & docker exec $SchedulerContainer python -c $runtimeProbe 2>$null
-if ($LASTEXITCODE -ne 0 -or [string]$runtimeStatus -notmatch '"updated_collector_and_airflow_diagnostics": true') {
+$collectorStatus = & docker exec $SchedulerContainer /opt/collectors-venv/bin/python -c $collectorRuntimeProbe 2>$null
+if ($LASTEXITCODE -ne 0 -or [string]$collectorStatus -notmatch '"updated_itida_collector": true') {
+    throw 'itida_validation_collector_image_not_updated'
+}
+$airflowStatus = & docker exec $SchedulerContainer python -c $airflowRuntimeProbe 2>$null
+if ($LASTEXITCODE -ne 0 -or [string]$airflowStatus -notmatch '"updated_airflow_diagnostics": true') {
     throw 'itida_validation_runtime_image_not_updated'
 }
 
