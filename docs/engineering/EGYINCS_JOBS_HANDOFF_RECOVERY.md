@@ -19,7 +19,23 @@ offline container with read-only source mounts. The container verified
 that the CLI, Bronze, EgyIncs and ITIDA modules resolved under
 `/tmp/current`. These tests establish offline behavior only.
 
-## Proposed recovery adapter
+## Implemented recovery adapter
+
+The Jobs task accepts an explicit runtime binding through
+`MATCHPOINT_EXISTING_JOBS_RUN`. Its JSON fields are `workflow_run_id`,
+`bronze_run_id`, `attempt_started_at`, and `attempt_finished_at`.
+Authorize the binding only after independently verifying the original
+task attempt's UUID against trusted Airflow evidence. The attempt window
+is an additional check and cannot establish ownership by itself.
+A configured but mismatched binding fails Jobs before collection.
+
+The adapter supports the authorized single-rejection full Jobs case.
+It reads Bronze in a read-only transaction, validates the proof against
+the runner and existing gate validator, and returns the usual task result.
+Optional traversal metrics that Bronze did not retain are omitted.
+Thirteen focused tests passed in a disposable offline container using
+read-only mounts of the current recovery package and test. Live ownership,
+freshness and the three successful units still require preflight checks.
 
 Use an explicitly authorized recovery operation for the existing Jobs task
 instance. An adapter on that task's normal execution path would accept a
@@ -35,9 +51,8 @@ Use the same runner predicate and the existing v4 gate. A successful adapter
 invocation would return its validated result through Airflow's normal task
 execution and XCom path. Missing, stale or inconsistent evidence must fail
 closed. The existing snapshot recovery command finalizes persistence and
-does not supply this task result. The adapter must be implemented and tested
-before clearing any task, including tests for wrong attempts, stale evidence,
-conflicting UUIDs and replay of the exact completed attempt. The three
+does not supply this task result. Before clearing any task, verify the
+deployed adapter and the binding against the original attempt. The three
 previously successful task results must pass the original gate checks at the
 time of recovery.
 

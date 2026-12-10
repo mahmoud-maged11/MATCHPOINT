@@ -21,7 +21,7 @@ from airflow.sdk import DAG, Param, TaskGroup, get_current_context, task
 from airflow.sdk.exceptions import AirflowFailException, AirflowSkipException
 from airflow.providers.standard.operators.trigger_dagrun import TriggerDagRunOperator
 
-from matchpoint_ingestion import gate as gate_logic, registry, runner
+from matchpoint_ingestion import existing_run, gate as gate_logic, registry, runner
 
 from pathlib import Path
 from downstream_orchestration import (
@@ -96,6 +96,11 @@ with DAG(
         if strategy == "recurring":
             strategy = src.recurring_strategy
         try:
+            binding = os.environ.get("MATCHPOINT_EXISTING_JOBS_RUN")
+            if binding is not None and (source_id, endpoint) == ("egyincs", "jobs"):
+                return existing_run.recover(
+                    binding, workflow_run_id=ctx["dag_run"].run_id, strategy=strategy,
+                )
             return runner.collect(
                 source_id, src.mode, endpoint, strategy, p["max_jobs"], p["max_pages"],
                 registry.BOUNDED_TIMEOUT_MINUTES, src.full_timeout_minutes,

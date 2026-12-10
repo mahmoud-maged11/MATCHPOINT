@@ -440,6 +440,7 @@ with psycopg.connect(host=os.environ["POSTGRES_HOST"], port=os.environ.get("POST
                      password=os.environ["POSTGRES_PASSWORD"], connect_timeout=10,
                      application_name="matchpoint_airflow") as conn:
     cur = conn.cursor()
+    cur.execute("SET TRANSACTION READ ONLY")
     if kind == "run_status":
         cur.execute("SELECT status FROM bronze.collection_runs WHERE run_id = %s", (arg1,))
         row = cur.fetchone()
