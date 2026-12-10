@@ -52,45 +52,132 @@ print(json.dumps({'updated_airflow_diagnostics':True}))
 '@
 
 function Get-RunState([string]$RunId) {
-    $raw = $probe | & docker exec -i $SchedulerContainer python - $RunId 2>$null
-    if ($LASTEXITCODE -ne 0) { throw 'itida_validation_status_probe_failed' }
-    try { return ($raw | ConvertFrom-Json) } catch { throw 'itida_validation_status_invalid' }
+    $result = Invoke-DockerCommand -Arguments @('exec', '-i', $SchedulerContainer, 'python', '-', $RunId) -StandardInput $probe
+    $exitCode = $result.ExitCode
+    if ($exitCode -ne 0) { throw "itida_validation_status_probe_failed_exit_$exitCode" }
+    try { return ($result.StandardOutput | ConvertFrom-Json) } catch { throw 'itida_validation_status_invalid' }
 }
 
-$exists = & docker inspect --type container --format '{{.State.Running}}' $SchedulerContainer 2>$null
-if ($LASTEXITCODE -ne 0 -or $exists -ne 'true') { throw 'existing_airflow_scheduler_not_running' }
-$collectorStatus = & docker exec $SchedulerContainer /opt/collectors-venv/bin/python -c $collectorRuntimeProbe 2>$null
-if ($LASTEXITCODE -ne 0 -or [string]$collectorStatus -notmatch '"updated_itida_collector": true') {
+function ConvertTo-WindowsProcessArgument([string]$Argument) {
+    if ($Argument.Length -gt 0 -and $Argument -notmatch '[\s"]') { return $Argument }
+    $builder = New-Object System.Text.StringBuilder
+    [void]$builder.Append([char]34)
+    $backslashes = 0
+    foreach ($character in $Argument.ToCharArray()) {
+        if ($character -eq [char]92) { $backslashes++; continue }
+        if ($character -eq [char]34) {
+            for ($i = 0; $i -lt (2 * $backslashes + 1); $i++) { [void]$builder.Append([char]92) }
+            [void]$builder.Append([char]34)
+            $backslashes = 0
+            continue
+        }
+        for ($i = 0; $i -lt $backslashes; $i++) { [void]$builder.Append([char]92) }
+        $backslashes = 0
+        [void]$builder.Append($character)
+    }
+    for ($i = 0; $i -lt (2 * $backslashes); $i++) { [void]$builder.Append([char]92) }
+    [void]$builder.Append([char]34)
+    return $builder.ToString()
+}
+
+function Invoke-DockerCommand {
+    param(
+        [Parameter(Mandatory = $true)][string[]]$Arguments,
+        [AllowNull()][string]$StandardInput
+    )
+    $dockerPath = (Get-Command docker.exe -ErrorAction Stop).Source
+    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $startInfo.FileName = $dockerPath
+    $startInfo.Arguments = (($Arguments | ForEach-Object { ConvertTo-WindowsProcessArgument $_ }) -join ' ')
+    $startInfo.UseShellExecute = $false
+    $startInfo.CreateNoWindow = $true
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+    $hasInput = $PSBoundParameters.ContainsKey('StandardInput') -and $null -ne $StandardInput
+    $startInfo.RedirectStandardInput = $hasInput
+
+    $process = New-Object System.Diagnostics.Process
+    $process.StartInfo = $startInfo
+    if (-not $process.Start()) { throw 'docker_process_start_failed' }
+    $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+    $stderrTask = $process.StandardError.ReadToEndAsync()
+    if ($hasInput) {
+        $process.StandardInput.Write($StandardInput)
+        $process.StandardInput.Close()
+    }
+    $process.WaitForExit()
+    $exitCode = $process.ExitCode
+    $stdout = $stdoutTask.GetAwaiter().GetResult()
+    $stderr = $stderrTask.GetAwaiter().GetResult()
+    $process.Dispose()
+    return [pscustomobject]@{ ExitCode = $exitCode; StandardOutput = $stdout; StandardError = $stderr }
+}
+
+function Get-SanitizedExceptionType([string]$StandardError) {
+    $allowed = @('AirflowException','DagNotFound','DagRunAlreadyExists','OperationalError','InterfaceError',
+        'DBAPIError','SQLAlchemyError','TimeoutError','ConnectionError','PermissionError','FileNotFoundError',
+        'ValueError','TypeError','RuntimeError','SystemExit','OSError','Exception')
+    $matches = [regex]::Matches($StandardError, '(?m)^\s*([A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception))(?::|$)')
+    if ($matches.Count -eq 0) { return 'unknown' }
+    $name = ($matches[$matches.Count - 1].Groups[1].Value -split '\.')[-1]
+    if ($allowed -contains $name) { return $name }
+    return 'other'
+}
+
+$containerCheck = Invoke-DockerCommand -Arguments @('inspect', '--type', 'container', '--format', '{{.State.Running}}', $SchedulerContainer)
+$containerExitCode = $containerCheck.ExitCode
+if ($containerExitCode -ne 0 -or $containerCheck.StandardOutput.Trim() -ne 'true') { throw 'existing_airflow_scheduler_not_running' }
+$collectorCheck = Invoke-DockerCommand -Arguments @('exec', $SchedulerContainer, '/opt/collectors-venv/bin/python', '-c', $collectorRuntimeProbe)
+$collectorExitCode = $collectorCheck.ExitCode
+if ($collectorExitCode -ne 0 -or $collectorCheck.StandardOutput -notmatch '"updated_itida_collector": true') {
     throw 'itida_validation_collector_image_not_updated'
 }
-$airflowStatus = & docker exec $SchedulerContainer python -c $airflowRuntimeProbe 2>$null
-if ($LASTEXITCODE -ne 0 -or [string]$airflowStatus -notmatch '"updated_airflow_diagnostics": true') {
+$airflowCheck = Invoke-DockerCommand -Arguments @('exec', $SchedulerContainer, 'python', '-c', $airflowRuntimeProbe)
+$airflowExitCode = $airflowCheck.ExitCode
+if ($airflowExitCode -ne 0 -or $airflowCheck.StandardOutput -notmatch '"updated_airflow_diagnostics": true') {
     throw 'itida_validation_runtime_image_not_updated'
 }
 
 if (-not (Test-Path -LiteralPath $checkpointDirectory -PathType Container)) {
     New-Item -ItemType Directory -Path $checkpointDirectory -Force | Out-Null
 }
-if (Test-Path -LiteralPath $checkpoint -PathType Leaf) {
+$checkpointExists = Test-Path -LiteralPath $checkpoint -PathType Leaf
+if ($checkpointExists) {
     if ([IO.File]::ReadAllText($checkpoint).Trim() -ne $runId) { throw 'itida_checkpoint_identity_invalid' }
-    Write-Output 'EXECUTION=RESUME_MONITORING_ONLY'
-} else {
-    $existing = Get-RunState $runId
+}
+$existing = Get-RunState $runId
+if (-not $checkpointExists) {
     $stream = [IO.File]::Open($checkpoint, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
     try {
         $bytes = [Text.Encoding]::UTF8.GetBytes($runId)
         $stream.Write($bytes, 0, $bytes.Length)
     } finally { $stream.Dispose() }
-    if ($existing.state -eq 'not_found') {
-        $conf = @{ sources = @('itida'); endpoints = @(); load_strategy = 'full'; allow_bootstrap = $false } |
-            ConvertTo-Json -Compress -Depth 5
-        $null = & docker exec $SchedulerContainer airflow dags trigger ingestion_sources `
-            --run-id $runId --conf $conf 2>$null
-        if ($LASTEXITCODE -ne 0) { throw 'itida_trigger_unconfirmed_checkpoint_prevents_retrigger' }
+}
+if ($existing.state -eq 'not_found') {
+    $conf = @{ sources = @('itida'); endpoints = @(); load_strategy = 'full'; allow_bootstrap = $false } |
+        ConvertTo-Json -Compress -Depth 5
+    $trigger = Invoke-DockerCommand -Arguments @('exec', $SchedulerContainer, 'airflow', 'dags', 'trigger',
+        'ingestion_sources', '--run-id', $runId, '--conf', $conf)
+    $triggerExitCode = $trigger.ExitCode
+    $afterTrigger = Get-RunState $runId
+    if ($afterTrigger.state -eq 'not_found' -and $triggerExitCode -ne 0) {
+        $exceptionType = Get-SanitizedExceptionType $trigger.StandardError
+        throw "itida_trigger_failed_exit_${triggerExitCode}_$exceptionType`_checkpoint_preserved"
+    }
+    if ($afterTrigger.state -eq 'not_found') {
+        for ($attempt = 0; $attempt -lt 5 -and $afterTrigger.state -eq 'not_found'; $attempt++) {
+            Start-Sleep -Seconds 2
+            $afterTrigger = Get-RunState $runId
+        }
+    }
+    if ($afterTrigger.state -eq 'not_found') { throw 'itida_trigger_not_visible_checkpoint_preserved_no_retrigger' }
+    if ($triggerExitCode -eq 0) {
         Write-Output 'EXECUTION=TRIGGERED_ITIDA_ONLY'
     } else {
         Write-Output 'EXECUTION=EXISTING_RUN_MONITORING_ONLY'
     }
+} else {
+    Write-Output 'EXECUTION=EXISTING_RUN_MONITORING_ONLY'
 }
 
 Write-Output "ITIDA_ACCEPTANCE_RUN_ID=$runId"
