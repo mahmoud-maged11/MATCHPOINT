@@ -10,6 +10,7 @@
 - Default strategy is recurring; bounded acceptance remains explicitly selectable.
 """
 from __future__ import annotations
+import os as _schedule_os
 
 import os
 import hashlib
@@ -53,7 +54,9 @@ SOURCE_IDS = list(registry.SOURCES)
 with DAG(
     dag_id="ingestion_sources",
     description="Collect all sources into Bronze with bounded or full loads, then gate.",
-    schedule="0 2 * * *",
+    schedule=None if _schedule_os.environ.get(
+        "MATCHPOINT_INGESTION_MANUAL_ONLY", "false"
+    ).lower() == "true" else "0 2 * * *",
     render_template_as_native_obj=True,
     start_date=pendulum.datetime(2026, 1, 1, tz="UTC"),
     catchup=False,
