@@ -360,3 +360,19 @@ def test_recurring_rejects_invalid_evidence(scenario):
     else:
         with pytest.raises(gate.GateClosed):
             gate.build_gate_result(**kwargs)
+
+
+def test_itida_request_stage_and_category_are_allowlisted():
+    for stage in ("event_listing_get", "event_page_post"):
+        event = runner._safe_itida_failure_event(
+            "MATCHPOINT_SOURCE_DIAGNOSTIC rule_id=itida_collection_failure"
+            f" | stage={stage} | exception_type=ConnectionError"
+            " | connection_category=connection_error | private=secret")
+        assert stage in event
+        assert '"connection_category": "connection_error"' in event
+        assert "secret" not in event
+    event = runner._safe_itida_failure_event(
+        "MATCHPOINT_SOURCE_DIAGNOSTIC rule_id=itida_collection_failure"
+        " | stage=event_page_post | exception_type=ConnectionError"
+        " | connection_category=secret-url")
+    assert "secret-url" not in event

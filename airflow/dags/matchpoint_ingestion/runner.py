@@ -138,13 +138,15 @@ def _safe_summary(value):
 
 
 def _safe_event(code: str, **metadata) -> str:
-    allowed = {"event", "code", "run_id", "status", "operation", "persistence_status", "action", "count", "stop_reason", "stage", "exception_type"}
+    allowed = {"event", "code", "run_id", "status", "operation", "persistence_status", "action", "count", "stop_reason", "stage", "exception_type", "connection_category"}
     event = {"event": "airflow_ingestion", "code": code}
     for key, value in metadata.items():
         if key in allowed and isinstance(value, (str, int, bool)) and not isinstance(value, float):
-            if key == "stage" and value not in {"robots", "programs", "program_detail", "events", "event_detail", "other"}:
+            if key == "stage" and value not in {"robots", "programs", "program_detail", "events", "event_detail", "event_listing_get", "event_page_post", "other"}:
                 continue
             if key == "exception_type" and value not in {"HTTPError", "ConnectionError", "Timeout", "PermissionError", "ValueError", "TypeError", "KeyError", "RuntimeError", "other"}:
+                continue
+            if key == "connection_category" and value not in {"connection_error", "timeout", "not_connection"}:
                 continue
             event[key] = value
     return json.dumps(event, sort_keys=True)
@@ -322,12 +324,12 @@ def _safe_itida_failure_event(line):
     fields = {}
     for part in line.strip().split(" | ")[1:]:
         key, separator, value = part.partition("=")
-        if separator and key in {"stage", "exception_type"}:
+        if separator and key in {"stage", "exception_type", "connection_category"}:
             fields[key] = value
     if "stage" not in fields or "exception_type" not in fields:
         return None
     event = json.loads(_safe_event("itida_collection_failure", **fields))
-    if set(event) != {"event", "code", "stage", "exception_type"}:
+    if not {"event", "code", "stage", "exception_type"}.issubset(event):
         return None
     return json.dumps(event, sort_keys=True)
 

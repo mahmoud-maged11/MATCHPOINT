@@ -278,6 +278,7 @@ class ITIDAScraper(BaseScraper):
 
         self.check_access(self.EVENTS_URL)
 
+        self._diagnostic_stage = "event_page_post"
         response = self.client.post(
             self.EVENTS_URL,
             data=payload,
@@ -396,6 +397,7 @@ class ITIDAScraper(BaseScraper):
         if limit == 0:
             return results
 
+        self._diagnostic_stage = "event_listing_get"
         html = self.fetch_html(
             self.EVENTS_URL
         )
@@ -539,12 +541,13 @@ class ITIDAScraper(BaseScraper):
             if kind not in {"HTTPError", "ConnectionError", "Timeout", "PermissionError", "ValueError", "TypeError", "KeyError", "RuntimeError"}:
                 kind = "other"
             stage = self._diagnostic_stage
-            if stage not in {"robots", "programs", "program_detail", "events", "event_detail"}:
+            if stage not in {"robots", "programs", "program_detail", "events", "event_detail", "event_listing_get", "event_page_post"}:
                 stage = "other"
+            category = "connection_error" if isinstance(error, requests.ConnectionError) else "timeout" if isinstance(error, requests.Timeout) else "not_connection"
             self.logger.error(
                 "MATCHPOINT_SOURCE_DIAGNOSTIC rule_id=itida_collection_failure"
-                " | stage=%s | exception_type=%s",
-                stage, kind,
+                " | stage=%s | exception_type=%s | connection_category=%s",
+                stage, kind, category,
             )
             # Keep records completed before a later traversal failure. The CLI
             # persists these as partial evidence; source_error keeps the run

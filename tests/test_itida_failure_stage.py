@@ -27,7 +27,7 @@ def test_itida_reports_allowlisted_failure_stage(monkeypatch, failing_stage, exp
         assert len(messages) == 1
         template, args = messages[0]
         assert "itida_collection_failure" in template
-        assert args == (expected, "KeyError")
+        assert args == (expected, "KeyError", "not_connection")
         assert "private-key" not in template
     finally:
         scraper.client.close()
@@ -58,6 +58,30 @@ def test_later_event_detail_failure_retains_completed_program_and_event(monkeypa
         assert result[1].organization == "ITIDA"
         assert scraper.stop_reason == "source_error"
         assert scraper.stats["accepted"] == 2
-        assert messages[0][1] == ("event_detail", "KeyError")
+        assert messages[0][1] == ("event_detail", "KeyError", "not_connection")
+    finally:
+        scraper.client.close()
+
+
+@pytest.mark.parametrize("stage", ["event_listing_get", "event_page_post"])
+def test_connection_diagnostic_preserves_partial_and_privacy(monkeypatch, stage):
+    import requests
+    scraper = ITIDAScraper()
+    messages = []
+    monkeypatch.setattr(scraper.logger, "error", lambda template, *args: messages.append((template, args)))
+    monkeypatch.setattr(scraper, "load_robots", lambda: None)
+    def programs(*_):
+        scraper._collected_results.append("accepted-sentinel")
+        return ["accepted-sentinel"]
+    def events(*_):
+        scraper._diagnostic_stage = stage
+        raise requests.ConnectionError("secret-url-token")
+    monkeypatch.setattr(scraper, "collect_programs", programs)
+    monkeypatch.setattr(scraper, "collect_events", events)
+    try:
+        assert scraper.scrape() == ["accepted-sentinel"]
+        assert scraper.stop_reason == "source_error"
+        assert messages[0][1] == (stage, "ConnectionError", "connection_error")
+        assert "secret-url-token" not in str(messages)
     finally:
         scraper.client.close()
