@@ -106,7 +106,9 @@ function Invoke-DockerCommand {
 
 
 function Invoke-Probe([string]$Mode, [string]$RunId) {
-    $result = Invoke-DockerCommand -Arguments @('exec', '-i', $scheduler, 'python', '-', $Mode, $RunId) -StandardInput $probe
+    $arguments = @('exec', '-i', $scheduler, 'python', '-', $Mode)
+    if ($Mode -eq 'status') { $arguments += $RunId }
+    $result = Invoke-DockerCommand -Arguments $arguments -StandardInput $probe
     $exitCode = $result.ExitCode
     if ($exitCode -ne 0) { throw 'readiness_or_status_probe_failed' }
     $raw = $result.StandardOutput
