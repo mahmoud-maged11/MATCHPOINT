@@ -94,7 +94,7 @@ def validate(args, parser, incremental_window=None, *, validation_only=False):
     return mode, scraper
 
 
-def main(argv=None):
+def main(argv=None, *, cli_exit_contract=False):
     parser = build_parser()
     args = parser.parse_args(argv)
 
@@ -254,6 +254,8 @@ def main(argv=None):
                                            "duplicates": source_stats.get("duplicates", 0),
                                            "unpublished": source_stats.get("unpublished", 0),
                                            "pages": source_stats.get("pages", 0)}, **evidence}))
+        if cli_exit_contract and evidence.get("status") == "partial":
+            return 2
         return opportunities
     except Exception as exc:
         # Finalize through an independent transaction; never expose raw exception text.
@@ -281,6 +283,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    result = main()
+    result = main(cli_exit_contract=True)
     if isinstance(result, int):
         raise SystemExit(result)

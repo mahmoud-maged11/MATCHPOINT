@@ -85,3 +85,27 @@ def test_connection_diagnostic_preserves_partial_and_privacy(monkeypatch, stage)
         assert "secret-url-token" not in str(messages)
     finally:
         scraper.client.close()
+
+
+def test_only_verified_establishment_failure_is_retried(monkeypatch):
+    import requests
+    from urllib3.exceptions import MaxRetryError, NewConnectionError
+    from unittest.mock import Mock
+    scraper = ITIDAScraper()
+    response = object()
+    error = requests.ConnectionError(MaxRetryError(None, "/", NewConnectionError(None, "private")))
+    monkeypatch.setattr(scraper.client, "post", Mock(side_effect=[error, response]))
+    try:
+        assert scraper._post_event_page({"state": "unchanged"}) is response
+        assert scraper.client.post.call_count == 2
+        assert scraper.client.post.call_args_list[0] == scraper.client.post.call_args_list[1]
+        scraper.client.post = Mock(side_effect=error)
+        with pytest.raises(requests.ConnectionError):
+            scraper._post_event_page({})
+        assert scraper.client.post.call_count == 2
+        scraper.client.post = Mock(side_effect=requests.ConnectionError("uncertain delivery"))
+        with pytest.raises(requests.ConnectionError):
+            scraper._post_event_page({})
+        assert scraper.client.post.call_count == 1
+    finally:
+        scraper.client.close()

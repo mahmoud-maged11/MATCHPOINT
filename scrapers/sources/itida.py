@@ -1,5 +1,6 @@
 import re
 import requests
+from urllib3.exceptions import MaxRetryError, NewConnectionError
 
 from urllib.parse import urljoin
 from urllib.robotparser import RobotFileParser
@@ -260,6 +261,28 @@ class ITIDAScraper(BaseScraper):
 
         return payload
 
+    @staticmethod
+    def verified_pre_delivery_failure(error):
+        # Accept only the exact requests -> urllib3 establishment failure shape.
+        # A proxy, TLS, read timeout, reset, or unclassified chain is ambiguous.
+        if type(error) is not requests.ConnectionError or len(error.args) != 1:
+            return False
+        wrapped = error.args[0]
+        return (type(wrapped) is MaxRetryError
+                and isinstance(wrapped.reason, NewConnectionError))
+
+    def _post_event_page(self, payload):
+        # At most two total attempts. Retain cookies/VIEWSTATE because a verified
+        # establishment failure sent no HTTP request and cannot change server state.
+        for attempt in range(2):
+            try:
+                return self.client.post(self.EVENTS_URL, data=payload,
+                                        headers={"Referer": self.EVENTS_URL})
+            except requests.ConnectionError as error:
+                if attempt or not self.verified_pre_delivery_failure(error):
+                    raise
+        raise RuntimeError("Unreachable pagination recovery state")
+
     def fetch_next_event_page(self, soup, page):
 
         postback = self.extract_postback(
@@ -279,11 +302,7 @@ class ITIDAScraper(BaseScraper):
         self.check_access(self.EVENTS_URL)
 
         self._diagnostic_stage = "event_page_post"
-        response = self.client.post(
-            self.EVENTS_URL,
-            data=payload,
-            headers={"Referer": self.EVENTS_URL}
-        )
+        response = self._post_event_page(payload)
 
         self.check_access(response.url)
 

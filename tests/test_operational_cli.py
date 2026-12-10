@@ -604,3 +604,17 @@ def test_ws04_source_error_remains_partial(incremental_cli):
 def test_ws04_invalid_limits_rejected(flag, value):
     with pytest.raises(SystemExit):
         main.main(["--source", "wuzzuf", flag, value])
+
+
+@pytest.mark.parametrize("cli,expected", [(False, []), (True, 2)])
+def test_partial_cli_exit_preserves_programmatic_result(monkeypatch, capsys, cli, expected):
+    monkeypatch.setenv("MATCHPOINT_COLLECTION_RUN_ID", "00000000-0000-0000-0000-000000000099")
+    monkeypatch.setenv("REJECTION_FINGERPRINT_KEY", "test-only-rejection-fingerprint-key-32-bytes-minimum")
+    monkeypatch.setattr(bronze, "persist_running_run", lambda **kw: kw["run_id"])
+    from types import SimpleNamespace
+    scraper = SimpleNamespace(run=lambda **kwargs: [], stop_reason="source_error", invalid_records=[])
+    monkeypatch.setattr(main, "WuzzufAPIScraper", lambda **kw: scraper)
+    monkeypatch.setattr(bronze, "persist_collection", lambda *a, **kw: {
+        "run_id": kw["run_id"], "status": "partial", "accepted": 0, "persistence_status": "finalized"})
+    assert main.main(["--source", "wuzzuf", "--storage", "postgres", "--load-strategy", "full"], cli_exit_contract=cli) == expected
+    assert json.loads(capsys.readouterr().out)["status"] == "partial"
