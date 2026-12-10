@@ -65,3 +65,10 @@ wrapper scenarios passed. CheckOnly starts no process in the mocked tests; faile
 connectivity performs no clear; successful mock execution clears once then resumes
 the existing monitor. Actual task clearing/live recovery is user-only. Runtime
 prerequisite checks must pass after deployment before the local command is issued.
+
+Runtime export note: git archive emits CRLF bytes for the three edited Python
+files in this Windows repository, while git show emits LF. Their normalized
+content and AST are unchanged. The compatibility proof pins the exact exported
+bytes verified in runtime archive ea4af7993fa68c2a8daa530993e19b419a2de7e2;
+it does not relax the runtime byte-hash comparison. All 240 other packaged files
+must continue to match the successful-unit baseline exactly.

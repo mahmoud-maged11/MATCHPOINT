@@ -212,7 +212,7 @@
     "/opt/matchpoint/scrapers/collection_limits.py": "52761e218e962473c8bef7b51ee566b7de0ba5e2d761a0ea5bb6c0c57b2ed7e6",
     "/opt/matchpoint/scrapers/config.py": "157ba4bfa2604776aff08de3f65c93878481b26eaf4dd746dff51f230e925d74",
     "/opt/matchpoint/scrapers/incremental_window.py": "78daae94790c6dee0d6e0bb1feb66a49fb985f83b7a56911bf297e285dd92169",
-    "/opt/matchpoint/scrapers/main.py": "fd4e7393715dd1fb315aaacb868882c435c4980867bbbd620a1da797bcc8d7e1",
+    "/opt/matchpoint/scrapers/main.py": "5b3e49370c366427bd34eaf9aad6299bfaa715244601c6fde63ac40ad5f74e26",
     "/opt/matchpoint/scrapers/models.py": "93675f05f786a020f58e90b9878a77d94227080ecfa3048d852972b179b73335",
     "/opt/matchpoint/scrapers/requirements.txt": "b3fcff4cf3f7608ecb7982d5ee7fc4a4a227866d69e4cd535d802545cbbc1ad2",
     "/opt/matchpoint/scrapers/source_config.py": "3890603fa292df6d6aa8ec091bfb2b12016ddf5d923c3f58ce2789ece25fe4e9",
@@ -221,7 +221,7 @@
     "/opt/matchpoint/scrapers/sources/bayt_mapper.py": "e2355e972a9d090232f5a70073f025901eef00a1cd7151e0814e64022b02fe0f",
     "/opt/matchpoint/scrapers/sources/devpost.py": "de0980246ccb4619eeb30c490aa1e7142c44b2bd831919c0fed8c72ae33fbeb9",
     "/opt/matchpoint/scrapers/sources/devpost_mapper.py": "04e5eb35c3e4a7d07e315b2047b8798c62b08837831d5612bcdb785eb58097ae",
-    "/opt/matchpoint/scrapers/sources/egyincs.py": "da4659646701882dd39a5c3f696743fedceb95302a0f30add3dc8694afbfe8aa",
+    "/opt/matchpoint/scrapers/sources/egyincs.py": "0ebc81dccb0e6b3c3a959d5eff9d0d130d4919041a9680109c261d32293f68b3",
     "/opt/matchpoint/scrapers/sources/egyincs_mapper.py": "8e95df3cd9569c61032f884914e10f4b7c921fed893ea7bcdc80ff4d5cfab74b",
     "/opt/matchpoint/scrapers/sources/forasna.py": "5c0e4ca6e61b3fe661f2b24d4167c74c40a845a8838fe3eef948763b4ad717dd",
     "/opt/matchpoint/scrapers/sources/forasna_mapper.py": "74eb1817edc113657a87561943b66ecf4b700029ee035c081b65324626b717c3",
@@ -235,7 +235,7 @@
     "/opt/matchpoint/scrapers/sources/wuzzuf_api.py": "6b80c0621542632369ce621e9e1593adb6ec43bd886b63064df036aa0619b541",
     "/opt/matchpoint/scrapers/sources/wuzzuf_mapper.py": "e24d318a7313929ae5853ffd3cb3c22f5272452a82501cf8346358c2fa2fba69",
     "/opt/matchpoint/scrapers/storage/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "/opt/matchpoint/scrapers/storage/bronze.py": "06194b319e5539efe0d94a1155175a5845a1b5f9b9381fe64f6c464015ff9e18",
+    "/opt/matchpoint/scrapers/storage/bronze.py": "3433269435216fa9d1c7ec30b596e9504e2c138f1077f29a31eb6be98429be4d",
     "/opt/matchpoint/scrapers/storage/concurrency.py": "8d906cc10fe1c3e07ea58766494baf9306c3b37add4cc150b1f943b228e74a08",
     "/opt/matchpoint/scrapers/storage/connection_context.py": "11d0e55fb6411e7b0f39ff392cd5c42fe4e6582bfdd115413e860fd3966d5178",
     "/opt/matchpoint/scrapers/storage/persistence_guard.py": "2e7594b1212daea2abd83c4dc7ee9a5986d5f4e72471bfa22953de0e1489f36f",
@@ -265,5 +265,6 @@
       "xcom_sha256": "502062805bc7c3ac5367925192035f7f8db8c1bef5f5d5afdba991b94930c424"
     }
   },
+  "verified_runtime_archive_commit": "ea4af7993fa68c2a8daa530993e19b419a2de7e2",
   "workflow_run_id": "manual__full_egress_acceptance_f2395e2d2acd468aa10d68d69d5bc5d7"
 }
