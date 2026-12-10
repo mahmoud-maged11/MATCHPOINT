@@ -229,6 +229,8 @@ public class ApiEndToEndTests : IClassFixture<MatchPointWebApplicationFactory>
         Assert.Equal(HttpStatusCode.Unauthorized, (await _client.GetAsync("/api/v1/users/me/profile")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await _client.GetAsync("/api/v1/users/me/saved")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await _client.GetAsync("/api/v1/recommendations")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _client.GetAsync("/api/v1/learning")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _client.GetAsync($"/api/v1/learning/{MatchPointWebApplicationFactory.TrainingOpportunityId}")).StatusCode);
     }
 
     [Fact]
@@ -355,5 +357,42 @@ public class ApiEndToEndTests : IClassFixture<MatchPointWebApplicationFactory>
         Assert.Equal(HttpStatusCode.OK, (await _client.GetAsync("/api/v1/data-pulse")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await _client.GetAsync("/api/v1/data-pulse/freshness")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await _client.GetAsync("/health/data-freshness")).StatusCode);
+    }
+
+    [Fact]
+    public async Task LearningEndpoints_ReturnTrainingOpportunities_AndRejectNonTrainingIds()
+    {
+        var regResp = await _client.PostAsJsonAsync("/api/v1/auth/register", new
+        {
+            email = $"learner_{Guid.NewGuid():N}@matchpoint.dev",
+            password = "Password123",
+            full_name = "Learner User"
+        });
+        Assert.Equal(HttpStatusCode.Created, regResp.StatusCode);
+
+        var regJson = await regResp.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+        var token = regJson.GetProperty("data").GetProperty("access_token").GetString()!;
+        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        var listResp = await _client.GetAsync("/api/v1/learning?page=1&page_size=20");
+        Assert.Equal(HttpStatusCode.OK, listResp.StatusCode);
+        var listJson = await listResp.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+        var items = listJson.GetProperty("data").GetProperty("items");
+        Assert.Equal(1, items.GetArrayLength());
+        Assert.Equal("training", items[0].GetProperty("opportunity_type").GetString());
+
+        var detailResp = await _client.GetAsync($"/api/v1/learning/{MatchPointWebApplicationFactory.TrainingOpportunityId}");
+        Assert.Equal(HttpStatusCode.OK, detailResp.StatusCode);
+
+        var sourcesResp = await _client.GetAsync($"/api/v1/learning/{MatchPointWebApplicationFactory.TrainingOpportunityId}/sources");
+        Assert.Equal(HttpStatusCode.OK, sourcesResp.StatusCode);
+
+        var nonTrainingResp = await _client.GetAsync($"/api/v1/learning/{MatchPointWebApplicationFactory.ActiveOpportunityId}");
+        Assert.Equal(HttpStatusCode.NotFound, nonTrainingResp.StatusCode);
+        var nonTrainingJson = await nonTrainingResp.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+        Assert.Equal("LEARNING_OPPORTUNITY_NOT_FOUND", nonTrainingJson.GetProperty("error").GetProperty("code").GetString());
+
+        var nonTrainingSourcesResp = await _client.GetAsync($"/api/v1/learning/{MatchPointWebApplicationFactory.ActiveOpportunityId}/sources");
+        Assert.Equal(HttpStatusCode.NotFound, nonTrainingSourcesResp.StatusCode);
     }
 }

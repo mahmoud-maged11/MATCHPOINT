@@ -19,6 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\MatchPoint.Api\MatchPoint.Api.csproj" />
     <ProjectReference Include="..\..\src\MatchPoint.Application\MatchPoint.Application.csproj" />
     <ProjectReference Include="..\..\src\MatchPoint.Domain\MatchPoint.Domain.csproj" />
     <ProjectReference Include="..\..\src\MatchPoint.Infrastructure\MatchPoint.Infrastructure.csproj" />

@@ -1,0 +1,14 @@
+src/MatchPoint.Api/bin
+src/MatchPoint.Api/obj
+src/MatchPoint.Domain/bin
+src/MatchPoint.Domain/obj
+src/MatchPoint.Application/bin
+src/MatchPoint.Application/obj
+src/MatchPoint.Infrastructure/bin
+src/MatchPoint.Infrastructure/obj
+tests/MatchPoint.UnitTests/bin
+tests/MatchPoint.UnitTests/obj
+tests/MatchPoint.IntegrationTests/bin
+tests/MatchPoint.IntegrationTests/obj
+.vs
+.git
