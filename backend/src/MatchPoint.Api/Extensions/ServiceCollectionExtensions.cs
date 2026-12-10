@@ -3,6 +3,7 @@ using System.Threading.RateLimiting;
 using MatchPoint.Infrastructure.Configuration;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 
@@ -14,8 +15,10 @@ public static class ServiceCollectionExtensions
 
     public static IServiceCollection AddApiServices(
         this IServiceCollection services,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        IHostEnvironment environment)
     {
+        var authPermitLimit = ResolveAuthPermitLimit(environment);
         services.AddControllers()
             .AddJsonOptions(options =>
             {
@@ -88,7 +91,7 @@ public static class ServiceCollectionExtensions
                     partitionKey: context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                     factory: _ => new FixedWindowRateLimiterOptions
                     {
-                        PermitLimit = 15,
+                        PermitLimit = authPermitLimit,
                         Window = TimeSpan.FromMinutes(1),
                         QueueLimit = 0
                     }));
@@ -96,6 +99,9 @@ public static class ServiceCollectionExtensions
 
         return services;
     }
+
+    public static int ResolveAuthPermitLimit(IHostEnvironment environment) =>
+        environment.IsEnvironment("Testing") ? 1000 : 15;
 
     internal static void ValidateJwtOptions(JwtOptions options)
     {

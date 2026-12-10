@@ -100,4 +100,18 @@ public class AuthAndProfileTests
         Assert.True(expiresAt > DateTimeOffset.UtcNow);
         Assert.NotEqual(refresh1, refresh2);
     }
+
+    [Fact]
+    public void RefreshTokenHasher_UsesStableSha256HexDigest()
+    {
+        const string token = "high-entropy-refresh-token-fixture";
+
+        var hash = RefreshTokenHasher.Hash(token);
+
+        Assert.Equal(64, hash.Length);
+        Assert.All(hash, c => Assert.True(Uri.IsHexDigit(c)));
+        Assert.Equal(hash, RefreshTokenHasher.Hash(token));
+        Assert.NotEqual(hash, RefreshTokenHasher.Hash(token + "x"));
+        Assert.NotEqual(token, hash);
+    }
 }
