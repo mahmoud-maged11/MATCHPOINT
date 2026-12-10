@@ -288,3 +288,7 @@ Thumbs.db
 
 # Frontend security validation build
 /frontend/dist-security-validation/
+
+# Temporary WS06-P00 acceptance publish output
+/backend/.acceptance/
+/.ws06p00-acceptance/

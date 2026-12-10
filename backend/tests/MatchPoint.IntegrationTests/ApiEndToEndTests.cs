@@ -2,17 +2,224 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using MatchPoint.Domain.Entities;
+using MatchPoint.Infrastructure.Authentication;
+using MatchPoint.Infrastructure.Persistence.Application;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace MatchPoint.IntegrationTests;
 
 public class ApiEndToEndTests : IClassFixture<MatchPointWebApplicationFactory>
 {
     private readonly HttpClient _client;
+    private readonly MatchPointWebApplicationFactory _factory;
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
     public ApiEndToEndTests(MatchPointWebApplicationFactory factory)
     {
+        _factory = factory;
         _client = factory.CreateClient();
+    }
+
+    [Fact]
+    public async Task Registration_PersistsOnlyRefreshTokenHash()
+    {
+        var response = await _client.PostAsJsonAsync("/api/v1/auth/register", new
+        {
+            email = $"hash_{Guid.NewGuid():N}@matchpoint.dev",
+            password = "Password123",
+            full_name = "Hash Check"
+        });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+        var token = json.GetProperty("data").GetProperty("refresh_token").GetString()!;
+        var userId = Guid.Parse(json.GetProperty("data").GetProperty("user").GetProperty("id").GetString()!);
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var persisted = await db.RefreshTokens.SingleAsync(x => x.UserId == userId);
+
+        Assert.Null(persisted.Token);
+        Assert.Equal(RefreshTokenHasher.Hash(token), persisted.TokenHash);
+    }
+
+    [Fact]
+    public async Task ExpiredRefreshToken_IsRejected_AndFailureLeavesDatabaseStateIntact()
+    {
+        var response = await _client.PostAsJsonAsync("/api/v1/auth/register", new
+        {
+            email = $"expired_{Guid.NewGuid():N}@matchpoint.dev",
+            password = "Password123",
+            full_name = "Expiry Check"
+        });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+        var token = json.GetProperty("data").GetProperty("refresh_token").GetString()!;
+        var userId = Guid.Parse(json.GetProperty("data").GetProperty("user").GetProperty("id").GetString()!);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var row = await db.RefreshTokens.SingleAsync(x => x.UserId == userId);
+            row.ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1);
+            await db.SaveChangesAsync();
+        }
+
+        var expired = await _client.PostAsJsonAsync("/api/v1/auth/refresh", new { refresh_token = token });
+        Assert.Equal(HttpStatusCode.Unauthorized, expired.StatusCode);
+
+        using var verifyScope = _factory.Services.CreateScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var persisted = await verifyDb.RefreshTokens.SingleAsync(x => x.UserId == userId);
+        Assert.False(persisted.IsRevoked);
+        Assert.Null(persisted.RevokedAt);
+        Assert.Null(persisted.Token);
+        Assert.Equal(RefreshTokenHasher.Hash(token), persisted.TokenHash);
+    }
+
+    [Fact]
+    public async Task FailedSuccessorInsert_RollsBackTokenRotation()
+    {
+        var response = await _client.PostAsJsonAsync("/api/v1/auth/register", new
+        {
+            email = $"rollback_{Guid.NewGuid():N}@matchpoint.dev",
+            password = "Password123",
+            full_name = "Rollback Check"
+        });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+        var token = json.GetProperty("data").GetProperty("refresh_token").GetString()!;
+        var userId = Guid.Parse(json.GetProperty("data").GetProperty("user").GetProperty("id").GetString()!);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            await db.Database.ExecuteSqlRawAsync("""
+                CREATE TRIGGER [TR_RefreshTokens_RejectInsert]
+                ON [RefreshTokens]
+                AFTER INSERT
+                AS
+                BEGIN
+                    ;THROW 51001, 'Acceptance fixture rejects successor inserts.', 1;
+                END;
+                """);
+        }
+
+        try
+        {
+            var failedRefresh = await _client.PostAsJsonAsync("/api/v1/auth/refresh", new { refresh_token = token });
+            Assert.Equal(HttpStatusCode.InternalServerError, failedRefresh.StatusCode);
+
+            using var verifyScope = _factory.Services.CreateScope();
+            var verifyDb = verifyScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var rows = await verifyDb.RefreshTokens.Where(x => x.UserId == userId).ToListAsync();
+            var original = Assert.Single(rows);
+            Assert.False(original.IsRevoked);
+            Assert.Null(original.RevokedAt);
+            Assert.Equal(RefreshTokenHasher.Hash(token), original.TokenHash);
+        }
+        finally
+        {
+            using var cleanupScope = _factory.Services.CreateScope();
+            var cleanupDb = cleanupScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            await cleanupDb.Database.ExecuteSqlRawAsync("DROP TRIGGER IF EXISTS [TR_RefreshTokens_RejectInsert]");
+        }
+    }
+
+    [Fact]
+    public async Task FreshDatabase_AppliesHashingMigration()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var applied = await db.Database.GetAppliedMigrationsAsync();
+        Assert.Contains("20261209120000_HashRefreshTokens", applied);
+        Assert.Equal(0, await db.RefreshTokens.CountAsync(x => x.Token != null));
+    }
+
+    [Fact]
+    public async Task ConcurrentRefreshRequests_OnlyOneRotationSucceeds_AndReplayRevokesSuccessor()
+    {
+        var response = await _client.PostAsJsonAsync("/api/v1/auth/register", new
+        {
+            email = $"race_{Guid.NewGuid():N}@matchpoint.dev",
+            password = "Password123",
+            full_name = "Concurrency Check"
+        });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+        var token = json.GetProperty("data").GetProperty("refresh_token").GetString()!;
+
+        using var start = new ManualResetEventSlim(false);
+        async Task<HttpResponseMessage> RefreshAsync()
+        {
+            start.Wait();
+            return await _client.PostAsJsonAsync("/api/v1/auth/refresh", new { refresh_token = token });
+        }
+
+        var first = Task.Run(RefreshAsync);
+        var second = Task.Run(RefreshAsync);
+        start.Set();
+        var responses = await Task.WhenAll(first, second);
+        var success = Assert.Single(responses.Where(x => x.StatusCode == HttpStatusCode.OK));
+        Assert.Single(responses.Where(x => x.StatusCode == HttpStatusCode.Unauthorized));
+
+        var rotatedJson = await success.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+        var rotatedToken = rotatedJson.GetProperty("data").GetProperty("refresh_token").GetString()!;
+        var replay = await _client.PostAsJsonAsync("/api/v1/auth/refresh", new { refresh_token = token });
+        Assert.Equal(HttpStatusCode.Unauthorized, replay.StatusCode);
+        var afterReplay = await _client.PostAsJsonAsync("/api/v1/auth/refresh", new { refresh_token = rotatedToken });
+        Assert.Equal(HttpStatusCode.Unauthorized, afterReplay.StatusCode);
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var rows = await db.RefreshTokens.Where(x => x.TokenHash == RefreshTokenHasher.Hash(token)
+            || x.TokenHash == RefreshTokenHasher.Hash(rotatedToken)).ToListAsync();
+        Assert.Equal(2, rows.Count);
+        Assert.All(rows, row => Assert.True(row.IsRevoked));
+        Assert.All(rows, row => Assert.Null(row.Token));
+    }
+
+    [Fact]
+    public async Task LogoutAndAccountIsolation_RejectForeignAndRevokedRefreshTokens()
+    {
+        async Task<(Guid UserId, string Access, string Refresh)> RegisterAsync(string prefix)
+        {
+            var response = await _client.PostAsJsonAsync("/api/v1/auth/register", new
+            {
+                email = $"{prefix}_{Guid.NewGuid():N}@matchpoint.dev",
+                password = "Password123",
+                full_name = prefix
+            });
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            var json = await response.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+            var data = json.GetProperty("data");
+            return (Guid.Parse(data.GetProperty("user").GetProperty("id").GetString()!),
+                data.GetProperty("access_token").GetString()!, data.GetProperty("refresh_token").GetString()!);
+        }
+
+        var userA = await RegisterAsync("logout_a");
+        var userB = await RegisterAsync("logout_b");
+
+        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", userB.Access);
+        var foreignLogout = await _client.PostAsJsonAsync("/api/v1/auth/logout", new { refresh_token = userA.Refresh });
+        Assert.Equal(HttpStatusCode.OK, foreignLogout.StatusCode);
+        var userARefresh = await _client.PostAsJsonAsync("/api/v1/auth/refresh", new { refresh_token = userA.Refresh });
+        Assert.Equal(HttpStatusCode.OK, userARefresh.StatusCode);
+
+        var logoutJson = await userARefresh.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+        var successor = logoutJson.GetProperty("data").GetProperty("refresh_token").GetString()!;
+        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", userA.Access);
+        var logout = await _client.PostAsJsonAsync("/api/v1/auth/logout", new { refresh_token = successor });
+        Assert.Equal(HttpStatusCode.OK, logout.StatusCode);
+        var rejected = await _client.PostAsJsonAsync("/api/v1/auth/refresh", new { refresh_token = successor });
+        Assert.Equal(HttpStatusCode.Unauthorized, rejected.StatusCode);
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Assert.Equal(2, await db.RefreshTokens.CountAsync(x => x.UserId == userA.UserId));
+        Assert.DoesNotContain(await db.RefreshTokens.Where(x => x.UserId == userB.UserId).ToListAsync(),
+            row => row.TokenHash == RefreshTokenHasher.Hash(userA.Refresh));
     }
 
     [Fact]
