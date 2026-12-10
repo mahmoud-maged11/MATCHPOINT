@@ -245,13 +245,16 @@ def main(argv=None, *, cli_exit_contract=False):
             args.output.write_text(json.dumps([x.model_dump(mode="json") for x in opportunities],
                                               ensure_ascii=False, indent=2), encoding="utf-8")
         if args.storage in {"postgres", "both"}:
-            print(json.dumps({"operation": "collection", "source": args.source,
+            # Bronze returns its own counters. Keep those values and add the
+            # traversal evidence the Airflow rejection policy requires.
+            print(json.dumps({**evidence, "operation": "collection", "source": args.source,
                               "collection_scope": endpoint or "default",
                               "load_strategy": args.load_strategy,
                               "stop_reason": stop_reason, "accepted": evidence["accepted"],
                               "rejected": evidence.get("rejected", 0),
                               "rejection_policy": "egyincs-isolated-opportunity-type-v1" if eligible_rejections else None,
-                              "counters": {"received": evidence.get("counters", {}).get("received", evidence.get("accepted", 0) + evidence.get("rejected", 0)),
+                              "counters": {**evidence.get("counters", {}),
+                                           "received": evidence.get("counters", {}).get("received", evidence.get("accepted", 0) + evidence.get("rejected", 0)),
                                            "accepted": evidence["accepted"],
                                            "rejected": evidence.get("rejected", 0),
                                            "invalid": source_stats.get("invalid", 0),
@@ -259,7 +262,7 @@ def main(argv=None, *, cli_exit_contract=False):
                                            "source_accepted": source_stats.get("accepted", 0),
                                            "duplicates": source_stats.get("duplicates", 0),
                                            "unpublished": source_stats.get("unpublished", 0),
-                                           "pages": source_stats.get("pages", 0)}, **evidence}))
+                                           "pages": source_stats.get("pages", 0)}}))
         if cli_exit_contract and evidence.get("status") == "partial":
             return 2
         return opportunities

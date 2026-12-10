@@ -229,7 +229,7 @@ def test_only_exhausted_full_jobs_run_can_complete_with_authorized_rejection(mon
     accepted_item = object()
     scraper = SimpleNamespace(
         run=lambda **kw: [accepted_item], stop_reason="source_exhausted", invalid_records=[record],
-        stats={"fetched": 1000, "accepted": 999, "invalid": 1, "duplicates": 0,
+        stats={"fetched": 8247, "accepted": 8245, "invalid": 1, "duplicates": 1,
                "unpublished": 0, "pages": 20, "company_enrichment_deferred": 0},
         rejection_policy_satisfied=lambda: True,
     )
@@ -237,8 +237,9 @@ def test_only_exhausted_full_jobs_run_can_complete_with_authorized_rejection(mon
         assert kw["status"] == "completed"
         assert kw["completion_evidence"]["policy"] == "egyincs-isolated-opportunity-type-v1"
         assert kw["completion_evidence"]["stop_reason"] == "source_exhausted"
-        return {"run_id": run_id, "status": "completed", "accepted": 1, "rejected": 1,
-                "persistence_status": "finalized", "counters": {"received": 2}}
+        return {"run_id": run_id, "status": "completed", "accepted": 8245, "rejected": 1,
+                "persistence_status": "finalized",
+                "counters": {"received": 8246, "accepted": 8245, "rejected": 1}}
     monkeypatch.setattr(main, "EgyincsScraper", lambda **kw: scraper)
     monkeypatch.setattr(bronze, "persist_collection", persist)
     assert main.main(["--source", "egyincs", "--endpoint", "jobs", "--storage", "postgres",
@@ -246,7 +247,11 @@ def test_only_exhausted_full_jobs_run_can_complete_with_authorized_rejection(mon
     result = json.loads(capsys.readouterr().out)
     assert result["status"] == "completed"
     assert result["rejection_policy"] == "egyincs-isolated-opportunity-type-v1"
-    assert result["counters"]["received"] == 2
+    assert result["counters"] == {
+        "received": 8246, "accepted": 8245, "rejected": 1, "invalid": 1,
+        "fetched": 8247, "source_accepted": 8245, "duplicates": 1,
+        "unpublished": 0, "pages": 20,
+    }
 
 
 def test_rejection_does_not_complete_bounded_jobs_run(monkeypatch, capsys):
