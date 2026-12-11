@@ -138,15 +138,17 @@ def _safe_summary(value):
 
 
 def _safe_event(code: str, **metadata) -> str:
-    allowed = {"event", "code", "run_id", "status", "operation", "persistence_status", "action", "count", "stop_reason", "stage", "exception_type", "connection_category"}
+    allowed = {"event", "code", "run_id", "status", "operation", "persistence_status", "action", "count", "stop_reason", "stage", "exception_type", "connection_category", "page", "pages", "fetched", "accepted", "invalid", "duplicates", "unpublished"}
     event = {"event": "airflow_ingestion", "code": code}
     for key, value in metadata.items():
         if key in allowed and isinstance(value, (str, int, bool)) and not isinstance(value, float):
-            if key == "stage" and value not in {"robots", "programs", "program_detail", "events", "event_detail", "event_listing_get", "event_page_post", "other"}:
+            if key == "stage" and value not in {"robots", "programs", "program_detail", "events", "event_detail", "event_listing_get", "event_page_post", "robots_get", "listing_get", "response_json", "pagination_metadata", "record_mapping", "company_get", "other"}:
                 continue
-            if key == "exception_type" and value not in {"HTTPError", "ConnectionError", "Timeout", "PermissionError", "ValueError", "TypeError", "KeyError", "RuntimeError", "other"}:
+            if key == "exception_type" and value not in {"HTTPError", "ConnectionError", "ConnectTimeout", "ReadTimeout", "Timeout", "SSLError", "ChunkedEncodingError", "ContentDecodingError", "TooManyRedirects", "RequestException", "PermissionError", "ValueError", "TypeError", "KeyError", "RuntimeError", "other"}:
                 continue
-            if key == "connection_category" and value not in {"connection_error", "timeout", "not_connection"}:
+            if key == "connection_category" and value not in {"connection_error", "connection_establishment", "connection_interrupted", "connect_timeout", "read_timeout", "timeout", "http_status", "tls_error", "request_error", "not_request_error", "not_connection"}:
+                continue
+            if key in {"count", "page", "pages", "fetched", "accepted", "invalid", "duplicates", "unpublished"} and (type(value) is not int or value < 0):
                 continue
             event[key] = value
     return json.dumps(event, sort_keys=True)
@@ -300,6 +302,7 @@ def _safe_source_diagnostic(line):
         "company_request_deferred",
         "pagination_overlap",
         "egyincs_http_failure",
+        "egyincs_request_failure",
         "egyincs_invalid_record",
         "itida_collection_failure",
     })
@@ -334,6 +337,26 @@ def _safe_itida_failure_event(line):
     return json.dumps(event, sort_keys=True)
 
 
+def _safe_egyincs_failure_event(line):
+    if "MATCHPOINT_SOURCE_DIAGNOSTIC rule_id=egyincs_request_failure" not in line:
+        return None
+    fields = {}
+    numeric = {"page", "pages", "fetched", "accepted", "invalid", "duplicates", "unpublished"}
+    for part in line.strip().split(" | ")[1:]:
+        key, separator, value = part.partition("=")
+        if not separator:
+            continue
+        if key in numeric and value.isascii() and value.isdigit() and len(value) <= 12:
+            fields[key] = int(value)
+        elif key in {"stage", "exception_type", "connection_category"}:
+            fields[key] = value
+    event = json.loads(_safe_event("egyincs_request_failure", **fields))
+    required = {"event", "code", "stage", "page", "exception_type", "connection_category"}
+    if not required.issubset(event) or event["code"] != "egyincs_request_failure":
+        return None
+    return json.dumps(event, sort_keys=True)
+
+
 def run_collector(cmd, cwd=CODE_DIR, timeout_seconds=None, emit: Callable[[str], None] = print,
                   env=None, grace_seconds=60, run_id=None) -> Result:
     """Run the CLI with an explicit environment and structured, allowlisted diagnostics."""
@@ -363,6 +386,12 @@ def run_collector(cmd, cwd=CODE_DIR, timeout_seconds=None, emit: Callable[[str],
             line = raw.rstrip("\n")
             diagnostic = _safe_source_diagnostic(line)
             if diagnostic is not None:
+                if diagnostic == "egyincs_request_failure":
+                    event = _safe_egyincs_failure_event(line)
+                    if event is not None:
+                        emit(event)
+                        tail.append(event)
+                    continue
                 if diagnostic == "itida_collection_failure":
                     event = _safe_itida_failure_event(line)
                     if event is not None:

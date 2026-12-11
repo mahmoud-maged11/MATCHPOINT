@@ -374,3 +374,22 @@ def test_itida_request_stage_and_category_are_allowlisted():
         " | stage=event_page_post | exception_type=ConnectionError"
         " | connection_category=secret-url")
     assert "secret-url" not in event
+
+
+def test_egyincs_request_diagnostic_allowlists_stage_counters_and_private_values():
+    event = runner._safe_egyincs_failure_event(
+        "MATCHPOINT_SOURCE_DIAGNOSTIC rule_id=egyincs_request_failure"
+        " | stage=listing_get | page=7 | exception_type=ConnectionError"
+        " | connection_category=connection_establishment | pages=6 | fetched=120"
+        " | accepted=119 | invalid=1 | duplicates=0 | unpublished=0"
+        " | private=https://secret.example/token")
+    assert event is not None
+    assert '"stage": "listing_get"' in event
+    assert '"page": 7' in event
+    assert '"fetched": 120' in event
+    assert '"connection_category": "connection_establishment"' in event
+    assert "secret.example" not in event
+    assert runner._safe_egyincs_failure_event(
+        "MATCHPOINT_SOURCE_DIAGNOSTIC rule_id=egyincs_request_failure"
+        " | stage=unapproved | page=-1 | exception_type=SecretError"
+        " | connection_category=private-url") is None

@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from urllib.robotparser import RobotFileParser
+from urllib3.exceptions import NewConnectionError
 
 import requests
 
@@ -13,6 +14,53 @@ from scrapers.incremental_window import IncrementalWindow, PaginationEvidence
 
 
 class EgyincsScraper(BaseScraper):
+
+    FAILURE_STAGES = frozenset({
+        "robots_get", "listing_get", "response_json", "pagination_metadata",
+        "record_mapping", "company_get", "other",
+    })
+    FAILURE_EXCEPTION_TYPES = frozenset({
+        "ConnectionError", "ConnectTimeout", "ReadTimeout", "Timeout",
+        "HTTPError", "SSLError", "ChunkedEncodingError",
+        "ContentDecodingError", "TooManyRedirects", "RequestException",
+    })
+
+    @staticmethod
+    def _connection_category(error):
+        if isinstance(error, requests.exceptions.ConnectTimeout):
+            return "connect_timeout"
+        if isinstance(error, requests.exceptions.ReadTimeout):
+            return "read_timeout"
+        if isinstance(error, requests.exceptions.Timeout):
+            return "timeout"
+        if isinstance(error, requests.exceptions.HTTPError):
+            return "http_status"
+        if isinstance(error, requests.exceptions.SSLError):
+            return "tls_error"
+        if isinstance(error, requests.exceptions.ConnectionError):
+            pending = [error]
+            visited = set()
+            while pending and len(visited) < 16:
+                cause = pending.pop()
+                if cause is None or id(cause) in visited:
+                    continue
+                visited.add(id(cause))
+                if isinstance(cause, NewConnectionError):
+                    return "connection_establishment"
+                if type(cause).__name__ in {"ConnectionResetError", "RemoteDisconnected"}:
+                    return "connection_interrupted"
+                pending.extend((
+                    getattr(cause, "__cause__", None),
+                    getattr(cause, "__context__", None),
+                    getattr(cause, "reason", None),
+                ))
+                args = getattr(cause, "args", ())
+                if isinstance(args, (tuple, list)):
+                    pending.extend(value for value in args if isinstance(value, BaseException))
+            return "connection_error"
+        if isinstance(error, requests.RequestException):
+            return "request_error"
+        return "not_request_error"
 
     BASE_URL = "https://egyincs.com"
     API_URL = BASE_URL + "/wp-json/wp/v2"
@@ -95,6 +143,35 @@ class EgyincsScraper(BaseScraper):
         self.stats = {}
         self.robots = None
         self.rejection_policy = {"max_count": 1, "max_rate": 0.001, "eligible_reasons": {"opportunity_type"}}
+        self._failure_stage = "other"
+        self._failure_page = 0
+
+    def _log_request_failure(self, error, *, stage, page):
+        stage = stage if stage in self.FAILURE_STAGES else "other"
+        exception_type = type(error).__name__
+        if exception_type not in self.FAILURE_EXCEPTION_TYPES:
+            exception_type = (
+                "RequestException"
+                if isinstance(error, requests.RequestException)
+                else "other"
+            )
+        counters = self.stats
+        self.logger.error(
+            "MATCHPOINT_SOURCE_DIAGNOSTIC rule_id=egyincs_request_failure"
+            " | stage=%s | page=%d | exception_type=%s | connection_category=%s"
+            " | pages=%d | fetched=%d | accepted=%d | invalid=%d"
+            " | duplicates=%d | unpublished=%d",
+            stage,
+            page if type(page) is int and page >= 0 else 0,
+            exception_type,
+            self._connection_category(error),
+            counters.get("pages", 0),
+            counters.get("fetched", 0),
+            counters.get("accepted", 0),
+            counters.get("invalid", 0),
+            counters.get("duplicates", 0),
+            counters.get("unpublished", 0),
+        )
 
     def load_robots(self):
 
@@ -149,6 +226,9 @@ class EgyincsScraper(BaseScraper):
 
     def fetch_page(self, endpoint, page, limit):
 
+        self._failure_page = page
+        self._failure_stage = "listing_get"
+
         incremental = self.incremental_window is not None
 
         if incremental:
@@ -187,11 +267,13 @@ class EgyincsScraper(BaseScraper):
             params["order"] = "asc"
 
         response = self.fetch(endpoint, params)
+        self._failure_stage = "response_json"
         records = response.json()
 
         if not isinstance(records, list):
             raise ValueError("Unexpected Egyincs API response")
 
+        self._failure_stage = "pagination_metadata"
         raw_pages = response.headers.get("X-WP-TotalPages")
         total_pages = int(raw_pages) if raw_pages is not None else None
 
@@ -300,9 +382,12 @@ class EgyincsScraper(BaseScraper):
                     page,
                     page_size,
                 )
-            except requests.HTTPError:
+            except requests.RequestException as exc:
                 if not opportunities:
                     raise
+                self._log_request_failure(
+                    exc, stage=self._failure_stage, page=page
+                )
                 stop_reason = "source_error"
                 break
 
@@ -353,6 +438,7 @@ class EgyincsScraper(BaseScraper):
                         self.stats["unpublished"] += 1
                         continue
 
+                    self._failure_stage = "record_mapping"
                     opportunity = EgyincsMapper.map_record(
                         record,
                         endpoint=endpoint,
@@ -398,14 +484,18 @@ class EgyincsScraper(BaseScraper):
 
                     deferred_before = self.stats["company_enrichment_deferred"]
                     try:
+                        self._failure_stage = "company_get"
                         company_name = self.fetch_company_name(
                             record.get(
                                 "felan-jobs_select_company"
                             )
                         )
-                    except requests.HTTPError:
+                    except requests.RequestException as exc:
                         if not opportunities:
                             raise
+                        self._log_request_failure(
+                            exc, stage="company_get", page=page
+                        )
                         stop_reason = "source_error"
                         break
 
@@ -534,7 +624,13 @@ class EgyincsScraper(BaseScraper):
             "lp_course": 0,
         }
 
-        self.load_robots()
+        self._failure_stage = "robots_get"
+        self._failure_page = 0
+        try:
+            self.load_robots()
+        except requests.RequestException as exc:
+            self._log_request_failure(exc, stage="robots_get", page=0)
+            raise
 
         seen_ids = set()
         opportunities = []
@@ -570,7 +666,10 @@ class EgyincsScraper(BaseScraper):
                         seen_ids,
                     )
                 )
-            except requests.HTTPError:
+            except requests.RequestException as exc:
+                self._log_request_failure(
+                    exc, stage=self._failure_stage, page=self._failure_page
+                )
                 if not opportunities:
                     raise
                 self.endpoint_stop_reasons[endpoint] = "source_error"

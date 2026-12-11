@@ -300,6 +300,41 @@ def test_itida_late_traversal_failure_persists_partial_and_blocking_status(monke
     assert result["stop_reason"] == "source_error"
 
 
+def test_egyincs_late_request_failure_persists_partial_and_returns_blocking_exit(monkeypatch, capsys):
+    run_id = "00000000-0000-0000-0000-000000000099"
+    monkeypatch.setenv("REJECTION_FINGERPRINT_KEY", "test-only-rejection-fingerprint-key-32-bytes-minimum")
+    monkeypatch.setenv("MATCHPOINT_COLLECTION_RUN_ID", run_id)
+    monkeypatch.setattr(bronze, "persist_running_run", lambda **kw: kw["run_id"])
+    record = object()
+    scraper = SimpleNamespace(
+        run=lambda **kw: [record], stop_reason="source_error", invalid_records=[],
+        stats={"fetched": 20, "accepted": 19, "invalid": 0},
+        rejection_policy_satisfied=lambda **kw: False,
+    )
+    monkeypatch.setattr(main, "EgyincsScraper", lambda **kw: scraper)
+    persisted = {}
+    def persist(opportunities, **kw):
+        persisted.update(kw)
+        assert opportunities == [record]
+        return {"run_id": run_id, "status": kw["status"], "accepted": 1,
+                "rejected": 0, "persistence_status": "finalized",
+                "counters": {"received": 1}}
+    monkeypatch.setattr(bronze, "persist_collection", persist)
+
+    code = main.main(
+        ["--source", "egyincs", "--endpoint", "lp_course", "--storage", "postgres",
+         "--load-strategy", "full"],
+        cli_exit_contract=True,
+    )
+
+    result = json.loads(capsys.readouterr().out)
+    assert code == 2
+    assert persisted["status"] == "partial"
+    assert result["status"] == "partial"
+    assert result["stop_reason"] == "source_error"
+    assert result["persistence_status"] == "finalized"
+
+
 @pytest.mark.parametrize("endpoint", [None, "all"])
 def test_persistent_egyincs_requires_explicit_endpoint(monkeypatch, endpoint):
     monkeypatch.setattr(
