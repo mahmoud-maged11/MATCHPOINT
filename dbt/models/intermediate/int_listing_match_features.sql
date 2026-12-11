@@ -46,7 +46,22 @@ WITH base AS (
             WHEN JSONB_TYPEOF(
                 sl.raw_payload -> 'application_url'
             ) = 'string'
+            AND NULLIF(BTRIM(
+                sl.raw_payload ->> 'application_url'
+            ), '') IS NOT NULL
             THEN sl.raw_payload ->> 'application_url'
+
+            WHEN sl.source_name = 'egyincs'
+                AND JSONB_TYPEOF(
+                    sl.raw_payload -> 'raw_payload'
+                ) = 'object'
+                AND JSONB_TYPEOF(
+                    sl.raw_payload -> 'raw_payload' -> 'application_url'
+                ) = 'string'
+            THEN NULLIF(BTRIM(
+                sl.raw_payload -> 'raw_payload' ->> 'application_url'
+            ), '')
+
             ELSE NULL
         END AS external_application_url_raw,
 

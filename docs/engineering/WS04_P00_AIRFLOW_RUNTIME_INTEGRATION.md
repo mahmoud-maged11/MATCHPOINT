@@ -1,5 +1,29 @@
 # WS04-P00: Airflow Runtime Integration and Scoped Acceptance
 
+## Final isolated acceptance • December 11, 2026
+
+The isolated scheduler, API and DAG processor used the verified Airflow image and manual-only DAGs. Only the scheduler had collector egress. The final scheduler-only binding removal preserved the complete run, task and XCom fingerprint, protected container identities, runtime isolation and image provenance.
+
+The [final delivery report](AIRFLOW_FINAL_DELIVERY.md) identifies the accepted runs, release, limitations and integration status. Earlier dated checkpoints below record the evidence available at the time.
+
+## Current isolated acceptance checkpoint — 2026-12-10
+
+The diagnostic image remains deployed unchanged. Scheduler-only egress and current runtime readiness passed; production-image delivery remains pending.
+
+Confirmed blocker: the LocalExecutor scheduler had only two internal networks and no default route. Both networks remain internal; the scoped `tools/acceptance/airflow-collector-egress.override.yml` now provides a separate bridge attached only to the scheduler. No collector or image change was required. Protected services were not targeted for deployment. Network verification passed. Preflight found zero active DAG/Bronze runs, zero import errors, pool size two, manual-only scheduling and valid packaged provenance.
+
+The working branch remains `integration/airflow-final-acceptance` at `ead1d5f`; fetched main is `0c793192`. PR #45 is open and unmerged. Existing local work is preserved. The diagnostic image is temporary and must not be merged into production. Current changes are uncommitted and end-to-end acceptance remains pending user execution.
+
+Run locally with Windows PowerShell 5.1:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Users\Zalot\Graduation-Project-Airflow-Final\tools\acceptance\Invoke-AirflowFullAcceptance.ps1"
+```
+
+The script changes only Airflow operational run state and, through the approved DAGs, isolated business data/publication. It also writes a persistent run checkpoint and sanitized summary under the existing private acceptance directory. It does not deploy containers, rebuild images, alter networks/volumes/ports, touch production databases, edit Power BI, or change Git. Restarting resumes monitoring the deterministic run; failures are never automatically retriggered. The six failed Bronze runs are retained. The output includes all eight Section 21 statuses for all six phases; operational acceptance stays pending evidence review, even after successful DAG execution. Return the consolidated JSON summary for the next acceptance decision.
+
+
+
 Date: 2026-12-08
 
 ## 1. Objective and scope
@@ -422,3 +446,112 @@ Implementation commit:
 
 Documentation commit, remote push, compatibility review,
 pull request merge and post-merge verification remain pending.
+
+## Integrated Acceptance Update - 2026-12-09
+
+### PR #45 runtime acceptance continuation
+
+Reused the prior 212-test result and existing packaged-image provenance
+verification; no successful tests were repeated. The documented ignored
+Scheduler environment file is absent, and the running Scheduler has no
+downstream warehouse/backend targets. No run was initiated. PR #45 is open;
+GitHub integration update was rejected with HTTP 403, so PR metadata could not
+be changed. Runtime execution and operational acceptance remain not accepted.
+
+### December 9 final integration checkpoint
+
+The local integration candidate at `6465fa5e400a73b8ee587ad2a8911687000abbd7`
+is based on cached `origin/main` commit `0c793192283588ba92ce7290619f1b206d14dd8f`.
+The direct local ancestry check and final `origin/main` fetch passed; the
+fetched main remained the candidate's common ancestor. GitHub push and PR
+operations remain pending.
+
+Existing Airflow acceptance services passed read-only startup checks: zero DAG
+import errors; `ingestion_sources` and `matchpoint_downstream` are paused; no
+run was started. The scheduler is running the previously accepted packaged
+image, not this source candidate. No rebuild or service restart was performed.
+The scheduler had no downstream host, database, or backend target variables.
+The scheduler was temporarily attached to the isolated downstream acceptance
+network; the DAG processor was not attached. Remove that attachment after the
+acceptance session.
+
+Docker source-mounted regression on `matchpoint-airflow:final-test-v3` passed
+212 focused Airflow orchestration, security, operational-contract,
+provenance-fixture, and loader tests. The existing packaged image manifest
+verified successfully, but that image predates the local candidate and does
+not certify candidate image provenance.
+
+Full runtime acceptance is not claimed. The downstream environment requires
+approved scoped credentials to be provisioned through the acceptance
+provisioner. No values were copied from Docker metadata or guessed. Fresh
+collection was not triggered. Serving cutover now fails closed because current
+Power BI integration does not pin one release across independent queries.
+
+| Criterion | Current status |
+|---|---|
+| IMPLEMENTATION_STATUS | COMPLETE_SCOPED |
+| STATIC_VALIDATION_STATUS | PASSED_SCOPED |
+| UNIT_TEST_STATUS | PASSED_SCOPED |
+| INTEGRATION_TEST_STATUS | PASSED_COMPONENTS |
+| RUNTIME_VALIDATION_STATUS | PASSED_EXISTING_STARTUP_ONLY |
+| LIVE_EXECUTION_STATUS | NOT_EXECUTED |
+| OPERATIONAL_ACCEPTANCE_STATUS | NOT_ACCEPTED |
+| GIT_DELIVERY_STATUS | PENDING_PR |
+
+### Disposable runtime checkpoint, 2026-12-10
+
+The disposable Scheduler, API and metadata database reached healthy status. The DAG processor registered `matchpoint_downstream` with zero import errors. Both Docker networks were internal. Runtime validation passed for isolated startup and target identity. Live execution and operational acceptance remain pending.
+
+### Candidate runtime integration
+
+Airflow 3.3.2 with Python 3.12 separates collector, dbt and
+ClickHouse loader execution environments.
+
+The exact candidate image was built from a Git archive of
+the implementation revision. Packaged provenance, DAG import,
+trigger contract, security gate, migration gate and bootstrap
+verification passed.
+
+Image: matchpoint-airflow:handoff-8e55a3502acc.
+
+Both DAGs imported successfully: ingestion_sources and
+matchpoint_downstream. Task counts were 10 and 4.
+
+The previous deployed scheduler remains stopped.
+The new candidate has not replaced the permanent deployment.
+
+### Remaining acceptance
+
+Final deployment, actual scheduler execution and integrated
+runtime verification remain pending. Historical scoped
+infrastructure acceptance is retained without certifying
+the new candidate as permanently deployed.
+
+### Shared provenance and governance
+
+- Integrated main baseline: 33080fcc83391405c57ba3c64b92bda011f0aaf2.
+- Candidate implementation: 8e55a3502acc48dd2de2ffdd81b2a500173d911e.
+- Candidate branch: fix/airflow-operational-handoff.
+- Historical protected executor: ef6a66b, recovered from 3d9e35f.
+- Security foundations: 6d1e73c and 20c6446.
+- Active scope: six sources, seven collection units.
+- Final integration candidate source policy: five active sources and six collection units; Forasna is historical-only.
+- Data contract: 3.0.0; content hash version: 1.
+- Historical nine-unit recovery contract remains preserved.
+- Permanent data, historical checkpoints and releases were not
+  modified during the current isolated acceptance operation.
+- Credentials and private configuration must never be documented.
+- Final security review, delivery and post-merge verification remain pending.
+
+### Current Section 21 status
+
+| Criterion | Status |
+|---|---|
+| IMPLEMENTATION_STATUS | COMPLETE_SCOPED |
+| STATIC_VALIDATION_STATUS | PASSED |
+| UNIT_TEST_STATUS | PASSED_SCOPED (212 combined focused tests) |
+| INTEGRATION_TEST_STATUS | PASSED_COMPONENTS |
+| RUNTIME_VALIDATION_STATUS | PASSED_EXISTING_STARTUP_ONLY |
+| LIVE_EXECUTION_STATUS | NOT_EXECUTED |
+| OPERATIONAL_ACCEPTANCE_STATUS | NOT_ACCEPTED |
+| GIT_DELIVERY_STATUS | PENDING_PR |

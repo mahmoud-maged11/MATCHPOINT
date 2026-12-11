@@ -7,7 +7,6 @@ from pathlib import Path
 from scrapers.source_config import SOURCE_CONFIGS
 from scrapers.sources.wuzzuf import WuzzufScraper
 from scrapers.sources.wuzzuf_api import WuzzufAPIScraper
-from scrapers.sources.forasna import ForasnaScraper
 from scrapers.sources.egyincs import EgyincsScraper
 from scrapers.sources.itida import ITIDAScraper
 from scrapers.sources.nti import NTIScraper
@@ -16,7 +15,7 @@ from scrapers.sources.devpost import DevpostScraper
 
 def build_parser():
     parser = argparse.ArgumentParser(description="MATCHPOINT Data Collection")
-    parser.add_argument("--source", required=True, choices=["wuzzuf", "forasna", "egyincs", "itida", "nti", "devpost"])
+    parser.add_argument("--source", required=True, choices=["wuzzuf", "egyincs", "itida", "nti", "devpost"])
     parser.add_argument("--mode", choices=["html", "api", "live"])
     parser.add_argument("--storage", choices=["json", "postgres", "both"], default="json")
     parser.add_argument("--load-strategy", choices=["bounded", "full", "incremental"], default="bounded")
@@ -65,10 +64,6 @@ def validate(args, parser, incremental_window=None, *, validation_only=False):
             scraper = WuzzufAPIScraper(max_jobs=args.max_jobs, page_size=args.page_size, max_pages=args.max_pages)
         else:
             parser.error("Wuzzuf supports html or api mode")
-    elif args.source == "forasna":
-        if args.mode not in (None, "html", "live") or args.html_path:
-            parser.error("Forasna supports live HTML collection only")
-        mode, scraper = "live", ForasnaScraper(max_jobs=args.max_jobs, max_pages=args.max_pages)
     elif args.source == "egyincs":
         if args.mode not in (None, "api") or args.html_path:
             parser.error("Egyincs supports API collection only")
@@ -78,6 +73,8 @@ def validate(args, parser, incremental_window=None, *, validation_only=False):
             "max_pages": args.max_pages,
             "endpoint": args.endpoint or "all",
         }
+        if args.load_strategy == "full" and args.endpoint == "jobs":
+            collector_kwargs["optional_company_enrichment"] = True
         if incremental_window is not None:
             collector_kwargs["incremental_window"] = incremental_window
 
@@ -99,7 +96,7 @@ def validate(args, parser, incremental_window=None, *, validation_only=False):
     return mode, scraper
 
 
-def main(argv=None):
+def main(argv=None, *, cli_exit_contract=False):
     parser = build_parser()
     args = parser.parse_args(argv)
 
@@ -179,14 +176,38 @@ def main(argv=None):
             run_registered = True
 
         opportunities = scraper.run(run_id=run_id) if run_id is not None else scraper.run()
+        source_stats = getattr(scraper, "stats", {})
         stop_reason = getattr(scraper, "stop_reason", "requested_limit")
-        if stop_reason == "source_exhausted" and getattr(scraper, "invalid_records", []):
+        eligible_rejections = (
+            args.source == "egyincs"
+            and args.load_strategy == "full"
+            and hasattr(scraper, "rejection_policy_satisfied")
+            and scraper.rejection_policy_satisfied()
+        )
+        rejection_completion = None
+        if eligible_rejections:
+            rejection_completion = {
+                "policy": "egyincs-isolated-opportunity-type-v1",
+                "stop_reason": stop_reason,
+                "source_fetched": source_stats.get("fetched", 0),
+                "source_accepted": source_stats.get("accepted", 0),
+                "source_invalid": source_stats.get("invalid", 0),
+                "duplicates": source_stats.get("duplicates", 0),
+                "unpublished": source_stats.get("unpublished", 0),
+            }
+        if (stop_reason == "source_exhausted"
+                and getattr(scraper, "invalid_records", [])
+                and not eligible_rejections):
             stop_reason = "parsing_error"
         if (
             args.source == "egyincs"
             and getattr(scraper, "stats", {}).get(
                 "company_enrichment_deferred", 0
             ) > 0
+            and not (args.load_strategy == "full" and args.endpoint == "jobs"
+                     and getattr(scraper, "optional_company_enrichment", False)
+                     and source_stats.get("company_enrichment_optional", -1)
+                         == source_stats.get("company_enrichment_deferred", 0))
         ):
             stop_reason = "source_error"
 
@@ -214,6 +235,7 @@ def main(argv=None):
                                           strategy=args.load_strategy, run_id=run_id,
                                           invalid_records=getattr(scraper, "invalid_records", []),
                                           status="completed" if stop_reason == "source_exhausted" else "partial",
+                                          completion_evidence=rejection_completion,
                                           **persistence_kwargs)
             run_id = evidence["run_id"]
         else:
@@ -223,9 +245,26 @@ def main(argv=None):
             args.output.write_text(json.dumps([x.model_dump(mode="json") for x in opportunities],
                                               ensure_ascii=False, indent=2), encoding="utf-8")
         if args.storage in {"postgres", "both"}:
-            print(json.dumps({"operation": "collection", "source": args.source,
+            # Bronze returns its own counters. Keep those values and add the
+            # traversal evidence the Airflow rejection policy requires.
+            print(json.dumps({**evidence, "operation": "collection", "source": args.source,
+                              "collection_scope": endpoint or "default",
+                              "load_strategy": args.load_strategy,
                               "stop_reason": stop_reason, "accepted": evidence["accepted"],
-                              "rejected": evidence.get("rejected", 0), **evidence}))
+                              "rejected": evidence.get("rejected", 0),
+                              "rejection_policy": "egyincs-isolated-opportunity-type-v1" if eligible_rejections else None,
+                              "counters": {**evidence.get("counters", {}),
+                                           "received": evidence.get("counters", {}).get("received", evidence.get("accepted", 0) + evidence.get("rejected", 0)),
+                                           "accepted": evidence["accepted"],
+                                           "rejected": evidence.get("rejected", 0),
+                                           "invalid": source_stats.get("invalid", 0),
+                                           "fetched": source_stats.get("fetched", 0),
+                                           "source_accepted": source_stats.get("accepted", 0),
+                                           "duplicates": source_stats.get("duplicates", 0),
+                                           "unpublished": source_stats.get("unpublished", 0),
+                                           "pages": source_stats.get("pages", 0)}}))
+        if cli_exit_contract and evidence.get("status") == "partial":
+            return 2
         return opportunities
     except Exception as exc:
         # Finalize through an independent transaction; never expose raw exception text.
@@ -253,6 +292,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    result = main()
+    result = main(cli_exit_contract=True)
     if isinstance(result, int):
         raise SystemExit(result)

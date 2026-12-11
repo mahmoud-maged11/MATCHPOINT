@@ -4,7 +4,9 @@ from uuid import uuid4
 import pytest
 
 from scrapers.storage.rejection_policy import (
+    EGYINCS_REJECTION_POLICY_ID,
     RejectionPolicy,
+    valid_egyincs_rejection_evidence,
 )
 
 from scrapers.utils.invalid_records import (
@@ -363,3 +365,59 @@ def test_original_record_not_modified(policy):
     policy.sanitize(record)
 
     assert record.model_dump() == before
+
+
+def test_egyincs_reason_code_is_allowlisted_and_non_sensitive(policy):
+    record = make_record(
+        "egyincs",
+        {"id": 123, "endpoint": "jobs", "rejection_reason": "opportunity_type",
+         "description": "private source payload"},
+        "ValueError",
+    )
+    result = policy.sanitize(record)
+    assert result.record_payload["rejection_reason"] == "opportunity_type"
+    assert "description" not in result.record_payload
+    assert "private source payload" not in repr(result)
+
+
+def test_egyincs_unrecognized_reason_is_not_persisted(policy):
+    record = make_record(
+        "egyincs",
+        {"id": 123, "endpoint": "jobs", "rejection_reason": "private diagnostic"},
+        "ValueError",
+    )
+    result = policy.sanitize(record)
+    assert "rejection_reason" not in result.record_payload
+
+
+def test_egyincs_completion_evidence_accepts_only_exact_full_jobs_contract():
+    rejection = make_record(
+        "egyincs", {"id": 123, "endpoint": "jobs", "rejection_reason": "opportunity_type"}, "ValueError"
+    ).model_copy(update={"error_message": "Invalid Egyincs record"})
+    evidence = {
+        "policy": EGYINCS_REJECTION_POLICY_ID, "stop_reason": "source_exhausted",
+        "source_fetched": 1000, "source_accepted": 999, "source_invalid": 1,
+        "duplicates": 0, "unpublished": 0,
+    }
+    assert valid_egyincs_rejection_evidence(
+        source="egyincs", scope="jobs", strategy="full", opportunities=[object()] * 999,
+        invalid_records=[rejection], evidence=evidence,
+    )
+    for change in (
+        {"stop_reason": "requested_limit"},
+        {"source_fetched": 999},
+        {"source_invalid": 2},
+        {"source_accepted": 998},
+    ):
+        assert not valid_egyincs_rejection_evidence(
+            source="egyincs", scope="jobs", strategy="full", opportunities=[object()] * 999,
+            invalid_records=[rejection], evidence={**evidence, **change},
+        )
+    assert not valid_egyincs_rejection_evidence(
+        source="egyincs", scope="jobs", strategy="incremental", opportunities=[object()] * 999,
+        invalid_records=[rejection], evidence=evidence,
+    )
+    assert not valid_egyincs_rejection_evidence(
+        source="egyincs", scope="jobs", strategy="full", opportunities=[object()] * 999,
+        invalid_records=[rejection, rejection], evidence=evidence,
+    )

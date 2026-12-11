@@ -196,7 +196,7 @@ def test_normal_complete_handoff_still_accepted():
     conf.pop("coverage_status")
     conf["all_sources_complete"] = True
     conf["handoff_schema_version"] = 2
-    conf["operational_contract_version"] = "matchpoint-operational-v2"
+    conf["operational_contract_version"] = "matchpoint-operational-v3"
 
     identity = validate_conf(conf)
 

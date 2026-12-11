@@ -10,7 +10,7 @@ REPOSITORIES = (
 
 class BackendSourcePolicyTests(unittest.TestCase):
 
-    def test_insights_excludes_inactive_sources(self):
+    def test_insights_retains_analytics_eligible_historical_sources(self):
         source = (
             REPOSITORIES / "ClickHouseInsightsRepository.cs"
         ).read_text(encoding="utf-8-sig")
@@ -18,7 +18,7 @@ class BackendSourcePolicyTests(unittest.TestCase):
         self.assertRegex(
             source,
             r'mart_opportunities_by_source[^;\n]*'
-            r'WHERE is_active_collection = true'
+            r'WHERE is_analytics_eligible = true'
         )
 
     def test_pulse_excludes_inactive_sources(self):

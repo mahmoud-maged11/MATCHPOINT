@@ -11,8 +11,10 @@ DECLARE
 BEGIN
     FOR item IN
         SELECT * FROM (VALUES
+            ('matchpoint_ingest_runtime', 'matchpoint_ingestion'),
             ('matchpoint_dbt_runtime', 'matchpoint_transformation'),
-            ('matchpoint_loader_runtime', 'matchpoint_serving')
+            ('matchpoint_loader_runtime', 'matchpoint_serving'),
+            ('matchpoint_backend_runtime', 'matchpoint_serving')
         ) AS roles(login_name, role_name)
     LOOP
         IF NOT EXISTS (

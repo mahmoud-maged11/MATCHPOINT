@@ -1,5 +1,29 @@
 # WS04-P01: Operational Collection and Checkpoint Compatibility
 
+## Final isolated acceptance • December 11, 2026
+
+The strict v4 gate accepted five finalized Bronze units across four sources. Wuzzuf, Devpost and NTI retained their original successful evidence. EgyIncs Jobs reused its finalized Bronze UUID through validated task execution. Courses reached genuine source exhaustion and accepted 317 records. ITIDA historical analytics remain eligible. Forasna has zero coverage.
+
+The [final delivery report](AIRFLOW_FINAL_DELIVERY.md) identifies the accepted runs, release, limitations and integration status. Earlier dated checkpoints below record the evidence available at the time.
+
+## Current isolated acceptance checkpoint — 2026-12-10
+
+All six previous collector tasks exited 1 with summaries and run identities. Bronze retained six failed runs with ConnectionError and zero source listings. Both help-environment comparisons passed. No new collection has run.
+
+Confirmed blocker: the LocalExecutor scheduler had only two internal networks and no default route. Both networks remain internal; the scoped `tools/acceptance/airflow-collector-egress.override.yml` now provides a separate bridge attached only to the scheduler. No collector or image change was required. Protected services were not targeted for deployment. Network verification passed. Preflight found zero active DAG/Bronze runs, zero import errors, pool size two, manual-only scheduling and valid packaged provenance.
+
+The working branch remains `integration/airflow-final-acceptance` at `ead1d5f`; fetched main is `0c793192`. PR #45 is open and unmerged. Existing local work is preserved. The diagnostic image is temporary and must not be merged into production. Current changes are uncommitted and end-to-end acceptance remains pending user execution.
+
+Run locally with Windows PowerShell 5.1:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Users\Zalot\Graduation-Project-Airflow-Final\tools\acceptance\Invoke-AirflowFullAcceptance.ps1"
+```
+
+The script changes only Airflow operational run state and, through the approved DAGs, isolated business data/publication. It also writes a persistent run checkpoint and sanitized summary under the existing private acceptance directory. It does not deploy containers, rebuild images, alter networks/volumes/ports, touch production databases, edit Power BI, or change Git. Restarting resumes monitoring the deterministic run; failures are never automatically retriggered. The six failed Bronze runs are retained. The output includes all eight Section 21 statuses for all six phases; operational acceptance stays pending evidence review, even after successful DAG execution. Return the consolidated JSON summary for the next acceptance decision.
+
+
+
 Date: 2026-12-08
 
 ## 1. Objective
@@ -8,11 +32,62 @@ Implement bounded collection limits, pagination correctness and backward-compati
 ## 2. Provenance
 Branch: feature/ws04-p01-operational-collection.
 Baseline: bf8829baab3f4a0e25909e7bdc816a26741ff517.
-WS04-P00 was merged through PR #28.
+WS04-P00 was merged through PR #28. The current integration candidate
+supersedes the historical seven-unit source scope with five active sources
+and six collection units (Wuzzuf, EgyIncs Jobs, EgyIncs Courses / lp_course,
+ITIDA, NTI and Devpost). Forasna is disabled for collection; historical
+records remain preserved for analytics.
+
+## December 9 integration checkpoint
+
+### PR #45 continuation
+
+No collection task was run. Reused prior 212-test evidence. The documented
+ignored Scheduler environment file is absent, preventing candidate runtime
+configuration and Scheduler-driven validation of the existing persisted
+handoff. Preserve the six-unit evidence gate; live and operational acceptance
+remain unaccepted.
+
+Candidate Airflow orchestration and handoff contract tests passed in the
+existing test image (112 focused Airflow tests). No collection task ran. Both
+existing DAGs were paused and imported without errors, but the running
+Scheduler still uses the prior packaged image. Candidate Scheduler execution
+and validation of existing persisted six-unit evidence remain pending
+provisioned isolated runtime configuration. Do not report live or operational
+acceptance from component tests.
 
 ## 3. Implementation
 Created shared collection limit helpers.
 Updated Devpost, EgyIncs, Forasna, ITIDA, NTI and Wuzzuf API.
+
+## Authorized isolated EgyIncs Jobs rejection policy
+
+For a full EgyIncs `jobs` run only, a single source record rejected solely
+because its opportunity type is genuinely unclassifiable may coexist with a
+completed run when the source is exhausted, all accepted records are persisted,
+the rejected record is durably recorded in `bronze.invalid_records`, and every
+source and Bronze counter reconciles. The rejection count is capped at one and
+the rate at 0.1% of fetched source records; both limits apply. Bronze records
+only the allowlisted reason code `opportunity_type`, the sanitized exception
+classification, and the existing safe identity evidence. Raw payload and
+exception text remain excluded.
+
+This exception preserves valid source opportunities when one record lacks
+classifiable source metadata. It does not invent a taxonomy value or treat
+failed traversal as completion. Page/record caps, network failures, incomplete
+traversal, deferred enrichment, unexpected errors, non-type validation failures,
+counter mismatches, incomplete persistence, and any rejected incremental run
+remain blocking. Incremental checkpoint advancement continues to require zero
+rejections. The run stays `completed` only after the collector, transactional
+Bronze writer, Airflow runner, durable evidence check, existing gate, and
+`verify_operational_runs_v3` agree; the downstream handoff still contains all
+six active collection units.
+
+ITIDA now retains already completed in-memory program/event records when a
+later traversal stage throws. Those records are transactionally persisted with
+`source_error` and `partial` status; the original exception type and allowlisted
+failure stage are logged without the raw message. The strict gate continues to
+block that run and no downstream handoff is emitted.
 Fixed pagination, exhaustion and source stop-reason handling.
 Added legacy checkpoint normalization.
 
@@ -168,3 +243,71 @@ remains pending.
 - No production writes or external requests during validation.
 - Original rejection root cause remains unknown.
 - Live diagnostic acceptance remains pending.
+
+## Integrated Acceptance Update - 2026-12-09
+
+### Live collection and Bronze handoff
+
+Current collector fixes were reconciled against main.
+No collector differences were found between the accepted
+baseline and the candidate source inventory.
+
+Relevant historical fixes include cae8dd7, 699bde3,
+c4aa87f, e23e690, 75eb6a4, 2dfc5d9 and 2a3b005.
+
+The isolated PostgreSQL environment uses a dedicated
+ingestion login and restricted effective ingestion role.
+
+Initial collection startup failed before Bronze registration.
+Confirmed causes were missing mandatory collector settings
+and inaccessible isolated lock/snapshot storage.
+
+The runtime configuration was corrected without changing
+collector implementation or rotating existing security keys.
+Collector environment, executable and storage preflight passed.
+
+Actual full collection started with two concurrent workers.
+
+Verified interim evidence:
+- EgyIncs courses: completed.
+- Run ID: baf7c358-06dd-4116-92b3-530e82d34752.
+- EgyIncs jobs: running at the observed checkpoint.
+- Wuzzuf: running at the observed checkpoint.
+- Three new Bronze runs, one completed, two running.
+
+This is an interim observation, not final collection acceptance.
+All seven units must complete and finalize successfully.
+Partial runs must not advance incremental checkpoints or
+authorize operational downstream publication.
+
+### Shared provenance and governance
+
+- Integrated main baseline: 33080fcc83391405c57ba3c64b92bda011f0aaf2.
+- Candidate implementation: 8e55a3502acc48dd2de2ffdd81b2a500173d911e.
+- Candidate branch: fix/airflow-operational-handoff.
+- Historical protected executor: ef6a66b, recovered from 3d9e35f.
+- Security foundations: 6d1e73c and 20c6446.
+- Active scope: six sources, seven collection units.
+- Data contract: 3.0.0; content hash version: 1.
+- Historical nine-unit recovery contract remains preserved.
+- Permanent data, historical checkpoints and releases were not
+  modified during the current isolated acceptance operation.
+- Credentials and private configuration must never be documented.
+- Final security review, delivery and post-merge verification remain pending.
+
+### Current Section 21 status
+
+| Criterion | Status |
+|---|---|
+| IMPLEMENTATION_STATUS | COMPLETE_SCOPED |
+| STATIC_VALIDATION_STATUS | PASSED |
+| UNIT_TEST_STATUS | PASSED_SCOPED (212 combined focused tests) |
+| INTEGRATION_TEST_STATUS | PASSED_COMPONENTS |
+| RUNTIME_VALIDATION_STATUS | PASSED_EXISTING_STARTUP_ONLY |
+| LIVE_EXECUTION_STATUS | NOT_EXECUTED |
+| OPERATIONAL_ACCEPTANCE_STATUS | NOT_ACCEPTED |
+| GIT_DELIVERY_STATUS | PENDING_PR |
+
+### Disposable runtime checkpoint, 2026-12-10
+
+The isolated Airflow metadata catalog showed zero unpaused DAGs and zero DAG runs. The new warehouse contains zero Bronze runs and listings. The real six-unit evidence function rejected empty input. Live collection was outside the scope of this execution.

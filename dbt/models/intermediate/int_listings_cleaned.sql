@@ -45,8 +45,39 @@ WITH staged AS (
         published_at_raw,
         published_at_precision,
         deadline,
-        deadline_raw,
-        deadline_precision,
+        CASE
+            WHEN source_name = 'egyincs'
+AND deadline IS NULL
+AND COALESCE(deadline_precision, 'unknown') = 'unknown'
+AND (COALESCE(
+    NULLIF(BTRIM(raw_payload ->> 'closing_date'), ''),
+    NULLIF(BTRIM(raw_payload -> 'raw_payload' ->> 'closing_date'), '')
+)) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+AND pg_input_is_valid((COALESCE(
+    NULLIF(BTRIM(raw_payload ->> 'closing_date'), ''),
+    NULLIF(BTRIM(raw_payload -> 'raw_payload' ->> 'closing_date'), '')
+)), 'date')
+            THEN (COALESCE(
+    NULLIF(BTRIM(raw_payload ->> 'closing_date'), ''),
+    NULLIF(BTRIM(raw_payload -> 'raw_payload' ->> 'closing_date'), '')
+))
+            ELSE deadline_raw
+        END AS deadline_raw,
+        CASE
+            WHEN source_name = 'egyincs'
+AND deadline IS NULL
+AND COALESCE(deadline_precision, 'unknown') = 'unknown'
+AND (COALESCE(
+    NULLIF(BTRIM(raw_payload ->> 'closing_date'), ''),
+    NULLIF(BTRIM(raw_payload -> 'raw_payload' ->> 'closing_date'), '')
+)) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+AND pg_input_is_valid((COALESCE(
+    NULLIF(BTRIM(raw_payload ->> 'closing_date'), ''),
+    NULLIF(BTRIM(raw_payload -> 'raw_payload' ->> 'closing_date'), '')
+)), 'date')
+            THEN 'date_only'
+            ELSE deadline_precision
+        END AS deadline_precision,
 
         {{ reliable_calendar_date(
             'published_at',
@@ -54,11 +85,28 @@ WITH staged AS (
             'published_at_precision'
         ) }} AS published_calendar_date,
 
-        {{ reliable_calendar_date(
-            'deadline',
-            'deadline_raw',
-            'deadline_precision'
-        ) }} AS deadline_calendar_date,
+        CASE
+    WHEN source_name = 'egyincs'
+AND deadline IS NULL
+AND COALESCE(deadline_precision, 'unknown') = 'unknown'
+AND (COALESCE(
+    NULLIF(BTRIM(raw_payload ->> 'closing_date'), ''),
+    NULLIF(BTRIM(raw_payload -> 'raw_payload' ->> 'closing_date'), '')
+)) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+AND pg_input_is_valid((COALESCE(
+    NULLIF(BTRIM(raw_payload ->> 'closing_date'), ''),
+    NULLIF(BTRIM(raw_payload -> 'raw_payload' ->> 'closing_date'), '')
+)), 'date')
+    THEN (COALESCE(
+    NULLIF(BTRIM(raw_payload ->> 'closing_date'), ''),
+    NULLIF(BTRIM(raw_payload -> 'raw_payload' ->> 'closing_date'), '')
+))::date
+    ELSE {{ reliable_calendar_date(
+        'deadline',
+        'deadline_raw',
+        'deadline_precision'
+    ) }}
+END AS deadline_calendar_date,
 
         -- Observed status preserved from Bronze
         observed_status,

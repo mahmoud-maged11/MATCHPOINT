@@ -1,25 +1,27 @@
 """MATCHPOINT ingestion: run the active collectors into Bronze, then gate on a clean state.
 
-- Manual trigger only (schedule=None): the proposed cadences in loading_strategies.json are not approved
-  (scheduler_enabled=false there).
+- Daily scheduled collection at 02:00 UTC using the recurring source policy.
 - One TaskGroup per source, generated from the registry (no per-source code). egyincs has one task per endpoint.
 - Collector tasks never auto-retry a run: only a busy source lock is retryable (see matchpoint_ingestion.runner).
 - The final gate fails unless every selected source completed AND no run is left in 'running'.
-  `ready_for_dbt` is true only for a NON-bounded run that completed all 6 active sources (7 units); bounded or partial-coverage
-  runs return a payload with `ready_for_dbt: false` and the reasons. The gate does not trigger dbt or any downstream DAG.
+  `ready_for_dbt` is true only for a full or recurring run that completed all 6 active sources (7 units); bounded or partial-coverage
+  runs return a payload with `ready_for_dbt: false` and the reasons. Only an eligible handoff triggers the downstream DAG.
 - An egyincs endpoint without a checkpoint is never bootstrapped (full history load) unless allow_bootstrap=true.
-- Default parameters are the small ACCEPTANCE limits (bounded, 5 listings, 1 page).
+- Default strategy is recurring; bounded acceptance remains explicitly selectable.
 """
 from __future__ import annotations
+import os as _schedule_os
 
 import os
+import hashlib
 from datetime import timedelta
 
 import pendulum
 from airflow.sdk import DAG, Param, TaskGroup, get_current_context, task
 from airflow.sdk.exceptions import AirflowFailException, AirflowSkipException
+from airflow.providers.standard.operators.trigger_dagrun import TriggerDagRunOperator
 
-from matchpoint_ingestion import gate as gate_logic, registry, runner
+from matchpoint_ingestion import existing_run, gate as gate_logic, registry, runner
 
 from pathlib import Path
 from downstream_orchestration import (
@@ -52,7 +54,10 @@ SOURCE_IDS = list(registry.SOURCES)
 with DAG(
     dag_id="ingestion_sources",
     description="Collect all sources into Bronze with bounded or full loads, then gate.",
-    schedule=None,
+    schedule=None if _schedule_os.environ.get(
+        "MATCHPOINT_INGESTION_MANUAL_ONLY", "false"
+    ).lower() == "true" else "0 2 * * *",
+    render_template_as_native_obj=True,
     start_date=pendulum.datetime(2026, 1, 1, tz="UTC"),
     catchup=False,
     max_active_runs=1,
@@ -62,7 +67,7 @@ with DAG(
     params={
         "sources": Param(SOURCE_IDS, type="array", items={"type": "string", "enum": SOURCE_IDS},
                          description="Sources to collect in this run."),
-        "load_strategy": Param("bounded", type="string", enum=["bounded", "recurring", "full"],
+        "load_strategy": Param("recurring", type="string", enum=["bounded", "recurring", "full"],
                                description="bounded = small test limits; recurring = per-source policy "
                                            "(egyincs incremental, others full); full = unbounded full load."),
         "endpoints": Param(["jobs", "lp_course"], type="array",
@@ -91,6 +96,11 @@ with DAG(
         if strategy == "recurring":
             strategy = src.recurring_strategy
         try:
+            binding = os.environ.get("MATCHPOINT_EXISTING_JOBS_RUN")
+            if binding is not None and (source_id, endpoint) == ("egyincs", "jobs"):
+                return existing_run.recover(
+                    binding, workflow_run_id=ctx["dag_run"].run_id, strategy=strategy,
+                )
             return runner.collect(
                 source_id, src.mode, endpoint, strategy, p["max_jobs"], p["max_pages"],
                 registry.BOUNDED_TIMEOUT_MINUTES, src.full_timeout_minutes,
@@ -138,4 +148,36 @@ with DAG(
                     execution_timeout=timedelta(minutes=source.full_timeout_minutes),
                 )(source.id, unit.endpoint)
                 collectors.append(t)
-    collectors >> gate()
+    @task
+    def prepare_downstream(handoff: dict) -> dict:
+        if (
+            handoff.get("ready_for_dbt") is not True
+            or handoff.get("trigger_enabled") is not True
+            or handoff.get("all_sources_complete") is not True
+            or handoff.get("load_strategy") not in ("full", "recurring")
+            or handoff.get("allow_partial") is not False
+            or handoff.get("historical_recovery_policy") is not None
+        ):
+            raise AirflowSkipException("No eligible operational handoff")
+
+        ids = sorted(handoff["bronze_run_ids"])
+        digest = hashlib.sha256("|".join(ids).encode()).hexdigest()
+        return {"run_id": "operational__" + digest, "conf": handoff}
+
+    handoff = gate()
+    collectors >> handoff
+    prepared = prepare_downstream(handoff)
+
+    trigger = TriggerDagRunOperator(
+        task_id="trigger_downstream",
+        trigger_dag_id=registry.DOWNSTREAM_DAG_ID,
+        trigger_run_id="{{ ti.xcom_pull(task_ids='prepare_downstream')['run_id'] }}",
+        conf="{{ ti.xcom_pull(task_ids='prepare_downstream')['conf'] }}",
+        reset_dag_run=False,
+        skip_when_already_exists=True,
+        wait_for_completion=False,
+        fail_when_dag_is_paused=True,
+        openlineage_inject_parent_info=False,
+        retries=0,
+    )
+    prepared >> trigger

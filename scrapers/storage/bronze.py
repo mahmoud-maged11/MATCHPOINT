@@ -13,7 +13,7 @@ from scrapers.incremental_window import (
 
 CONTRACT_VERSION = "3.0.0"
 HASH_VERSION = 1
-ACTIVE_SOURCES = frozenset({"wuzzuf", "forasna", "egyincs", "itida", "nti", "devpost"})
+ACTIVE_SOURCES = frozenset({"wuzzuf", "egyincs", "itida", "nti", "devpost"})
 
 
 class _JsonValue:
@@ -219,7 +219,7 @@ def persist_running_run(
 def persist_collection(
     opportunities, *, source, scope, mode, strategy,
     status="completed", run_id=None, invalid_records=(),
-    checkpoint=None, checkpoint_intent=None,
+    checkpoint=None, checkpoint_intent=None, completion_evidence=None,
 ):
     """Persist one collection atomically; return allowlisted evidence for Airflow."""
     if source not in ACTIVE_SOURCES:
@@ -240,7 +240,7 @@ def persist_collection(
     except (ValueError, TypeError, AttributeError) as exc:
         raise ValueError("collection run ID must be a UUID") from exc
     import os
-    from scrapers.storage.rejection_policy import RejectionPolicy
+    from scrapers.storage.rejection_policy import RejectionPolicy, valid_egyincs_rejection_evidence
 
     from scrapers.checkpoint_intent import CheckpointIntent
 
@@ -313,8 +313,25 @@ def persist_collection(
             if record.run_id != run_id or record.source_name != source:
                 raise ValueError("Invalid record run identity mismatch")
             rejections.append((record, policy.sanitize(record)))
-        if status == "completed":
+        if status == "completed" and not valid_egyincs_rejection_evidence(
+            source=source, scope=scope, strategy=strategy,
+            opportunities=opportunities, invalid_records=invalid_records,
+            evidence=completion_evidence,
+        ):
             status = "partial"
+
+    rejection_completion = None
+    if status == "completed" and invalid_records:
+        if not valid_egyincs_rejection_evidence(
+            source=source, scope=scope, strategy=strategy,
+            opportunities=opportunities, invalid_records=invalid_records,
+            evidence=completion_evidence,
+        ):
+            raise ValueError("completed rejection evidence is invalid")
+        rejection_completion = {key: completion_evidence[key] for key in (
+            "policy", "stop_reason", "source_fetched", "source_accepted",
+            "source_invalid", "duplicates", "unpublished",
+        )}
 
     if strategy == "incremental" and status == "completed" and normalized_checkpoint is None:
         raise ValueError("completed incremental persistence requires verified coverage")
@@ -402,10 +419,53 @@ def persist_collection(
                             raise ValueError("source identity has invalid Unicode") from None
                         if len(identifier_bytes) > 512:
                             raise ValueError("source identity exceeds byte limit")
+                        if (
+                            source == "devpost"
+                            and item.source_status_raw == "upcoming"
+                            and item.description is None
+                        ):
+                            cur.execute(
+                                "SELECT description FROM bronze.source_listings "
+                                "WHERE source_name=%s AND source_identity_key=%s "
+                                "FOR UPDATE",
+                                (source, f"id:{identifier}"),
+                            )
+                            previous_description = cur.fetchone()
+
+                            if (
+                                previous_description is not None
+                                and previous_description[0]
+                            ):
+                                raise ValueError(
+                                    "Incomplete Devpost observation would erase known description"
+                                )
+
+                        observed_payload = None
+                        if (source == "egyincs" and scope == "jobs" and strategy == "full"
+                                and item.organization is None
+                                and item.raw_payload.get("company_enrichment_status") == "authorization_unavailable"):
+                            observed_payload = item.model_dump(mode="json")
+                            cur.execute(
+                                "SELECT organization, raw_payload #>> '{raw_payload,company_id}', source_opportunity_id "
+                                "FROM bronze.source_listings WHERE source_name=%s AND source_identity_key=%s FOR UPDATE",
+                                (source, f"id:{identifier}"),
+                            )
+                            previous_company = cur.fetchone()
+                            current_company_id = item.raw_payload.get("company_id")
+                            if (previous_company is not None and previous_company[0]
+                                    and current_company_id is not None
+                                    and previous_company[1] == str(current_company_id)
+                                    and previous_company[2] == identifier):
+                                item = item.model_copy(update={
+                                    "organization": previous_company[0],
+                                    "raw_payload": {**item.raw_payload,
+                                        "organization_value_origin": "previous_same_company_observation"},
+                                })
+
                         data = item.model_dump(mode="json")
                         normalized = {k: v for k, v in data.items() if k != "source_url"}
                         normalized["source_url"] = str(item.source_url)
-                        payload = item.model_dump(mode="json")
+                        payload = observed_payload if observed_payload is not None else item.model_dump(mode="json")
                         content_hash = generate_content_hash(item)
                         cur.execute(
                             "INSERT INTO bronze.source_listings (source_name, source_opportunity_id, source_identity_key, source_url, "
@@ -430,9 +490,13 @@ def persist_collection(
                             "last_collection_run_id=EXCLUDED.last_collection_run_id,raw_payload=EXCLUDED.raw_payload,updated_at=NOW(),"
                             "content_version=bronze.source_listings.content_version + CASE WHEN "
                             "bronze.source_listings.content_hash IS DISTINCT FROM EXCLUDED.content_hash THEN 1 ELSE 0 END "
-                            "WHERE EXCLUDED.collected_at > bronze.source_listings.last_seen_at "
+                            "WHERE (EXCLUDED.collected_at > bronze.source_listings.last_seen_at "
                             "OR (EXCLUDED.collected_at = bronze.source_listings.last_seen_at "
-                            "AND EXCLUDED.content_hash = bronze.source_listings.content_hash) "
+                            "AND EXCLUDED.content_hash = bronze.source_listings.content_hash)) "
+                            "AND NOT (EXCLUDED.source_name = 'devpost' "
+                            "AND EXCLUDED.source_status_raw IS NOT DISTINCT FROM 'upcoming' "
+                            "AND EXCLUDED.description IS NULL "
+                            "AND NULLIF(BTRIM(bronze.source_listings.description), '') IS NOT NULL) "
                             "RETURNING source_listing_id, content_version, (xmax = 0) AS inserted",
                             _listing_values(item, source, run_id, payload, content_hash, Json),
                         )
@@ -496,12 +560,20 @@ def persist_collection(
                         (run_id,),
                     )
                     rejected = cur.fetchone()[0]
+                    received = len(opportunities) + len(invalid_records)
+                    accepted_count = inserted + updated + unchanged
+                    if status == "completed" and invalid_records:
+                        if (rejected != 1 or rejected != len(invalid_records)
+                                or accepted_count != len(opportunities)
+                                or received != accepted_count + rejected):
+                            raise ValueError("completed rejection persistence counters do not reconcile")
                     cur.execute(
                         "UPDATE bronze.collection_runs SET status=%s,finished_at=NOW(),"
                         "records_received=%s,records_inserted=%s,records_updated=%s,"
-                        "records_unchanged=%s,records_invalid=%s WHERE run_id=%s",
-                        (status, len(opportunities) + len(invalid_records),
-                         inserted, updated, unchanged, rejected, run_id),
+                        "records_unchanged=%s,records_invalid=%s,"
+                        "metadata=COALESCE(metadata,'{}'::jsonb) || %s WHERE run_id=%s",
+                        (status, received, inserted, updated, unchanged, rejected,
+                         Json({"rejection_acceptance": rejection_completion}) if rejection_completion else Json({}), run_id),
                     )
 
                     if normalized_checkpoint is not None:
@@ -586,7 +658,10 @@ def persist_collection(
 
             return {"run_id": run_id, "source_name": source, "collection_scope": scope, "status": status,
                     "contract_version": CONTRACT_VERSION, "hash_version": HASH_VERSION, "load_strategy": strategy,
-                    "accepted": inserted + updated + unchanged, "rejected": rejected, "persistence_status": "finalized"}
+                    "accepted": inserted + updated + unchanged, "rejected": rejected, "persistence_status": "finalized",
+                    "counters": {"received": len(opportunities) + len(invalid_records),
+                                 "accepted": inserted + updated + unchanged,
+                                 "rejected": rejected}}
         except Exception:
             conn.rollback()
             raise

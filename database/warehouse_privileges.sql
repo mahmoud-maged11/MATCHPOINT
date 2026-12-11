@@ -77,4 +77,21 @@ FOR ROLE matchpoint_transformation IN SCHEMA gold
 GRANT SELECT ON TABLES
 TO matchpoint_serving;
 
+
+-- Operational evidence exposes a boolean decision, never Bronze rows.
+GRANT USAGE ON SCHEMA matchpoint_evidence
+TO matchpoint_serving;
+
+GRANT EXECUTE ON FUNCTION
+    matchpoint_evidence.verify_operational_runs(uuid[]),
+    matchpoint_evidence.verify_operational_runs_v3(uuid[]),
+    matchpoint_evidence.verify_operational_runs_v4(uuid[])
+TO matchpoint_serving;
+
+-- Migration registry is administrator-managed.
+-- Transformation may inspect applied versions, never mutate the registry.
+GRANT SELECT (version)
+ON TABLE public.matchpoint_schema_migrations
+TO matchpoint_transformation;
+
 COMMIT;

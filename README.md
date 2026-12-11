@@ -4,6 +4,8 @@
 
 ## Project Overview
 
+For the accepted collection-to-serving topology, startup dependencies, storage and consumer integration requirements, see the [Docker runtime guide](docs/engineering/DOCKER_RUNTIME_GUIDE.md).
+
 MATCHPOINT is an opportunity discovery and recommendation
 platform for students, graduates and job seekers in Egypt.
 

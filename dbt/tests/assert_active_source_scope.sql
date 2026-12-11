@@ -1,21 +1,18 @@
 WITH expected_sources(source_name) AS (
     VALUES
-        ('wuzzuf'), ('forasna'), ('egyincs'),
-        ('itida'), ('nti'), ('devpost')
+        ('wuzzuf'), ('egyincs'),
+        ('nti'), ('devpost')
 ),
 actual_sources AS (
     SELECT source_name
     FROM {{ ref('supported_sources') }}
     WHERE is_active_collection
-       OR is_current_opportunity_eligible
 ),
 expected_units(source_name, collection_scope) AS (
     VALUES
         ('wuzzuf', 'default'),
-        ('forasna', 'default'),
         ('egyincs', 'jobs'),
         ('egyincs', 'lp_course'),
-        ('itida', 'default'),
         ('nti', 'default'),
         ('devpost', 'default')
 ),
@@ -41,7 +38,10 @@ FROM unit_errors
 UNION ALL
 SELECT 'active source eligibility flags disagree', source_name, NULL::TEXT
 FROM {{ ref('supported_sources') }}
-WHERE is_active_collection IS DISTINCT FROM is_current_opportunity_eligible
+WHERE is_active_collection IS DISTINCT FROM
+          (source_name IN ('wuzzuf', 'egyincs', 'nti', 'devpost'))
+   OR is_current_opportunity_eligible IS DISTINCT FROM
+          (source_name IN ('wuzzuf', 'egyincs', 'itida', 'nti', 'devpost'))
 UNION ALL
 SELECT 'source dimension unit count mismatch', sources.source_name, NULL::TEXT
 FROM {{ ref('dim_sources') }} sources
@@ -56,3 +56,18 @@ SELECT 'duplicate active collection unit', source_name, collection_scope
 FROM {{ ref('active_collection_units') }}
 GROUP BY source_name, collection_scope
 HAVING COUNT(*) <> 1
+UNION ALL
+SELECT 'analytics eligibility mismatch', source_name, NULL::TEXT
+FROM {{ ref('supported_sources') }}
+WHERE is_analytics_eligible IS DISTINCT FROM
+    (source_name IN (
+        'wuzzuf', 'forasna', 'egyincs',
+        'itida', 'nti', 'devpost'
+    ))
+UNION ALL
+SELECT 'source dimension policy mismatch', d.source_name, NULL::TEXT
+FROM {{ ref('dim_sources') }} d
+JOIN {{ ref('supported_sources') }} s USING (source_name)
+WHERE d.is_analytics_eligible IS DISTINCT FROM s.is_analytics_eligible
+   OR d.is_active_collection IS DISTINCT FROM s.is_active_collection
+   OR d.is_current_opportunity_eligible IS DISTINCT FROM s.is_current_opportunity_eligible

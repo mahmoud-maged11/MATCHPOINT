@@ -92,6 +92,14 @@ SELECT
         WHERE eligible_source.opportunity_id = o.opportunity_id
           AND source_policy.is_current_opportunity_eligible
     ) AS is_operationally_eligible,
+    EXISTS (
+        SELECT 1
+        FROM {{ ref('silver_opportunity_sources') }} eligible_source
+        INNER JOIN {{ ref('supported_sources') }} source_policy
+            ON source_policy.source_name = eligible_source.source_name
+        WHERE eligible_source.opportunity_id = o.opportunity_id
+          AND source_policy.is_analytics_eligible
+    ) AS is_analytics_eligible,
 
     -- Source attribution, deduplication count, and conflict transparency
     o.source_count,

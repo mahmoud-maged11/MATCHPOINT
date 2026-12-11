@@ -169,6 +169,22 @@ See WS04_P01_OPERATIONAL_COLLECTION.md.
 
 ## WS06-P00 final acceptance checkpoint - 2026-12-09
 
+## WS04/WS05 integration execution checkpoint - 2026-12-09
+
+- Candidate active scope: five sources, six collection units; Forasna remains
+  historical analytics only.
+- Focused source-mounted regression: 212 passed, including active-release
+  readiness and provenance fixture tests. Existing packaged image manifest
+  verification passed; it is not the current candidate image.
+- Existing scheduler: zero DAG import errors; both DAGs paused; zero runs.
+- Actual downstream execution: blocked because approved scoped isolated
+  database and backend target configuration is not provisioned in Scheduler.
+- ClickHouse publication pointer and rollback remain protected. Stable Power
+  BI serving cutover is blocked until release pinning across independent
+  queries is supported and tested.
+- No permanent data writes, scraping, or production changes occurred.
+- See the six WS04/WS05 phase checkpoints and WS05-P02 for exact statuses.
+
 - Dependency audit: six projects, zero reported vulnerabilities.
 - Isolated runtime recovery: PASSED.
 - Expired JWT rejection and valid-token control: PASSED.

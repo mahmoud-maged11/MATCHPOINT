@@ -24,7 +24,7 @@ import urllib.parse
 import urllib.request
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 from uuid import UUID
@@ -46,16 +46,14 @@ from matchpoint_process_tree import (
 
 
 SUPPORTED_DBT_TARGETS = frozenset({"dev", "test"})
-ACTIVE_OPERATIONAL_CONTRACT_VERSION = "matchpoint-operational-v2"
+ACTIVE_OPERATIONAL_CONTRACT_VERSION = "matchpoint-operational-v4"
 HISTORICAL_RECOVERY_CONTRACT_VERSION = "bayt-recovery-v1"
 DEFAULT_SUBPROCESS_TIMEOUT_SECONDS = 1800.0
 SUBPROCESS_TERMINATION_TIMEOUT_SECONDS = 10.0
 MAX_CAPTURED_OUTPUT_CHARS = 64 * 1024
 REQUIRED_SOURCE_NAMES = frozenset({
     "wuzzuf",
-    "forasna",
     "egyincs",
-    "itida",
     "nti",
     "devpost",
 })
@@ -64,10 +62,8 @@ REQUIRED_SOURCE_NAMES = frozenset({
 # names alone cannot prove that the complete handoff was received.
 REQUIRED_COLLECTION_UNITS = frozenset({
     ("wuzzuf", "default"),
-    ("forasna", "default"),
     ("egyincs", "jobs"),
     ("egyincs", "lp_course"),
-    ("itida", "default"),
     ("nti", "default"),
     ("devpost", "default"),
 })
@@ -492,8 +488,8 @@ def build_loader_command(
             normalized = [str(UUID(str(value))) for value in operational_run_ids]
         except (ValueError, TypeError, AttributeError):
             raise ConfigurationError("Invalid operational run identity") from None
-        if len(normalized) != 7 or len(set(normalized)) != 7:
-            raise ConfigurationError("Operational contract requires seven unique run IDs")
+        if len(normalized) != len(REQUIRED_COLLECTION_UNITS) or len(set(normalized)) != len(REQUIRED_COLLECTION_UNITS):
+            raise ConfigurationError("Operational contract requires five unique run IDs")
         if any(UUID(value).int == 0 for value in normalized):
             raise ConfigurationError("Operational run identity is invalid")
         command.extend(("--operational-contract-version", operational_contract_version))
@@ -641,7 +637,7 @@ def build_downstream_child_environment(
 
     if script == "run_dbt.py":
         allowed.update(dbt)
-    elif script == "gold_loader.py":
+    elif script in {"gold_loader.py", "provision_serving_views.py"}:
         allowed.update(loader)
 
     environment = {
@@ -654,7 +650,7 @@ def build_downstream_child_environment(
             "MATCHPOINT_ENVIRONMENT", ""
         ).strip().lower()
 
-    if script == "gold_loader.py":
+    if script in {"gold_loader.py", "provision_serving_views.py"}:
         runtime_environment = os.environ.get(
             "MATCHPOINT_ENVIRONMENT", ""
         ).strip().lower()
@@ -662,6 +658,9 @@ def build_downstream_child_environment(
         environment["MATCHPOINT_ENVIRONMENT"] = runtime_environment
 
         if runtime_environment == "production":
+            if environment.get("PG_GOLD_SCHEMA", "gold") != "gold":
+                raise ConfigurationError("Production loader requires the Gold schema")
+            environment["PG_GOLD_SCHEMA"] = "gold"
             required = (
                 "PG_HOST", "PG_PORT", "PG_DATABASE",
                 "PG_USER", "PG_PASSWORD",
@@ -817,13 +816,18 @@ def verify_packaged_provenance(
         if not isinstance(files, dict) or not files:
             raise ValueError("Missing runtime inventory")
 
+        dag_root = (
+            Path("/opt/airflow/dags")
+            if repo_root.resolve() == Path("/opt/matchpoint").resolve()
+            else repo_root / "airflow" / "dags"
+        )
         roots = (
             repo_root / "scrapers",
             repo_root / "database",
             repo_root / "dbt",
             repo_root / "clickhouse_loader",
             repo_root / "clickhouse" / "contracts",
-            Path("/opt/airflow/dags"),
+            dag_root,
         )
 
         allowed = {
@@ -1148,11 +1152,42 @@ def verify_active_release(
 
     if not release_id or table_count_value != REQUIRED_RELEASE_TABLE_COUNT or status != "published":
         raise OrchestrationError("Active-release pointer is not publishable")
+    serving_request = urllib.request.Request(
+        f"http://{config.clickhouse_host}:{config.clickhouse_port}/?{query_parameters}",
+        data=(
+            "SELECT release_id FROM `vw_active_release_info` LIMIT 1 "
+            "FORMAT TabSeparated"
+        ).encode("utf-8"),
+        method="POST",
+    )
+    if user:
+        serving_request.add_header("X-ClickHouse-User", user)
+    if password:
+        serving_request.add_header("X-ClickHouse-Key", password)
+    try:
+        with urllib.request.urlopen(serving_request, timeout=30) as response:
+            serving_release = response.read().decode(
+                "utf-8", errors="replace"
+            ).strip()
+    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as error:
+        raise OrchestrationError(
+            "Analytical serving readiness verification failed"
+        ) from error
+    verify_serving_release(release_id, serving_release)
     return {
         "release_id": release_id,
         "table_count": table_count_value,
         "status": status,
+        "serving_release_id": serving_release,
     }
+
+
+def verify_serving_release(active_release: str, serving_release: str) -> None:
+    """Fail closed when Power BI's current serving marker is not active."""
+    if not active_release or serving_release != active_release:
+        raise OrchestrationError(
+            "Analytical serving release does not match active release"
+        )
 
 
 def reconcile_uncertain_publication(
@@ -1206,6 +1241,72 @@ def _response_release_evidence(response: Any) -> str:
     return normalized[0]
 
 
+def verify_operational_evidence(config, identity, conf, connection):
+    if identity.historical_recovery_policy is not None:
+        return
+
+    current_database = connection.execute(
+        "SELECT current_database()"
+    ).fetchone()[0]
+
+    if current_database != config.expected_database:
+        raise ConfigurationError("Warehouse identity mismatch")
+
+    rows = connection.execute(
+        """
+        SELECT run_id::text, source_name, collection_scope,
+               status, started_at, finished_at,
+               contract_version, hash_version,
+               metadata ->> 'load_strategy'
+        FROM bronze.collection_runs
+        WHERE run_id = ANY(%s)
+        """,
+        ([UUID(run_id) for run_id in identity.bronze_run_ids],),
+    ).fetchall()
+
+    if len(rows) != len(REQUIRED_COLLECTION_UNITS):
+        raise ConfigurationError("Incomplete operational evidence")
+
+    expected = {
+        item["run_id"]: (item["source_name"], item["collection_scope"])
+        for item in conf["sources"].values()
+    }
+
+    now = datetime.now(timezone.utc)
+    observed = set()
+
+    for row in rows:
+        rid, source, scope, status, started, finished, contract, version, strategy = row
+
+        valid = (
+            rid not in observed
+            and expected.get(rid) == (source, scope)
+            and status == "completed"
+            and isinstance(started, datetime)
+            and isinstance(finished, datetime)
+            and started.utcoffset() is not None
+            and finished.utcoffset() is not None
+            and started <= finished <= now
+            and now - started <= timedelta(hours=72)
+            and contract == identity.contract_version
+            and version == identity.hash_version
+            and strategy == (
+                "incremental"
+                if conf.get("load_strategy") == "recurring"
+                and source == "egyincs"
+                else "full"
+            )
+        )
+
+        if not valid:
+            raise ConfigurationError("Incompatible operational Bronze evidence")
+
+        observed.add(rid)
+
+    if observed != set(expected):
+        raise ConfigurationError("Operational evidence identity mismatch")
+
+
 def execute_protected_lifecycle(
     config: EnvironmentConfig,
     identity: RunIdentity,
@@ -1214,7 +1315,12 @@ def execute_protected_lifecycle(
     command_runner: CommandRunner = run_command,
     protected_command_runner: ProtectedCommandRunner | None = None,
     release_checker: ReleaseChecker = verify_active_release,
+    operational_handoff: Mapping[str, Any] | None = None,
+    verify_existing_gold: Callable[[Any], None] | None = None,
+    provision_recovery_serving: Callable[[Any, str], None] | None = None,
 ) -> PipelineResult:
+    if (verify_existing_gold is None) != (provision_recovery_serving is None):
+        raise ConfigurationError("Publication recovery requires Gold and serving verification")
     config = validate_environment(config)
     identity = validate_run_identity(identity)
     protected = _load_protected_executor(config.repo_root)
@@ -1224,6 +1330,10 @@ def execute_protected_lifecycle(
     )
     release_id = release_id_for(identity.workflow_run_id)
     expected_active = release_checker(config)
+    if verify_existing_gold is not None and (
+        identity.historical_recovery_policy is not None or expected_active is not None
+    ):
+        raise ConfigurationError("Publication-only recovery requires an empty active pointer and operational evidence")
     expected_active_id = (
         expected_active.get("release_id")
         if expected_active is not None
@@ -1240,6 +1350,12 @@ def execute_protected_lifecycle(
         bronze_readiness = verify_bronze_readiness(
             connection, identity, config.expected_database
         )
+        if identity.historical_recovery_policy is None:
+            if operational_handoff is None:
+                raise ConfigurationError("Operational handoff evidence is required")
+            verify_operational_evidence(
+                config, identity, operational_handoff, connection
+            )
 
         if identity.historical_recovery_policy is not None:
             if bronze_readiness is None or not bronze_readiness.degraded:
@@ -1274,10 +1390,10 @@ def execute_protected_lifecycle(
 
     def publish_after_dbt(connection: Any) -> None:
         nonlocal active_release, loader_started
-        if identity.historical_recovery_policy is not None:
-            protected.verify_session(connection)
-            publication_gate(connection)
+        protected.verify_session(connection)
+        publication_gate(connection)
 
+        if identity.historical_recovery_policy is not None:
             if bronze_readiness is None or not bronze_readiness.degraded:
                 raise BronzeReadinessError(
                     "Historical publication requires verified degraded coverage"
@@ -1341,6 +1457,8 @@ def execute_protected_lifecycle(
                     connection,
                 )
             protected.verify_session(connection)
+            if provision_recovery_serving is not None:
+                provision_recovery_serving(connection, release_id)
             active_release = release_checker(config)
         except (
             LockConnectionLostError,
@@ -1360,12 +1478,21 @@ def execute_protected_lifecycle(
             raise OrchestrationError("Loader release does not match active pointer")
 
     try:
-        protected.execute_protected(
-            manager,
-            run_stage,
-            publication_gate=publication_gate,
-            after_stages=publish_after_dbt,
-        )
+        if verify_existing_gold is None:
+            protected.execute_protected(
+                manager,
+                run_stage,
+                publication_gate=publication_gate,
+                after_stages=publish_after_dbt,
+            )
+        else:
+            with manager.warehouse() as connection:
+                protected.verify_session(connection)
+                publication_gate(connection)
+                verify_existing_gold(connection)
+                protected.verify_session(connection)
+                publish_after_dbt(connection)
+                protected.verify_session(connection)
     except LockConnectionLostError as error:
         if not loader_started:
             raise

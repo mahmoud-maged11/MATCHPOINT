@@ -504,7 +504,7 @@ def map_devpost_opportunity(
                 ).get_text(" ", strip=True)
             )
 
-    if not description:
+    if not description and source_status != "upcoming":
         raise ValueError(
             "Missing hackathon description"
         )

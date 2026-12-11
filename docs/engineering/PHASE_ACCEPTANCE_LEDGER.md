@@ -1,5 +1,126 @@
 # MATCHPOINT phase acceptance ledger
 
+## Final isolated operational acceptance • December 11, 2026
+
+The six phase results below supersede earlier open checkpoints for this isolated workflow. Unit and static results reuse the scoped phase evidence. Live acceptance used the existing DAGs, including their supported recoveries. Git integration remains a separate delivery decision.
+
+| Phase | IMPLEMENTATION_STATUS | STATIC_VALIDATION_STATUS | UNIT_TEST_STATUS | INTEGRATION_TEST_STATUS | RUNTIME_VALIDATION_STATUS | LIVE_EXECUTION_STATUS | OPERATIONAL_ACCEPTANCE_STATUS | GIT_DELIVERY_STATUS |
+|---|---|---|---|---|---|---|---|---|
+| WS04-P00 | COMPLETE_SCOPED | PASSED_SCOPED | PRIOR_FOCUSED_PASSES | PASSED_ISOLATION | PASSED_ISOLATED | SUCCEEDED | ACCEPTED_ISOLATED | LOCAL_COMMIT_PENDING_APPROVAL |
+| WS04-P01 | COMPLETE_SCOPED | PASSED_SCOPED | PRIOR_FOCUSED_PASSES | PASSED_V4_HANDOFF | PASSED_ISOLATED | SUCCEEDED | ACCEPTED_ISOLATED | LOCAL_COMMIT_PENDING_APPROVAL |
+| WS04-P02 | COMPLETE_SCOPED | PASSED_SCOPED | PRIOR_FOCUSED_PASSES | PASSED_SAME_RUN_RECOVERY | PASSED_ISOLATED | SUCCEEDED | ACCEPTED_ISOLATED | LOCAL_COMMIT_PENDING_APPROVAL |
+| WS05-P00 | COMPLETE_SCOPED | PASSED_SCOPED | PRIOR_FOCUSED_PASSES | PASSED_LOCKED_BASELINE | PASSED_ISOLATED | SUCCEEDED | ACCEPTED_ISOLATED | LOCAL_COMMIT_PENDING_APPROVAL |
+| WS05-P01 | COMPLETE_SCOPED | PASSED_SCOPED | PRIOR_FOCUSED_PASSES | PASSED_20_TABLES_15_VIEWS | PASSED_ISOLATED | SUCCEEDED | ACCEPTED_ISOLATED | LOCAL_COMMIT_PENDING_APPROVAL |
+| WS05-P02 | COMPLETE_SCOPED | PASSED_SCOPED | PRIOR_FOCUSED_PASSES | PASSED_11_ENDPOINTS | PASSED_ISOLATED | SUCCEEDED | ACCEPTED_ISOLATED | LOCAL_COMMIT_PENDING_APPROVAL |
+
+Retain the historical Jobs compatibility gaps, deferred credential rotation, manual-only scheduling, approved new Gold baseline, zero Forasna coverage and temporary ITIDA collection pause. See the [closure evidence and ownership boundaries](AIRFLOW_FINAL_DELIVERY.md).
+
+## Integrated Acceptance Update - 2026-12-09
+
+Current integrated candidate acceptance is recorded in the six WS04/WS05 phase documents. Historical scoped acceptance remains preserved. Full live acceptance and Git delivery are not yet certified.
+
+- [WS04-P00](WS04_P00_AIRFLOW_RUNTIME_INTEGRATION.md)
+- [WS04-P01](WS04_P01_OPERATIONAL_COLLECTION.md)
+- [WS04-P02](WS04_P02_SCHEDULING_RECOVERY_ACCEPTANCE.md)
+- [WS05-P00](WS05_P00_DOWNSTREAM_INTEGRATION.md)
+- [WS05-P01](WS05_P01_CLICKHOUSE_PUBLICATION_SERVING.md)
+- [WS05-P02](WS05_P02_END_TO_END_ACCEPTANCE.md)
+
+Historical WS04-P00 acceptance: 140 tests passed and scoped persistent runtime accepted; PR 28 merged.
+Historical WS04-P01 regression: 270 tests passed. Full live acceptance remains pending.
+
+## Final integration execution checkpoint - 2026-12-09
+
+The candidate branch `integration/airflow-final-acceptance` is based on
+cached `origin/main` (`0c793192283588ba92ce7290619f1b206d14dd8f`) and retains
+local implementation through `6465fa5e400a73b8ee587ad2a8911687000abbd7`.
+The latest origin/main fetch succeeded and remained at the common ancestor.
+Source-mounted Docker regression passed 212 focused Airflow, security,
+operational-contract, provenance-fixture, and loader tests. The existing
+packaged image manifest verifier passed; that image predates this source
+candidate. Scheduler startup is verified, but candidate runtime configuration is absent;
+no DAG run or collector execution occurred. WS05-P01 and WS05-P02 remain
+operationally unaccepted pending a supported Power BI release-pinning contract,
+scoped isolated runtime credentials, actual Scheduler downstream execution,
+and post-merge verification.
+
+Checkpoint commit `febc270` was pushed to
+`integration/airflow-final-acceptance`. Draft PR creation was rejected by the
+connected GitHub integration with HTTP 403 (`Resource not accessible by
+integration`); GitHub CLI is unavailable. No PR was created or merged.
+
+| Phase | Implementation | Static | Unit | Integration | Runtime | Live | Operational | Git |
+|---|---|---|---|---|---|---|---|---|
+| WS04-P00 | COMPLETE_SCOPED | PASSED_SCOPED | PASSED_SCOPED | PASSED_COMPONENTS | PASSED_EXISTING_STARTUP_ONLY | NOT_EXECUTED | NOT_ACCEPTED | PENDING_PR |
+| WS04-P01 | COMPLETE_SCOPED | PASSED_SCOPED | PASSED_SCOPED | PASSED_COMPONENTS | PASSED_EXISTING_STARTUP_ONLY | NOT_EXECUTED | NOT_ACCEPTED | PENDING_PR |
+| WS04-P02 | COMPLETE_SCOPED | PASSED_SCOPED | PASSED_SCOPED | PASSED_COMPONENTS | PASSED_EXISTING_STARTUP_ONLY | NOT_EXECUTED | NOT_ACCEPTED | PENDING_PR |
+| WS05-P00 | COMPLETE_SCOPED | PASSED_SCOPED | PASSED_SCOPED | PASSED_COMPONENTS | PENDING_ISOLATED_AUTHENTICATION | NOT_EXECUTED | NOT_ACCEPTED | PENDING_PR |
+| WS05-P01 | COMPLETE_FAIL_CLOSED_GUARD | PASSED_SCOPED | PASSED_FOCUSED | PASSED_COMPONENTS | PENDING_SERVING_LIFECYCLE | NOT_EXECUTED | NOT_ACCEPTED | PENDING_PR |
+| WS05-P02 | IN_PROGRESS | PASSED_SCOPED | PASSED_SCOPED | PASSED_COMPONENTS | PENDING_ISOLATED_E2E | NOT_EXECUTED | NOT_ACCEPTED | PENDING_PR |
+
+## PR #45 runtime acceptance continuation - 2026-12-09
+
+- PR #45 is open against `main`, head `7b795c7064ddb1a039ba7d9aaa4ffc31e8520aea`.
+- The documented ignored private Scheduler environment file is absent.
+  Scheduler targets/credentials therefore remain unprovisioned.
+- No candidate DAG run, dbt build, ClickHouse publication, or Backend call was
+  executed. No collection was triggered.
+- Prior 212 passing focused tests and prior packaged-image verification were
+  reused; no successful tests were repeated.
+- Power BI cross-query release pinning remains unsupported; serving is not
+  accepted.
+- PR metadata update was rejected by the GitHub integration with HTTP 403.
+  PR remains open and must not merge until all live gates pass.
+
+### December 9, 2026 follow-up evidence
+
+- Local commits `385ca57` and `7d377bd` preserve the earlier checkpoint and
+  add Scheduler backend configuration, paused-at-creation behavior, and an
+  acceptance-only runtime env provisioner.
+- Compose config validation passed with isolated placeholders. The provisioner
+  read-only check confirmed the isolated target group and image revision.
+- Focused regression passed: 88 tests. Candidate packaged provenance passed:
+  2 tests against the image built by overlaying committed runtime sources on
+  the existing test image; no dependency installs were needed for that image.
+- The helper requires four existing restricted DB passwords through secure
+  prompts. No Scheduler was started and no run ID exists. WS05-P02 remains
+  `LIVE_EXECUTION_STATUS=NOT_EXECUTED` and
+  `OPERATIONAL_ACCEPTANCE_STATUS=NOT_ACCEPTED`; PR #45 remains unmerged.
+
+## Disposable runtime checkpoint, 2026-12-10
+
+Operation `1b984359495b4a0fb968caaff605b79f` used a fresh isolated target. PostgreSQL migrations 001–013 ran. The candidate Scheduler verified packaged provenance and restricted database identities. Backend startup was restored by selecting the cached SQL Server compatible image. Backend health returned HTTP 200 with both database checks healthy.
+
+The metadata catalog recorded one registered downstream DAG, zero unpaused DAGs, zero import errors and zero runs. Bronze contained zero collection runs and zero listings. The real evidence function rejected an empty request. A successful downstream run requires an authorized, fresh Bronze export containing the persisted evidence for all six units. A published release, rollback, Backend analytical consumption and a Power BI refresh were not exercised.
+
+| Phase | IMPLEMENTATION_STATUS | STATIC_VALIDATION_STATUS | UNIT_TEST_STATUS | INTEGRATION_TEST_STATUS | RUNTIME_VALIDATION_STATUS | LIVE_EXECUTION_STATUS | OPERATIONAL_ACCEPTANCE_STATUS | GIT_DELIVERY_STATUS |
+|---|---|---|---|---|---|---|---|---|
+| WS04-P00 | COMPLETE_SCOPED | PASSED_SCOPED | PRIOR_PASSES_REUSED | PASSED_DISPOSABLE_STARTUP | PASSED_DISPOSABLE_STARTUP | NOT_EXECUTED | NOT_ACCEPTED | PR_45_UNMERGED |
+| WS04-P01 | COMPLETE_SCOPED | PASSED_SCOPED | PRIOR_PASSES_REUSED | PASSED_EMPTY_EVIDENCE_REJECTION | PASSED_PAUSE_VERIFICATION | NOT_EXECUTED | NOT_ACCEPTED | PR_45_UNMERGED |
+| WS04-P02 | COMPLETE_SCOPED | PASSED_SCOPED | PRIOR_PASSES_REUSED | PASSED_DAG_REGISTRATION | PASSED_DAG_REGISTRATION | NOT_EXECUTED | NOT_ACCEPTED | PR_45_UNMERGED |
+| WS05-P00 | COMPLETE_SCOPED | PASSED_SCOPED | PRIOR_PASSES_REUSED | PASSED_CONNECTIVITY_COMPONENTS | PASSED_TARGET_IDENTITY_CHECKS | BLOCKED_MISSING_BRONZE | NOT_ACCEPTED | PR_45_UNMERGED |
+| WS05-P01 | COMPLETE_FAIL_CLOSED_GUARD | PASSED_SCOPED | PRIOR_PASSES_REUSED | PASSED_SCOPED_PUBLISHER_IDENTITY | PENDING_RELEASE_VALIDATION | NOT_EXECUTED | NOT_ACCEPTED | PR_45_UNMERGED |
+| WS05-P02 | IN_PROGRESS | PASSED_SCOPED | PRIOR_PASSES_REUSED | PASSED_BACKEND_HEALTH_AND_EVIDENCE_GATE | PASSED_SCOPED_COMPONENTS | BLOCKED_MISSING_BRONZE | NOT_ACCEPTED | PR_45_UNMERGED |
+
+The disposable Scheduler subsequently ran `manual__disposable_missing_bronze_20261210`. The validation task failed and all three dependent tasks ended `upstream_failed`. The Scheduler logged task startup DNS errors, leaving execution of the validation callable unverified for this run. The standalone dbt read-only adapter query passed and the database gate independently rejected empty input. Operational live execution remains blocked. Historical source identity and export access still require an authorized source operator.
+
+The recheck `manual__disposable_missing_bronze_recheck_20261210` reached the validation callable and confirmed rejection of missing Bronze input. Validation ended `failed` and all dependent tasks ended `upstream_failed`. Live execution status for WS05-P00 and WS05-P02 is `NEGATIVE_RUN_VERIFIED_POSITIVE_RUN_BLOCKED`. Operational acceptance remains `NOT_ACCEPTED`.
+
+## Latest isolated Airflow checkpoint — 2026-12-10
+
+This checkpoint supersedes older current-environment claims below; historical evidence remains historical. Both internal networks were preserved. A scheduler-only acceptance egress bridge corrected the missing default route associated with six persisted ConnectionError failures. Runtime preflight passed with zero active DAG/Bronze runs, zero import errors, two collector slots and verified provenance. No new live collection or downstream execution was initiated by Codex.
+
+| Phase | IMPLEMENTATION_STATUS | STATIC_VALIDATION_STATUS | UNIT_TEST_STATUS | INTEGRATION_TEST_STATUS | RUNTIME_VALIDATION_STATUS | LIVE_EXECUTION_STATUS | OPERATIONAL_ACCEPTANCE_STATUS | GIT_DELIVERY_STATUS |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| WS04-P00 | COMPLETE_SCOPED_PENDING_REVIEW | PASSED_SCOPED | REUSED_HISTORICAL | PASSED_NETWORK_RUNTIME | PASSED_PREFLIGHT | PASSED_RUNTIME_ONLY | PENDING_PRODUCTION_IMAGE | UNCOMMITTED_PR45_OPEN |
+| WS04-P01 | COMPLETE_SCOPED_PENDING_REVIEW | PASSED_SCOPED | REUSED_HISTORICAL | PENDING_CURRENT_COLLECTION | PREFLIGHT_ONLY | PENDING_USER_EXECUTION | NOT_ACCEPTED | UNCOMMITTED_PR45_OPEN |
+| WS04-P02 | COMPLETE_SCOPED_PENDING_REVIEW | PASSED_SCRIPT_SYNTAX | PASSED_4_MOCKED_SCRIPT_CASES | PENDING_RECOVERY_SCENARIOS | MANUAL_ONLY_VERIFIED | PENDING_USER_EXECUTION | NOT_ACCEPTED | UNCOMMITTED_PR45_OPEN |
+| WS05-P00 | COMPLETE_SCOPED_PENDING_REVIEW | REUSED_HISTORICAL | REUSED_HISTORICAL | PENDING_CURRENT_DBT | DAG_READY_ONLY | PENDING_USER_EXECUTION | NOT_ACCEPTED | UNCOMMITTED_PR45_OPEN |
+| WS05-P01 | COMPLETE_SCOPED_PENDING_REVIEW | PASSED_HELPER_SYNTAX | PASSED_4_NEW_PROBE_CASES | PENDING_CURRENT_PUBLICATION | PREFLIGHT_ONLY | PENDING_USER_EXECUTION | NOT_ACCEPTED | UNCOMMITTED_PR45_OPEN |
+| WS05-P02 | IN_PROGRESS | PASSED_SCRIPT_SYNTAX | PASSED_4_MOCKED_SCRIPT_CASES | PENDING_END_TO_END | PREFLIGHT_ONLY | PENDING_USER_EXECUTION | NOT_ACCEPTED | UNCOMMITTED_PR45_OPEN |
+
+The local execution entrypoint is `tools/acceptance/Invoke-AirflowFullAcceptance.ps1`. It uses a persistent checkpoint and deterministic run identity, monitors only the gate-linked downstream run, and performs a read-only Power BI serving contract check after downstream success. No Power BI implementation is included. Full phase review, recovery evidence, independent backend KPI parity and final main compatibility remain open. No NOT_APPLICABLE status is used.
+
 Section 21 applies to every phase across all ten workstreams. Each phase must publish the eight independent statuses defined in [Section 21](SECTION_21_LIVE_ACCEPTANCE_POLICY.md), with evidence and blockers. This ledger supplements the existing phase checkpoints; it does not retroactively certify unverified phases.
 
 | Phase | IMPLEMENTATION_STATUS | STATIC_VALIDATION_STATUS | UNIT_TEST_STATUS | INTEGRATION_TEST_STATUS | RUNTIME_VALIDATION_STATUS | LIVE_EXECUTION_STATUS | OPERATIONAL_ACCEPTANCE_STATUS | GIT_DELIVERY_STATUS |
@@ -16,8 +137,12 @@ Section 21 applies to every phase across all ten workstreams. Each phase must pu
 | WS03-P00 | COMPLETE_SCOPED | PASSED | PASSED | PASSED_BOUNDED_ROUNDTRIP | PASSED_FINAL_IMAGE | PASSED_ISOLATED_BOUNDED | ACCEPTED_SCOPED | MERGED_PR_25 |
 | WS03-P01 | COMPLETE_SCOPED | PASSED | PASSED_79_OF_79 | PASSED_ISOLATED | PASSED_FINAL_RUNTIME | PASSED_BOUNDED | ACCEPTED_SCOPED | MERGED_PR_26 |
 | WS03-P02 | COMPLETE_SCOPED | PASSED | PASSED_57_OF_57 | PASSED_SCOPED | PASSED_ISOLATED | PASSED_BOUNDED | ACCEPTED_SCOPED | PENDING_COMMIT_PUSH_PR |
-| WS04-P00 | COMPLETE_SCOPED | PASSED | PASSED_140_OF_140 | PASSED_SCOPED | PASSED_FINAL_IMAGE | PASSED_PERSISTENT_RUNTIME_SCOPED | ACCEPTED_SCOPED | PENDING_PUSH_PR |
-| WS04-P01 | COMPLETE_SCOPED | PASSED | PASSED_270_OF_270 | PASSED_ISOLATED_FIXTURES | NOT_RUN | NOT_EXECUTED | PENDING_LIVE_ACCEPTANCE | PENDING_COMMIT_PUSH_PR |
+| WS04-P00 | COMPLETE_SCOPED | PASSED | PASSED | PASSED_ISOLATED | PASSED_CANDIDATE | PASSED_SCOPED | PENDING_FINAL_DEPLOYMENT | PENDING_PR |
+| WS04-P01 | COMPLETE_SCOPED | PASSED | PASSED | PASSED_ISOLATED | PASSED_CANDIDATE | IN_PROGRESS | PENDING_FULL_COLLECTION | PENDING_PR |
+| WS04-P02 | COMPLETE_SCOPED | PASSED | PASSED | PASSED_ISOLATED | PASSED_CANDIDATE | PENDING_SCHEDULER | PENDING_OPERATIONAL_ACCEPTANCE | PENDING_PR |
+| WS05-P00 | COMPLETE_SCOPED | PASSED | PASSED | PASSED_ISOLATED | PASSED_CANDIDATE | PASSED_DBT_COMPONENT | PENDING_PROTECTED_LIFECYCLE | PENDING_PR |
+| WS05-P01 | COMPLETE_SCOPED | PASSED | PASSED | PASSED_ISOLATED | PASSED_ISOLATED | PASSED_PUBLICATION_COMPONENT | PENDING_OPERATIONAL_SERVING | PENDING_PR |
+| WS05-P02 | IN_PROGRESS | PASSED_SCOPED | PASSED_SCOPED | PASSED_COMPONENTS | PASSED_COMPONENTS | PENDING_END_TO_END | NOT_ACCEPTED | PENDING_PR |
 | WS06-P00 | COMPLETE_SCOPED | PASSED | PASSED_57 | PASSED_26_SQLSERVER | PASSED_ISOLATED | PASSED_SCOPED | ACCEPTED_SCOPED_ISOLATED | MERGED_VERIFIED_PR41 |
 | WS07-P00 | COMPLETE_SCOPED | PASSED | PASSED_25 | PASSED_8_MOCKED_BROWSER | PASSED_ISOLATED_ARTIFACT_VERIFIED | PASSED_3_REAL_BROWSER | ACCEPTED_SCOPED_ISOLATED | MERGED_VERIFIED_PR43 |
 | WS06-P01 | COMPLETE_SCOPED_CANDIDATE | PASSED_BUILD_DIFF_CHECK | PASSED_65_SHARED_SUITE | PASSED_37_SHARED_SUITE | PASSED_PROFILE_ISOLATED | PASSED_PROFILE_21 | PARTIAL_PROFILE_ACCEPTED | INTEGRATED_PENDING_COMMIT_PR |

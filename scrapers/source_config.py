@@ -34,7 +34,7 @@ SOURCE_CONFIGS = {
 
     "forasna": SourceConfig(
         base_url="https://forasna.com",
-        enabled=True,
+        enabled=False,
     ),
 
     "egyincs": SourceConfig(
@@ -44,7 +44,7 @@ SOURCE_CONFIGS = {
 
     "itida": SourceConfig(
         base_url="https://itida.gov.eg",
-        enabled=True,
+        enabled=False,
     ),
 
     "nti": SourceConfig(

@@ -172,6 +172,30 @@ def verify_warehouse_privileges(connection, expected_database, purpose, *, expec
     return counts
 
 
+REQUIRED_WAREHOUSE_MIGRATIONS = frozenset(
+    f"{number:03d}" for number in range(1, 12)
+)
+
+
+def verify_migration_registry(connection):
+    """Fail closed before dbt execution; never modify the registry."""
+    try:
+        rows = connection.execute(
+            "SELECT version FROM public.matchpoint_schema_migrations"
+        ).fetchall()
+    except Exception:
+        raise DownstreamSecurityError(
+            "MIGRATION_REGISTRY_UNAVAILABLE"
+        ) from None
+
+    versions = {str(row[0]) for row in rows}
+
+    require(
+        REQUIRED_WAREHOUSE_MIGRATIONS.issubset(versions),
+        "REQUIRED_WAREHOUSE_MIGRATIONS_MISSING",
+    )
+
+
 def verify_runtime_identity(environment, expected_database, purpose, *, expected_gold=None, allow_bootstrap=False):
     require(
         environment.get("MATCHPOINT_ENVIRONMENT", "").strip().lower()
@@ -210,11 +234,14 @@ def verify_runtime_identity(environment, expected_database, purpose, *, expected
             connect_timeout=10,
             options="-c default_transaction_read_only=on",
         ) as connection:
-            return verify_warehouse_privileges(
+            result = verify_warehouse_privileges(
                 connection, expected_database, purpose,
                 expected_gold=expected_gold,
                 allow_bootstrap=allow_bootstrap,
             )
+            if purpose == "transformation":
+                verify_migration_registry(connection)
+            return result
     except DownstreamSecurityError:
         raise
     except Exception:

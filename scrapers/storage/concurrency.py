@@ -14,7 +14,6 @@ from contextlib import contextmanager, ExitStack
 SUPPORTED_SOURCES = frozenset({
     "egyincs",
     "wuzzuf",
-    "forasna",
     "devpost",
     "itida",
     "nti",

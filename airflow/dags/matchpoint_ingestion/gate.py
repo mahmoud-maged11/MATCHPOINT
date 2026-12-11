@@ -2,12 +2,12 @@
 
 The gate is an explicit decision, not "the tasks finished". It either raises GateClosed (nothing may proceed) or
 returns a bounded-size payload. `ready_for_dbt` inside that payload is true ONLY when the run was a complete
-(non-bounded) collection of all seven active collection units. A bounded test run, or a run that selected a subset,
+(full or recurring) collection of all six active collection units. A bounded test run, or a run that selected a subset,
 returns `ready_for_dbt: false` with the reasons, so it can never be mistaken for a completion signal.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from . import registry
@@ -77,6 +77,48 @@ def _validate_persisted_run(*, unit, result, persisted, expected_strategy):
         return "persisted hash version is incompatible"
     if persisted.get("load_strategy") != expected_strategy:
         return "persisted load strategy is incompatible"
+    rejected = result.get("rejected", 0)
+    if type(rejected) is not int or rejected < 0:
+        return "collector rejection count is invalid"
+    if rejected:
+        counters = result.get("counters")
+        proof = persisted.get("rejection_acceptance")
+        if (unit.source.id != "egyincs" or unit.endpoint != "jobs"
+                or expected_strategy != "full" or rejected != 1
+                or result.get("rejection_policy") != "egyincs-isolated-opportunity-type-v1"
+                or result.get("stop_reason") != "source_exhausted"
+                or not isinstance(counters, dict)
+                or counters.get("rejected") != 1
+                or counters.get("invalid") != 1
+                or counters.get("received") != result.get("accepted", -1) + 1
+                or type(counters.get("fetched")) is not int
+                or counters["fetched"] <= 0
+                or 1 / counters["fetched"] > 0.001
+                or counters.get("source_accepted", -1) + 1
+                    + counters.get("duplicates", -1)
+                    + counters.get("unpublished", -1) != counters["fetched"]):
+            return "isolated rejection does not satisfy the authorized source policy"
+        if (not isinstance(proof, dict)
+                or proof.get("policy") != "egyincs-isolated-opportunity-type-v1"
+                or proof.get("stop_reason") != "source_exhausted"
+                or proof.get("source_fetched") != counters["fetched"]
+                or proof.get("source_accepted") != counters["source_accepted"]
+                or proof.get("source_invalid") != 1
+                or proof.get("duplicates") != counters["duplicates"]
+                or proof.get("unpublished") != counters["unpublished"]):
+            return "durable rejection acceptance evidence is missing or inconsistent"
+        accepted = result.get("accepted")
+        persisted_accepted = sum(persisted.get(key, -1) for key in (
+            "records_inserted", "records_updated", "records_unchanged"))
+        if (type(accepted) is not int or persisted_accepted != accepted
+                or persisted.get("observed_count") != accepted
+                or persisted.get("records_received") != accepted + 1
+                or persisted.get("records_invalid") != 1
+                or persisted.get("rejected_count") != 1
+                or persisted.get("opportunity_type_rejections") != 1):
+            return "persisted rejection counters or durable reason do not reconcile"
+    elif persisted.get("records_invalid", 0) != 0 or persisted.get("rejected_count", 0) != 0:
+        return "persisted rejection evidence is missing from the collector result"
     return None
 
 
@@ -140,8 +182,26 @@ def build_gate_result(*, params, results, persisted_runs, still_running, workflo
     strategy = params.get("load_strategy")
 
     reasons = []
-    if strategy == "bounded":
-        reasons.append("bounded run: a test collection with explicit limits, not a complete load")
+    if strategy not in ("full", "recurring"):
+        reasons.append("operational publication requires full or recurring collection strategy")
+
+    if strategy in ("full", "recurring"):
+        for key in sources:
+            persisted = persisted_runs[key]
+            try:
+                started = datetime.fromisoformat(persisted["started_at"])
+                finished = datetime.fromisoformat(persisted["finished_at"])
+                valid = (
+                    started.utcoffset() is not None
+                    and finished.utcoffset() is not None
+                    and started <= finished <= now
+                    and now - started <= timedelta(hours=72)
+                    and UUID(sources[key]["run_id"]).int != 0
+                )
+            except (KeyError, ValueError, TypeError, OverflowError):
+                valid = False
+            if not valid:
+                reasons.append(f"{key}: invalid or expired operational evidence")
     if missing:
         reasons.append("not every source was collected in this run; missing: " + ", ".join(missing))
 
@@ -164,5 +224,5 @@ def build_gate_result(*, params, results, persisted_runs, still_running, workflo
         "ready_for_dbt": not reasons,
         "not_ready_reasons": reasons,
         "downstream_dag_id": registry.DOWNSTREAM_DAG_ID,
-        "trigger_enabled": False,
+        "trigger_enabled": not reasons,
     }
