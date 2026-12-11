@@ -19,7 +19,7 @@ table vw_dim_organizations_active
 
 	column is_alias_mapped
 		dataType: boolean
-		formatString: """TRUE""";"""TRUE""";"""FALSE"""
+		formatString: """TRUE"";""TRUE"";""FALSE"""
 		lineageTag: c30068ca-d962-42e2-98ac-90f11a3ae60e
 		summarizeBy: none
 		sourceColumn: is_alias_mapped
@@ -55,7 +55,7 @@ table vw_dim_organizations_active
 
 	column has_canonical_opportunities
 		dataType: boolean
-		formatString: """TRUE""";"""TRUE""";"""FALSE"""
+		formatString: """TRUE"";""TRUE"";""FALSE"""
 		lineageTag: e3c2c352-9738-4b80-ba65-64386ad4005b
 		summarizeBy: none
 		sourceColumn: has_canonical_opportunities

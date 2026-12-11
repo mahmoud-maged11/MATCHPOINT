@@ -51,7 +51,7 @@ table vw_dim_locations_active
 
 	column is_online_location_label
 		dataType: boolean
-		formatString: """TRUE""";"""TRUE""";"""FALSE"""
+		formatString: """TRUE"";""TRUE"";""FALSE"""
 		lineageTag: 7c671e57-e607-4144-8bdd-1bcfad6ee784
 		summarizeBy: none
 		sourceColumn: is_online_location_label
@@ -60,7 +60,7 @@ table vw_dim_locations_active
 
 	column is_standardized_mapping
 		dataType: boolean
-		formatString: """TRUE""";"""TRUE""";"""FALSE"""
+		formatString: """TRUE"";""TRUE"";""FALSE"""
 		lineageTag: fd644e22-3fd0-4053-8ec0-67e59f844e50
 		summarizeBy: none
 		sourceColumn: is_standardized_mapping
@@ -96,7 +96,7 @@ table vw_dim_locations_active
 
 	column has_canonical_opportunities
 		dataType: boolean
-		formatString: """TRUE""";"""TRUE""";"""FALSE"""
+		formatString: """TRUE"";""TRUE"";""FALSE"""
 		lineageTag: b12da3f5-a77f-4b92-9c70-f5d3e8a9246f
 		summarizeBy: none
 		sourceColumn: has_canonical_opportunities

@@ -223,7 +223,7 @@ table vw_fct_opportunities
 
 	column is_online_location_label
 		dataType: boolean
-		formatString: """TRUE""";"""TRUE""";"""FALSE"""
+		formatString: """TRUE"";""TRUE"";""FALSE"""
 		lineageTag: ee97f13e-c3fa-4fc5-baf4-f47743f0e5d3
 		summarizeBy: none
 		sourceColumn: is_online_location_label
@@ -366,7 +366,7 @@ table vw_fct_opportunities
 
 	column is_deadline_reliable
 		dataType: boolean
-		formatString: """TRUE""";"""TRUE""";"""FALSE"""
+		formatString: """TRUE"";""TRUE"";""FALSE"""
 		lineageTag: 66c21bf8-e973-4b42-ad47-caa41cb499aa
 		summarizeBy: none
 		sourceColumn: is_deadline_reliable
@@ -421,7 +421,7 @@ table vw_fct_opportunities
 
 	column is_active
 		dataType: boolean
-		formatString: """TRUE""";"""TRUE""";"""FALSE"""
+		formatString: """TRUE"";""TRUE"";""FALSE"""
 		lineageTag: 71014d21-4339-4285-abb0-8727c8363bf1
 		summarizeBy: none
 		sourceColumn: is_active
@@ -430,7 +430,7 @@ table vw_fct_opportunities
 
 	column is_expired
 		dataType: boolean
-		formatString: """TRUE""";"""TRUE""";"""FALSE"""
+		formatString: """TRUE"";""TRUE"";""FALSE"""
 		lineageTag: 8a7eb4fa-679c-493c-857f-fe7d2a36586f
 		summarizeBy: none
 		sourceColumn: is_expired
@@ -439,7 +439,7 @@ table vw_fct_opportunities
 
 	column is_closed
 		dataType: boolean
-		formatString: """TRUE""";"""TRUE""";"""FALSE"""
+		formatString: """TRUE"";""TRUE"";""FALSE"""
 		lineageTag: 085c547a-f121-401d-a824-1c4f7903f7da
 		summarizeBy: none
 		sourceColumn: is_closed
@@ -448,7 +448,7 @@ table vw_fct_opportunities
 
 	column is_unknown_status
 		dataType: boolean
-		formatString: """TRUE""";"""TRUE""";"""FALSE"""
+		formatString: """TRUE"";""TRUE"";""FALSE"""
 		lineageTag: cfaa38e3-d4cf-4009-a46b-31ab1a975156
 		summarizeBy: none
 		sourceColumn: is_unknown_status
@@ -457,7 +457,7 @@ table vw_fct_opportunities
 
 	column has_disclosed_salary
 		dataType: boolean
-		formatString: """TRUE""";"""TRUE""";"""FALSE"""
+		formatString: """TRUE"";""TRUE"";""FALSE"""
 		lineageTag: ab10bc7a-89a4-4c49-adda-0883442db140
 		summarizeBy: none
 		sourceColumn: has_disclosed_salary
@@ -466,7 +466,7 @@ table vw_fct_opportunities
 
 	column is_multi_source
 		dataType: boolean
-		formatString: """TRUE""";"""TRUE""";"""FALSE"""
+		formatString: """TRUE"";""TRUE"";""FALSE"""
 		lineageTag: 24937b54-cec4-466c-92f5-c6a9cb6943da
 		summarizeBy: none
 		sourceColumn: is_multi_source
@@ -492,7 +492,7 @@ table vw_fct_opportunities
 
 	column has_source_attribute_conflicts
 		dataType: boolean
-		formatString: """TRUE""";"""TRUE""";"""FALSE"""
+		formatString: """TRUE"";""TRUE"";""FALSE"""
 		lineageTag: deba0368-fcf3-47e6-b285-e019e45a751b
 		summarizeBy: none
 		sourceColumn: has_source_attribute_conflicts
@@ -575,7 +575,7 @@ table vw_fct_opportunities
 
 	column is_operationally_eligible
 		dataType: boolean
-		formatString: """TRUE""";"""TRUE""";"""FALSE"""
+		formatString: """TRUE"";""TRUE"";""FALSE"""
 		lineageTag: 5a6b7c8d-9e0f-1a2b-3c4d-5e6f7a8b9c0d
 		summarizeBy: none
 		sourceColumn: is_operationally_eligible
@@ -584,7 +584,7 @@ table vw_fct_opportunities
 
 	column is_analytics_eligible
 		dataType: boolean
-		formatString: """TRUE""";"""TRUE""";"""FALSE"""
+		formatString: """TRUE"";""TRUE"";""FALSE"""
 		lineageTag: 6b7c8d9e-0f1a-2b3c-4d5e-6f7a8b9c0d1e
 		summarizeBy: none
 		sourceColumn: is_analytics_eligible

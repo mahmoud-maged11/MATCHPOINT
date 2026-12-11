@@ -171,7 +171,7 @@ table vw_fct_collection_runs
 
 	column has_invalid_counter_anomaly
 		dataType: boolean
-		formatString: """TRUE""";"""TRUE""";"""FALSE"""
+		formatString: """TRUE"";""TRUE"";""FALSE"""
 		lineageTag: 9a5141f1-262c-4138-aabf-db19b655b252
 		summarizeBy: none
 		sourceColumn: has_invalid_counter_anomaly
@@ -190,7 +190,7 @@ table vw_fct_collection_runs
 
 	column is_completed
 		dataType: boolean
-		formatString: """TRUE""";"""TRUE""";"""FALSE"""
+		formatString: """TRUE"";""TRUE"";""FALSE"""
 		lineageTag: a6607671-1239-4dc3-8a92-0748ab0c1521
 		summarizeBy: none
 		sourceColumn: is_completed
@@ -199,7 +199,7 @@ table vw_fct_collection_runs
 
 	column is_failed
 		dataType: boolean
-		formatString: """TRUE""";"""TRUE""";"""FALSE"""
+		formatString: """TRUE"";""TRUE"";""FALSE"""
 		lineageTag: 856c4d94-32a1-45a5-bb68-73bf542a55fe
 		summarizeBy: none
 		sourceColumn: is_failed
