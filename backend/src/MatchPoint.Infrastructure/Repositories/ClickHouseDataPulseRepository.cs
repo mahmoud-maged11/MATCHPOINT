@@ -48,12 +48,11 @@ public sealed class ClickHouseDataPulseRepository(ClickHouseAnalyticsClient clie
             FROM {client.Table(release, "mart_opportunities_by_source")} m
             LEFT JOIN (
                 SELECT source_name,
-                       argMax(run_status, tuple(started_at, run_id)) AS LatestRunStatus
+                       toNullable(argMax(run_status, tuple(started_at, run_id))) AS LatestRunStatus
                 FROM {client.Table(release, "fct_collection_runs")}
                 GROUP BY source_name
             ) latest ON latest.source_name = m.source_name
             WHERE m.is_active_collection = true ORDER BY m.source_authority_rank ASC
-            SETTINGS join_use_nulls = 1
             """, cancellationToken);
     }
 
