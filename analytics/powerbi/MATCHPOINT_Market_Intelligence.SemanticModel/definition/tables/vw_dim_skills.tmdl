@@ -31,7 +31,7 @@ table vw_dim_skills
 
 	column is_alias_mapped
 		dataType: boolean
-		formatString: """TRUE"";""TRUE"";""FALSE"""
+		formatString: """TRUE""";"""TRUE""";"""FALSE"""
 		lineageTag: 0ca2e900-13bf-448d-96aa-4449332280a4
 		summarizeBy: none
 		sourceColumn: is_alias_mapped
@@ -40,7 +40,7 @@ table vw_dim_skills
 
 	column is_candidate_skill
 		dataType: boolean
-		formatString: """TRUE"";""TRUE"";""FALSE"""
+		formatString: """TRUE""";"""TRUE""";"""FALSE"""
 		lineageTag: ec132f7e-0609-41bc-8dc4-9c2097e472e0
 		summarizeBy: none
 		sourceColumn: is_candidate_skill

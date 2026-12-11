@@ -98,7 +98,7 @@ table vw_dim_dates_standard
 
 	column is_egypt_weekend
 		dataType: boolean
-		formatString: """TRUE"";""TRUE"";""FALSE"""
+		formatString: """TRUE""";"""TRUE""";"""FALSE"""
 		lineageTag: a2abce1c-614b-4962-9455-d9f5524a22b6
 		summarizeBy: none
 		sourceColumn: is_egypt_weekend
@@ -107,7 +107,7 @@ table vw_dim_dates_standard
 
 	column is_within_standard_calendar_range
 		dataType: boolean
-		formatString: """TRUE"";""TRUE"";""FALSE"""
+		formatString: """TRUE""";"""TRUE""";"""FALSE"""
 		lineageTag: 447a293c-00b5-4607-bcd4-2b0b8131d634
 		summarizeBy: none
 		sourceColumn: is_within_standard_calendar_range

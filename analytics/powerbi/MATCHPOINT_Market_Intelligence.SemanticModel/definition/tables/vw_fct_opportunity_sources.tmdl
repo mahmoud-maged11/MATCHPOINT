@@ -59,7 +59,7 @@ table vw_fct_opportunity_sources
 
 	column is_primary_source
 		dataType: boolean
-		formatString: """TRUE"";""TRUE"";""FALSE"""
+		formatString: """TRUE""";"""TRUE""";"""FALSE"""
 		lineageTag: 234afb7f-2f84-4f4b-95c2-8b39f13e3bce
 		summarizeBy: none
 		sourceColumn: is_primary_source

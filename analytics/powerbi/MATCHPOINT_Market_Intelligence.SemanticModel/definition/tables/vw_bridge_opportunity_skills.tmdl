@@ -46,7 +46,7 @@ table vw_bridge_opportunity_skills
 
 	column is_alias_mapped
 		dataType: boolean
-		formatString: """TRUE"";""TRUE"";""FALSE"""
+		formatString: """TRUE""";"""TRUE""";"""FALSE"""
 		lineageTag: 969e73f8-2b81-4eb3-8bcc-100f2bfb7e5d
 		summarizeBy: none
 		sourceColumn: is_alias_mapped
@@ -63,7 +63,7 @@ table vw_bridge_opportunity_skills
 
 	column is_candidate_skill
 		dataType: boolean
-		formatString: """TRUE"";""TRUE"";""FALSE"""
+		formatString: """TRUE""";"""TRUE""";"""FALSE"""
 		lineageTag: 9db90f40-f3f7-4e97-9b72-7744f070e7a2
 		summarizeBy: none
 		sourceColumn: is_candidate_skill
