@@ -1,5 +1,29 @@
 # WS04-P00: Airflow Runtime Integration and Scoped Acceptance
 
+## Final isolated acceptance • December 11, 2026
+
+The isolated scheduler, API and DAG processor used the verified Airflow image and manual-only DAGs. Only the scheduler had collector egress. The final scheduler-only binding removal preserved the complete run, task and XCom fingerprint, protected container identities, runtime isolation and image provenance.
+
+The [final delivery report](AIRFLOW_FINAL_DELIVERY.md) identifies the accepted runs, release, limitations and integration status. Earlier dated checkpoints below record the evidence available at the time.
+
+## Current isolated acceptance checkpoint — 2026-12-10
+
+The diagnostic image remains deployed unchanged. Scheduler-only egress and current runtime readiness passed; production-image delivery remains pending.
+
+Confirmed blocker: the LocalExecutor scheduler had only two internal networks and no default route. Both networks remain internal; the scoped `tools/acceptance/airflow-collector-egress.override.yml` now provides a separate bridge attached only to the scheduler. No collector or image change was required. Protected services were not targeted for deployment. Network verification passed. Preflight found zero active DAG/Bronze runs, zero import errors, pool size two, manual-only scheduling and valid packaged provenance.
+
+The working branch remains `integration/airflow-final-acceptance` at `ead1d5f`; fetched main is `0c793192`. PR #45 is open and unmerged. Existing local work is preserved. The diagnostic image is temporary and must not be merged into production. Current changes are uncommitted and end-to-end acceptance remains pending user execution.
+
+Run locally with Windows PowerShell 5.1:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Users\Zalot\Graduation-Project-Airflow-Final\tools\acceptance\Invoke-AirflowFullAcceptance.ps1"
+```
+
+The script changes only Airflow operational run state and, through the approved DAGs, isolated business data/publication. It also writes a persistent run checkpoint and sanitized summary under the existing private acceptance directory. It does not deploy containers, rebuild images, alter networks/volumes/ports, touch production databases, edit Power BI, or change Git. Restarting resumes monitoring the deterministic run; failures are never automatically retriggered. The six failed Bronze runs are retained. The output includes all eight Section 21 statuses for all six phases; operational acceptance stays pending evidence review, even after successful DAG execution. Return the consolidated JSON summary for the next acceptance decision.
+
+
+
 Date: 2026-12-08
 
 ## 1. Objective and scope

@@ -1,5 +1,29 @@
 # WS05-P01: ClickHouse Load, Protected Publication and Serving Views
 
+## Final isolated acceptance • December 11, 2026
+
+The publication-only Airflow task succeeded on attempt two using the empty-pointer guard. All 20 immutable tables matched PostgreSQL Gold in counts, content fingerprints and business-key multiplicity across 151,609 rows. Fifteen release-pinned serving views were verified. The accepted first-publication path does not establish automatic alias rotation for subsequent releases.
+
+The [final delivery report](AIRFLOW_FINAL_DELIVERY.md) identifies the accepted runs, release, limitations and integration status. Earlier dated checkpoints below record the evidence available at the time.
+
+## Current isolated acceptance checkpoint — 2026-12-10
+
+The user-run helper will check all 15 current Power BI serving-contract views, their consumer column types and the active release identity using read-only ClickHouse access after downstream success. Two new unittest tests covering four cases passed. Live serving compatibility remains pending.
+
+Confirmed blocker: the LocalExecutor scheduler had only two internal networks and no default route. Both networks remain internal; the scoped `tools/acceptance/airflow-collector-egress.override.yml` now provides a separate bridge attached only to the scheduler. No collector or image change was required. Protected services were not targeted for deployment. Network verification passed. Preflight found zero active DAG/Bronze runs, zero import errors, pool size two, manual-only scheduling and valid packaged provenance.
+
+The working branch remains `integration/airflow-final-acceptance` at `ead1d5f`; fetched main is `0c793192`. PR #45 is open and unmerged. Existing local work is preserved. The diagnostic image is temporary and must not be merged into production. Current changes are uncommitted and end-to-end acceptance remains pending user execution.
+
+Run locally with Windows PowerShell 5.1:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Users\Zalot\Graduation-Project-Airflow-Final\tools\acceptance\Invoke-AirflowFullAcceptance.ps1"
+```
+
+The script changes only Airflow operational run state and, through the approved DAGs, isolated business data/publication. It also writes a persistent run checkpoint and sanitized summary under the existing private acceptance directory. It does not deploy containers, rebuild images, alter networks/volumes/ports, touch production databases, edit Power BI, or change Git. Restarting resumes monitoring the deterministic run; failures are never automatically retriggered. The six failed Bronze runs are retained. The output includes all eight Section 21 statuses for all six phases; operational acceptance stays pending evidence review, even after successful DAG execution. Return the consolidated JSON summary for the next acceptance decision.
+
+
+
 ### Objective
 
 Publish validated immutable analytical releases and preserve

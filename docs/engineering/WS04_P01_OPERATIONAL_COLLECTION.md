@@ -1,5 +1,11 @@
 # WS04-P01: Operational Collection and Checkpoint Compatibility
 
+## Final isolated acceptance • December 11, 2026
+
+The strict v4 gate accepted five finalized Bronze units across four sources. Wuzzuf, Devpost and NTI retained their original successful evidence. EgyIncs Jobs reused its finalized Bronze UUID through validated task execution. Courses reached genuine source exhaustion and accepted 317 records. ITIDA historical analytics remain eligible. Forasna has zero coverage.
+
+The [final delivery report](AIRFLOW_FINAL_DELIVERY.md) identifies the accepted runs, release, limitations and integration status. Earlier dated checkpoints below record the evidence available at the time.
+
 ## Current isolated acceptance checkpoint — 2026-12-10
 
 All six previous collector tasks exited 1 with summaries and run identities. Bronze retained six failed runs with ConnectionError and zero source listings. Both help-environment comparisons passed. No new collection has run.

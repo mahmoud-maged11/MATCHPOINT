@@ -1,5 +1,31 @@
 # WS05-P02: Full End-to-End Pipeline Acceptance
 
+## Final isolated acceptance • December 11, 2026
+
+The existing downstream run ended success with four successful tasks. After the source-pulse SQL correction, genuine backend verification confirmed all eleven analytical routes against the accepted release. The completion XCom reported completed. This is isolated operational acceptance. Browser flows, Power BI refresh and production rollout remain outside the verified boundary.
+
+The [final delivery report](AIRFLOW_FINAL_DELIVERY.md) identifies the accepted runs, release, limitations and integration status. Earlier dated checkpoints below record the evidence available at the time.
+
+## Current isolated acceptance checkpoint — 2026-12-10
+
+The local execution script passed four mocked orchestration scenarios (new, resumed, failed and uncertain run state), including deterministic identity, no duplicate triggers and 6 x 8 status coverage. The actual metadata monitoring path was exercised read-only and returned `not_found` for the new deterministic run, six retained Bronze runs and zero active Bronze runs. No live collection was triggered. Serving helper unit validation covered four release/type cases; actual serving validation waits for publication.
+
+The complete user-run script monitors upstream, the gate-linked downstream run, protected dbt/publication task and backend consumption task. Power BI serving checks follow downstream success. Backend KPI parity review, recovery scenarios, final compatibility review and PR delivery remain open.
+
+Confirmed blocker: the LocalExecutor scheduler had only two internal networks and no default route. Both networks remain internal; the scoped `tools/acceptance/airflow-collector-egress.override.yml` now provides a separate bridge attached only to the scheduler. No collector or image change was required. Protected services were not targeted for deployment. Network verification passed. Preflight found zero active DAG/Bronze runs, zero import errors, pool size two, manual-only scheduling and valid packaged provenance.
+
+The working branch remains `integration/airflow-final-acceptance` at `ead1d5f`; fetched main is `0c793192`. PR #45 is open and unmerged. Existing local work is preserved. The diagnostic image is temporary and must not be merged into production. Current changes are uncommitted and end-to-end acceptance remains pending user execution.
+
+Run locally with Windows PowerShell 5.1:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Users\Zalot\Graduation-Project-Airflow-Final\tools\acceptance\Invoke-AirflowFullAcceptance.ps1"
+```
+
+The script changes only Airflow operational run state and, through the approved DAGs, isolated business data/publication. It also writes a persistent run checkpoint and sanitized summary under the existing private acceptance directory. It does not deploy containers, rebuild images, alter networks/volumes/ports, touch production databases, edit Power BI, or change Git. Restarting resumes monitoring the deterministic run; failures are never automatically retriggered. The six failed Bronze runs are retained. The output includes all eight Section 21 statuses for all six phases; operational acceptance stays pending evidence review, even after successful DAG execution. Return the consolidated JSON summary for the next acceptance decision.
+
+
+
 ### Objective and data flow
 
 Collectors -> PostgreSQL Bronze -> dbt Silver and Gold ->
