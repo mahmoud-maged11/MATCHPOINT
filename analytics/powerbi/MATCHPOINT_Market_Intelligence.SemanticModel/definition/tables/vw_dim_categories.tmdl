@@ -1,0 +1,60 @@
+table vw_dim_categories
+	lineageTag: ff8efa0f-b25b-4a06-9452-76459cc99485
+
+	column category_key
+		dataType: string
+		lineageTag: 39791cdb-c443-4e89-a596-29291560f67a
+		summarizeBy: none
+		sourceColumn: category_key
+
+		annotation SummarizationSetBy = Automatic
+
+	column category_name
+		dataType: string
+		lineageTag: 54342419-228d-4a73-9776-f955c7668bf9
+		summarizeBy: none
+		sourceColumn: category_name
+
+		annotation SummarizationSetBy = Automatic
+
+	column source_listing_count
+		dataType: int64
+		formatString: 0
+		lineageTag: 0a504e58-e2aa-408f-8a19-2a575e02345a
+		summarizeBy: none
+		sourceColumn: source_listing_count
+
+		annotation SummarizationSetBy = Automatic
+
+	column canonical_opportunity_count
+		dataType: int64
+		formatString: 0
+		lineageTag: 0c6fea8c-eace-4cd4-b1a0-25ae9be2b611
+		summarizeBy: none
+		sourceColumn: canonical_opportunity_count
+
+		annotation SummarizationSetBy = Automatic
+
+	column active_opportunity_count
+		dataType: int64
+		formatString: 0
+		lineageTag: ea62e027-730b-4daf-b7e8-08da3c132e76
+		summarizeBy: none
+		sourceColumn: active_opportunity_count
+
+		annotation SummarizationSetBy = Automatic
+
+	partition vw_dim_categories = m
+		mode: import
+		source =
+				let
+				    Source = Odbc.DataSource("dsn=" & Text.Trim(pOdbcDsn), [HierarchicalNavigation=true]),
+				    TargetDatabase = Source{[Name=Text.Trim(pClickHouseDatabase),Kind="Database"]}[Data],
+				    vw_dim_categories_Table = TargetDatabase{[Name="vw_dim_categories",Kind="Table"]}[Data]
+					in
+						vw_dim_categories_Table
+
+	annotation PBI_ResultType = Table
+
+	annotation PBI_NavigationStepName = Navigation
+

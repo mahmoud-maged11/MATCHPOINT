@@ -1,0 +1,51 @@
+model Model
+	culture: en-US
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	sourceQueryCulture: en-US
+	valueFilterBehavior: independent
+	dataAccessOptions
+		legacyRedirects
+		returnErrorValuesAsNull
+
+annotation __PBI_TimeIntelligenceEnabled = 1
+
+annotation PBI_QueryOrder = ["vw_fct_opportunities","vw_fct_opportunity_sources","vw_dim_organizations_active","vw_fct_collection_runs","vw_dim_sources","vw_dim_locations_active","vw_dim_dates_standard","vw_dim_skills","vw_dim_categories","vw_bridge_opportunity_skills","vw_bridge_opportunity_categories","vw_bridge_opportunity_employment_types","vw_bridge_opportunity_work_modes","vw_kpi_executive_summary","vw_active_release_info"]
+
+annotation PBI_ProTooling = ["DevMode"]
+
+ref table vw_fct_opportunities
+ref table DateTableTemplate_8dcac263-cc0c-4c8e-9e87-33b511046336
+ref table LocalDateTable_d5f15712-c7fd-443c-891f-06986dc3d3ee
+ref table LocalDateTable_7f874088-c57c-4724-9ce1-282779bfb855
+ref table LocalDateTable_a207b03e-186c-4d67-9474-f1181e7488d4
+ref table LocalDateTable_0cec880c-8643-4022-a58a-0445d342835d
+ref table LocalDateTable_828ae28d-3176-4f27-a6f8-8c4677fedb1c
+ref table LocalDateTable_5f1a307f-d8b7-47ef-82c7-a7bf258c8425
+ref table vw_fct_opportunity_sources
+ref table LocalDateTable_6509e819-585e-4192-b13f-83e4431123e4
+ref table LocalDateTable_6f4915a1-34ea-4c2a-b091-fb828fa9024c
+ref table vw_dim_organizations_active
+ref table vw_fct_collection_runs
+ref table LocalDateTable_43bb6b83-67e9-4e78-95dd-0bcbe365bb7f
+ref table LocalDateTable_24ddec8e-8928-4458-9ba5-c86a9e725dde
+ref table vw_dim_sources
+ref table LocalDateTable_d2eaa46c-53b6-4511-8704-61c9da51a40f
+ref table LocalDateTable_67d332ec-fd9e-47b8-a838-ff561d73cf2b
+ref table LocalDateTable_a2d33972-086d-45d9-bd4f-0f6a30bbad52
+ref table vw_dim_locations_active
+ref table vw_dim_dates_standard
+ref table LocalDateTable_d83d26e2-f6b8-4b08-aeec-8de4d0dde2f1
+ref table vw_dim_skills
+ref table vw_dim_categories
+ref table vw_bridge_opportunity_skills
+ref table vw_bridge_opportunity_categories
+ref table vw_bridge_opportunity_employment_types
+ref table vw_bridge_opportunity_work_modes
+ref table vw_kpi_executive_summary
+ref table LocalDateTable_4862c0cd-94b9-4196-9874-684a933b8f22
+ref table vw_active_release_info
+ref table LocalDateTable_a3e08ef6-8ac2-4562-89c3-22045d03b65f
+ref table LocalDateTable_dd4e08c2-6788-42a9-b2bb-5afe2f73be8d
+
+ref cultureInfo en-US
+

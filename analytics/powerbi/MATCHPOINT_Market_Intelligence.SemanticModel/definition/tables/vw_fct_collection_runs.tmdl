@@ -1,0 +1,239 @@
+table vw_fct_collection_runs
+	lineageTag: 84334356-3168-4f5c-bb95-5fa87574593d
+
+	column run_id
+		dataType: string
+		lineageTag: 7d07e231-bb0b-4389-b5b0-f94c39f20a75
+		summarizeBy: none
+		sourceColumn: run_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column source_name
+		dataType: string
+		lineageTag: a143e545-abaa-4a2e-a439-29e73c4c402d
+		summarizeBy: none
+		sourceColumn: source_name
+
+		annotation SummarizationSetBy = Automatic
+
+	column collection_scope
+		dataType: string
+		lineageTag: b5383972-7fad-4abd-86e4-c72ba0232750
+		summarizeBy: none
+		sourceColumn: collection_scope
+
+		annotation SummarizationSetBy = Automatic
+
+	column collection_mode
+		dataType: string
+		lineageTag: ffbc9d15-af58-4c72-9c77-fb634ab42c89
+		summarizeBy: none
+		sourceColumn: collection_mode
+
+		annotation SummarizationSetBy = Automatic
+
+	column run_status
+		dataType: string
+		lineageTag: a16f5d2a-c12d-4345-8a25-cc37e6b06cd2
+		summarizeBy: none
+		sourceColumn: run_status
+
+		annotation SummarizationSetBy = Automatic
+
+	column started_at
+		dataType: dateTime
+		formatString: General Date
+		lineageTag: e29ce4cd-d24b-4a62-8ed3-8f65cab74bac
+		summarizeBy: none
+		sourceColumn: started_at
+
+		variation Variation
+			isDefault
+			relationship: b01fc68b-de0a-4c4c-bdce-c2c4475c58b0
+			defaultHierarchy: LocalDateTable_43bb6b83-67e9-4e78-95dd-0bcbe365bb7f.'Date Hierarchy'
+
+		annotation SummarizationSetBy = Automatic
+
+	column finished_at
+		dataType: dateTime
+		formatString: General Date
+		lineageTag: 75f74a07-9294-4e6d-bbbf-7590b3cdd2e3
+		summarizeBy: none
+		sourceColumn: finished_at
+
+		variation Variation
+			isDefault
+			relationship: d7024ff9-6dae-4b88-88f9-105e2ea5e7f9
+			defaultHierarchy: LocalDateTable_24ddec8e-8928-4458-9ba5-c86a9e725dde.'Date Hierarchy'
+
+		annotation SummarizationSetBy = Automatic
+
+	column started_date_key
+		dataType: int64
+		formatString: 0
+		lineageTag: 6a365f10-f4be-42eb-915f-4a9a1b47dc93
+		summarizeBy: sum
+		sourceColumn: started_date_key
+
+		annotation SummarizationSetBy = Automatic
+
+	column run_duration_seconds
+		dataType: double
+		lineageTag: 88192d76-7872-4a62-83a1-bc63219f5d4b
+		summarizeBy: sum
+		sourceColumn: run_duration_seconds
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column records_received
+		dataType: int64
+		formatString: 0
+		lineageTag: 4bf3d7b8-7bf3-4b33-adab-c0defce02552
+		summarizeBy: sum
+		sourceColumn: records_received
+
+		annotation SummarizationSetBy = Automatic
+
+	column records_inserted
+		dataType: int64
+		formatString: 0
+		lineageTag: 8ea2431f-7c5e-4eb5-aeb6-550b4fd4db91
+		summarizeBy: sum
+		sourceColumn: records_inserted
+
+		annotation SummarizationSetBy = Automatic
+
+	column records_updated
+		dataType: int64
+		formatString: 0
+		lineageTag: 05d6656f-b447-4018-b8cd-1fa53767f10b
+		summarizeBy: sum
+		sourceColumn: records_updated
+
+		annotation SummarizationSetBy = Automatic
+
+	column records_unchanged
+		dataType: int64
+		formatString: 0
+		lineageTag: 7c9084ff-8b23-4ca3-a5cf-340f1f865031
+		summarizeBy: sum
+		sourceColumn: records_unchanged
+
+		annotation SummarizationSetBy = Automatic
+
+	column records_invalid
+		dataType: int64
+		formatString: 0
+		lineageTag: 54cd9c0c-ec56-48f4-a351-ff3363e521c5
+		summarizeBy: sum
+		sourceColumn: records_invalid
+
+		annotation SummarizationSetBy = Automatic
+
+	column records_stale
+		dataType: int64
+		formatString: 0
+		lineageTag: 30e9ca25-68fe-4d47-8d78-71b2b559f8c2
+		summarizeBy: sum
+		sourceColumn: records_stale
+
+		annotation SummarizationSetBy = Automatic
+
+	column records_conflicted
+		dataType: int64
+		formatString: 0
+		lineageTag: e64ced27-6d8b-425c-9278-28813b064b62
+		summarizeBy: sum
+		sourceColumn: records_conflicted
+
+		annotation SummarizationSetBy = Automatic
+
+	column persisted_invalid_record_count
+		dataType: int64
+		formatString: 0
+		lineageTag: b2e4ff82-d1d8-4ac6-bfa6-e51df775fe35
+		summarizeBy: sum
+		sourceColumn: persisted_invalid_record_count
+
+		annotation SummarizationSetBy = Automatic
+
+	column persisted_vs_reported_invalid_diff
+		dataType: int64
+		formatString: 0
+		lineageTag: 6ff0d8f6-71bf-4764-88a0-847b033e9525
+		summarizeBy: sum
+		sourceColumn: persisted_vs_reported_invalid_diff
+
+		annotation SummarizationSetBy = Automatic
+
+	column has_invalid_counter_anomaly
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		lineageTag: 9a5141f1-262c-4138-aabf-db19b655b252
+		summarizeBy: none
+		sourceColumn: has_invalid_counter_anomaly
+
+		annotation SummarizationSetBy = Automatic
+
+	column invalid_record_rate
+		dataType: double
+		lineageTag: 870bf8b3-fdef-4e62-9115-c25cebf65327
+		summarizeBy: sum
+		sourceColumn: invalid_record_rate
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column is_completed
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		lineageTag: a6607671-1239-4dc3-8a92-0748ab0c1521
+		summarizeBy: none
+		sourceColumn: is_completed
+
+		annotation SummarizationSetBy = Automatic
+
+	column is_failed
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		lineageTag: 856c4d94-32a1-45a5-bb68-73bf542a55fe
+		summarizeBy: none
+		sourceColumn: is_failed
+
+		annotation SummarizationSetBy = Automatic
+
+	column contract_version
+		dataType: string
+		lineageTag: c66ff5fa-e9f3-48e6-bec2-fb4e12e09073
+		summarizeBy: none
+		sourceColumn: contract_version
+
+		annotation SummarizationSetBy = Automatic
+
+	column hash_version
+		dataType: int64
+		formatString: 0
+		lineageTag: d4a7cfe8-ce17-4ae9-bf96-d759b9c9b8cf
+		summarizeBy: sum
+		sourceColumn: hash_version
+
+		annotation SummarizationSetBy = Automatic
+
+	partition vw_fct_collection_runs = m
+		mode: import
+		source =
+				let
+				    Source = Odbc.DataSource("dsn=" & Text.Trim(pOdbcDsn), [HierarchicalNavigation=true]),
+				    TargetDatabase = Source{[Name=Text.Trim(pClickHouseDatabase),Kind="Database"]}[Data],
+				    vw_fct_collection_runs_Table = TargetDatabase{[Name="vw_fct_collection_runs",Kind="Table"]}[Data]
+					in
+						vw_fct_collection_runs_Table
+
+	annotation PBI_ResultType = Table
+
+	annotation PBI_NavigationStepName = Navigation
+

@@ -1,0 +1,616 @@
+table vw_fct_opportunities
+	lineageTag: 0374227d-ae7b-4818-acdd-d6ad9f0c650d
+
+	measure 'Total Opportunities' = CALCULATE(DISTINCTCOUNT('vw_fct_opportunities'[opportunity_id]), 'vw_fct_opportunities'[is_analytics_eligible] = TRUE())
+		formatString: 0
+		lineageTag: a7ed52f2-8f6e-48db-b30c-9bc4e53b00ff
+
+	measure 'Active Opportunities' = CALCULATE(DISTINCTCOUNT('vw_fct_opportunities'[opportunity_id]), 'vw_fct_opportunities'[is_analytics_eligible] = TRUE(), 'vw_fct_opportunities'[is_active] = TRUE(), 'vw_fct_opportunities'[is_operationally_eligible] = TRUE())
+		formatString: 0
+		lineageTag: 978656f0-9471-45f3-a557-25d10e02f749
+
+	measure 'Active Opportunity Rate' = DIVIDE([Active Opportunities], [Total Opportunities])
+		formatString: 0.0%;-0.0%;0.0%
+		lineageTag: 6fc7ee8b-a803-4ab5-b3e3-625fff3f6a23
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	measure 'Multi-Source Opportunities' = CALCULATE([Total Opportunities], 'vw_fct_opportunities'[is_multi_source] = TRUE())
+		formatString: 0
+		lineageTag: b11e08c4-9a22-4f3e-8d7b-287ab9c17c76
+
+	measure 'Disclosed Salary Opportunities' = CALCULATE([Total Opportunities], 'vw_fct_opportunities'[has_disclosed_salary] = TRUE())
+		formatString: 0
+		lineageTag: d1099a9a-3b72-45cb-b730-1a5ed70c6761
+
+	measure 'Salary Disclosure Rate' = DIVIDE([Disclosed Salary Opportunities], [Total Opportunities])
+		formatString: 0.00%;-0.00%;0.00%
+		lineageTag: b85b513c-ea07-4d86-853c-193ea017fc67
+
+	measure 'Salary Midpoint Sample Count' = CALCULATE(DISTINCTCOUNT('vw_fct_opportunities'[opportunity_id]), FILTER('vw_fct_opportunities', 'vw_fct_opportunities'[has_disclosed_salary] = TRUE() && NOT ISBLANK('vw_fct_opportunities'[salary_midpoint])))
+		formatString: 0
+		lineageTag: 6b3db7ce-5cc2-4fa8-95fa-7c13d66c0dc5
+
+	measure 'Salary Midpoint Data State' = VAR HasOneCurrency = HASONEVALUE('vw_fct_opportunities'[currency]) VAR HasOneSalaryPeriod = HASONEVALUE('vw_fct_opportunities'[salary_period]) VAR SampleCount = [Salary Midpoint Sample Count] RETURN SWITCH(TRUE(), NOT HasOneCurrency || NOT HasOneSalaryPeriod, "Select one currency and salary period", ISBLANK(SampleCount), "No valid salary midpoint sample", "Available")
+		lineageTag: 7e22fba7-3f54-4f92-b0d4-5e7d0d48c0e5
+
+	measure 'Median Disclosed Salary' = IF(HASONEVALUE('vw_fct_opportunities'[currency]) && HASONEVALUE('vw_fct_opportunities'[salary_period]), CALCULATE(MEDIAN('vw_fct_opportunities'[salary_midpoint]), FILTER('vw_fct_opportunities', 'vw_fct_opportunities'[has_disclosed_salary] = TRUE() && NOT ISBLANK('vw_fct_opportunities'[salary_midpoint]))), BLANK())
+		lineageTag: 2988c288-b679-43d6-98d8-80480b8fe4d1
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	measure 'Active Release Banner' = "Release: " & SELECTEDVALUE('vw_active_release_info'[release_id], "Unknown")
+		lineageTag: b4595659-a157-42a4-9ed3-45ab5913fa87
+
+	measure 'Active Release Validation Status' = VAR ReleaseRows = COUNTROWS('vw_active_release_info') VAR ReleaseStatus = SELECTEDVALUE('vw_active_release_info'[status], "Unknown") VAR ReleaseTableCount = SELECTEDVALUE('vw_active_release_info'[table_count], -1) RETURN SWITCH(TRUE(), ReleaseRows <> 1, "Release validation unavailable", ReleaseStatus <> "published", "Release is not published", ReleaseTableCount <> 20, "Release table count mismatch", "Release metadata valid")
+		lineageTag: f3bde1a4-26ef-4c15-bfc0-3c7a4f7a5b91
+
+	measure 'Historical-Only Active Opportunities' = CALCULATE(DISTINCTCOUNT('vw_fct_opportunities'[opportunity_id]), 'vw_fct_opportunities'[is_analytics_eligible] = TRUE(), 'vw_fct_opportunities'[is_active] = TRUE(), 'vw_fct_opportunities'[is_operationally_eligible] = FALSE())
+		formatString: 0
+		lineageTag: 8d9e0f1a-2b3c-4d5e-6f7a-8b9c0d1e2f3a
+
+	measure 'Source Listings' = DISTINCTCOUNT('vw_fct_opportunity_sources'[source_listing_id])
+		formatString: 0
+		lineageTag: 9e0f1a2b-3c4d-5e6f-7a8b-9c0d1e2f3a4b
+
+	measure 'Deduplication Overlap Rate' = DIVIDE([Multi-Source Opportunities], [Total Opportunities])
+		formatString: 0.00%;-0.00%;0.00%
+		lineageTag: 0f1a2b3c-4d5e-6f7a-8b9c-0d1e2f3a4b5c
+
+	measure 'Active Collection Sources' = CALCULATE(DISTINCTCOUNT('vw_dim_sources'[source_name]), 'vw_dim_sources'[is_active_collection] = TRUE())
+		formatString: 0
+		lineageTag: 1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d
+
+	measure 'Early-Career Opportunities' = CALCULATE(DISTINCTCOUNT('vw_fct_opportunities'[opportunity_id]), 'vw_fct_opportunities'[is_analytics_eligible] = TRUE(), 'vw_fct_opportunities'[experience_level] = "entry_level" || 'vw_fct_opportunities'[opportunity_type] IN {"internship", "training", "graduate_program"})
+		formatString: 0
+		lineageTag: 2b3c4d5e-6f7a-8b9c-0d1e-2f3a4b5c6d7e
+
+	measure 'Active Early-Career Opportunities' = CALCULATE(DISTINCTCOUNT('vw_fct_opportunities'[opportunity_id]), 'vw_fct_opportunities'[is_analytics_eligible] = TRUE(), 'vw_fct_opportunities'[is_active] = TRUE(), 'vw_fct_opportunities'[is_operationally_eligible] = TRUE(), 'vw_fct_opportunities'[experience_level] = "entry_level" || 'vw_fct_opportunities'[opportunity_type] IN {"internship", "training", "graduate_program"})
+		formatString: 0
+		lineageTag: 3c4d5e6f-7a8b-9c0d-1e2f-3a4b5c6d7e8f
+
+	measure 'Internship Opportunities' = CALCULATE([Early-Career Opportunities], 'vw_fct_opportunities'[opportunity_type] = "internship")
+		formatString: 0
+		lineageTag: 4d5e6f7a-8b9c-0d1e-2f3a-4b5c6d7e8f9a
+
+	measure 'Training Opportunities' = CALCULATE([Early-Career Opportunities], 'vw_fct_opportunities'[opportunity_type] = "training")
+		formatString: 0
+		lineageTag: 5e6f7a8b-9c0d-1e2f-3a4b-5c6d7e8f9a0b
+
+	measure 'Graduate & Entry-Level Opportunities' = CALCULATE([Early-Career Opportunities], 'vw_fct_opportunities'[opportunity_type] = "graduate_program" || ('vw_fct_opportunities'[experience_level] = "entry_level" && NOT ('vw_fct_opportunities'[opportunity_type] IN {"internship", "training"})))
+		formatString: 0
+		lineageTag: 6f7a8b9c-0d1e-2f3a-4b5c-6d7e8f9a0b1c
+
+	column opportunity_id
+		dataType: string
+		lineageTag: 40b42f4a-b542-4d17-9568-85a9f6199b9a
+		summarizeBy: none
+		sourceColumn: opportunity_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column primary_source_listing_id
+		dataType: string
+		lineageTag: 4b6c6d70-bc46-47ef-8fed-381c28e5a6b8
+		summarizeBy: none
+		sourceColumn: primary_source_listing_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column primary_source_name
+		dataType: string
+		lineageTag: 8316b8bd-1163-4701-bdd4-47335aee4fed
+		summarizeBy: none
+		sourceColumn: primary_source_name
+
+		annotation SummarizationSetBy = Automatic
+
+	column organization_key
+		dataType: string
+		lineageTag: a424105b-e801-4ee0-8c4b-28f258f5d9e7
+		summarizeBy: none
+		sourceColumn: organization_key
+
+		annotation SummarizationSetBy = Automatic
+
+	column location_key
+		dataType: string
+		lineageTag: 324f76db-55fc-467e-989c-b9fbee850e1d
+		summarizeBy: none
+		sourceColumn: location_key
+
+		annotation SummarizationSetBy = Automatic
+
+	column published_date_key
+		dataType: int64
+		formatString: 0
+		lineageTag: f2032850-f18c-4332-bd6b-fe1be1a1bcb9
+		summarizeBy: none
+		sourceColumn: published_date_key
+
+		annotation SummarizationSetBy = Automatic
+
+	column deadline_date_key
+		dataType: int64
+		formatString: 0
+		lineageTag: 2ab6c807-2f06-4393-a31c-cc5422923da5
+		summarizeBy: sum
+		sourceColumn: deadline_date_key
+
+		annotation SummarizationSetBy = Automatic
+
+	column first_seen_date_key
+		dataType: int64
+		formatString: 0
+		lineageTag: 25ee53ea-d412-4edb-a82b-abd1b775c29c
+		summarizeBy: sum
+		sourceColumn: first_seen_date_key
+
+		annotation SummarizationSetBy = Automatic
+
+	column last_seen_date_key
+		dataType: int64
+		formatString: 0
+		lineageTag: 96c1efea-fd96-44fd-89c2-926ca1b4c6bd
+		summarizeBy: sum
+		sourceColumn: last_seen_date_key
+
+		annotation SummarizationSetBy = Automatic
+
+	column title
+		dataType: string
+		lineageTag: 5fe38f02-014a-4fb9-9598-6ca196fdd2f4
+		summarizeBy: none
+		sourceColumn: title
+
+		annotation SummarizationSetBy = Automatic
+
+	column organization
+		dataType: string
+		lineageTag: 6237a3de-507d-4d01-b994-125281a1f6ea
+		summarizeBy: none
+		sourceColumn: organization
+
+		annotation SummarizationSetBy = Automatic
+
+	column opportunity_type
+		dataType: string
+		lineageTag: 9493a858-a756-4258-9e93-f434d70028d2
+		summarizeBy: none
+		sourceColumn: opportunity_type
+
+		annotation SummarizationSetBy = Automatic
+
+	column location_display
+		dataType: string
+		lineageTag: c7032550-5f59-4132-a2fe-8905f8f4ef39
+		summarizeBy: none
+		sourceColumn: location_display
+
+		annotation SummarizationSetBy = Automatic
+
+	column standardized_city
+		dataType: string
+		lineageTag: 5b12cb96-45cc-4f66-a6f6-7970c3d4c895
+		summarizeBy: none
+		sourceColumn: standardized_city
+
+		annotation SummarizationSetBy = Automatic
+
+	column standardized_governorate
+		dataType: string
+		lineageTag: 9b8fd776-3517-45c8-bf07-dd37a3c75a82
+		summarizeBy: none
+		sourceColumn: standardized_governorate
+
+		annotation SummarizationSetBy = Automatic
+
+	column standardized_country
+		dataType: string
+		lineageTag: f80a1f5b-0a51-4217-a1f6-c31277348e24
+		summarizeBy: none
+		sourceColumn: standardized_country
+
+		annotation SummarizationSetBy = Automatic
+
+	column country_code
+		dataType: string
+		lineageTag: 9bdab6bb-3fb6-4883-bb43-e418a64b3066
+		summarizeBy: none
+		sourceColumn: country_code
+
+		annotation SummarizationSetBy = Automatic
+
+	column is_online_location_label
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		lineageTag: ee97f13e-c3fa-4fc5-baf4-f47743f0e5d3
+		summarizeBy: none
+		sourceColumn: is_online_location_label
+
+		annotation SummarizationSetBy = Automatic
+
+	column applicant_eligibility_raw
+		dataType: string
+		lineageTag: 14389cce-754e-4ff9-b34c-ed401a1d3990
+		summarizeBy: none
+		sourceColumn: applicant_eligibility_raw
+
+		annotation SummarizationSetBy = Automatic
+
+	column experience_level
+		dataType: string
+		lineageTag: 13fd87a3-3c6f-41c4-b49b-8f18cb9dfe8e
+		summarizeBy: none
+		sourceColumn: experience_level
+
+		annotation SummarizationSetBy = Automatic
+
+	column experience_years_min
+		dataType: double
+		lineageTag: 9dbecbd2-ead4-4a9c-b766-e713f0e57668
+		summarizeBy: sum
+		sourceColumn: experience_years_min
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column experience_years_max
+		dataType: double
+		lineageTag: 5d8828ba-9378-4535-97f5-7657432087e0
+		summarizeBy: sum
+		sourceColumn: experience_years_max
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column education_level
+		dataType: string
+		lineageTag: a782e17d-52fa-408f-be4d-77e0147d5c55
+		summarizeBy: none
+		sourceColumn: education_level
+
+		annotation SummarizationSetBy = Automatic
+
+	column salary_min
+		dataType: double
+		lineageTag: 9704b34e-d9a7-4b99-a3d0-70a4581edb80
+		summarizeBy: sum
+		sourceColumn: salary_min
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column salary_max
+		dataType: double
+		lineageTag: a643d860-c964-4938-bd34-1b1da53fde34
+		summarizeBy: sum
+		sourceColumn: salary_max
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column salary_midpoint
+		dataType: double
+		lineageTag: 0b668d9d-77d0-498b-8f90-42ee41622252
+		summarizeBy: sum
+		sourceColumn: salary_midpoint
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column currency
+		dataType: string
+		lineageTag: d0438359-d839-4573-8503-065c1075e5a9
+		summarizeBy: none
+		sourceColumn: currency
+
+		annotation SummarizationSetBy = Automatic
+
+	column salary_period
+		dataType: string
+		lineageTag: 905c0c07-1937-4800-b36d-c53e9ce518da
+		summarizeBy: none
+		sourceColumn: salary_period
+
+		annotation SummarizationSetBy = Automatic
+
+	column published_at
+		dataType: dateTime
+		formatString: General Date
+		lineageTag: b1f6b71d-c274-409b-862a-2225a9f4f744
+		summarizeBy: none
+		sourceColumn: published_at
+
+		variation Variation
+			isDefault
+			relationship: 80ce5514-be70-46cd-ae68-30418a27e50e
+			defaultHierarchy: LocalDateTable_d5f15712-c7fd-443c-891f-06986dc3d3ee.'Date Hierarchy'
+
+		annotation SummarizationSetBy = Automatic
+
+	column published_at_precision
+		dataType: string
+		lineageTag: fb1a209c-a0a3-4d6a-ac8d-0a1673ad9880
+		summarizeBy: none
+		sourceColumn: published_at_precision
+
+		annotation SummarizationSetBy = Automatic
+
+	column deadline
+		dataType: dateTime
+		formatString: General Date
+		lineageTag: 64b1c625-ac25-4006-9c1d-f9fc59cfc07f
+		summarizeBy: none
+		sourceColumn: deadline
+
+		variation Variation
+			isDefault
+			relationship: 086fa7e5-9a54-44f4-a4b5-5c65c9e9dd86
+			defaultHierarchy: LocalDateTable_7f874088-c57c-4724-9ce1-282779bfb855.'Date Hierarchy'
+
+		annotation SummarizationSetBy = Automatic
+
+	column deadline_precision
+		dataType: string
+		lineageTag: 3b5a7564-4b36-4d3f-9137-373e083ca171
+		summarizeBy: none
+		sourceColumn: deadline_precision
+
+		annotation SummarizationSetBy = Automatic
+
+	column is_deadline_reliable
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		lineageTag: 66c21bf8-e973-4b42-ad47-caa41cb499aa
+		summarizeBy: none
+		sourceColumn: is_deadline_reliable
+
+		annotation SummarizationSetBy = Automatic
+
+	column effective_status
+		dataType: string
+		lineageTag: c2688112-378e-4154-83a7-ec05578c148e
+		summarizeBy: none
+		sourceColumn: effective_status
+
+		annotation SummarizationSetBy = Automatic
+
+	column primary_effective_status
+		dataType: string
+		lineageTag: 44b28b59-448a-4865-9a97-04f4aca9df49
+		summarizeBy: none
+		sourceColumn: primary_effective_status
+
+		annotation SummarizationSetBy = Automatic
+
+	column primary_observed_status
+		dataType: string
+		lineageTag: 48250494-0430-4e21-8a1c-32d9f61745fc
+		summarizeBy: none
+		sourceColumn: primary_observed_status
+
+		annotation SummarizationSetBy = Automatic
+
+	column observed_effective_statuses
+		dataType: string
+		lineageTag: 7a24c812-16fe-4a01-bfdb-c8d35b532435
+		summarizeBy: none
+		sourceColumn: observed_effective_statuses
+
+		annotation SummarizationSetBy = Automatic
+
+	column lifecycle_evaluated_at
+		dataType: dateTime
+		formatString: General Date
+		lineageTag: b2d74efa-ca15-4c08-8a27-a5f7000f5448
+		summarizeBy: none
+		sourceColumn: lifecycle_evaluated_at
+
+		variation Variation
+			isDefault
+			relationship: 0a7914d8-d38c-4ae3-af25-e7b169905fde
+			defaultHierarchy: LocalDateTable_a207b03e-186c-4d67-9474-f1181e7488d4.'Date Hierarchy'
+
+		annotation SummarizationSetBy = Automatic
+
+	column is_active
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		lineageTag: 71014d21-4339-4285-abb0-8727c8363bf1
+		summarizeBy: none
+		sourceColumn: is_active
+
+		annotation SummarizationSetBy = Automatic
+
+	column is_expired
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		lineageTag: 8a7eb4fa-679c-493c-857f-fe7d2a36586f
+		summarizeBy: none
+		sourceColumn: is_expired
+
+		annotation SummarizationSetBy = Automatic
+
+	column is_closed
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		lineageTag: 085c547a-f121-401d-a824-1c4f7903f7da
+		summarizeBy: none
+		sourceColumn: is_closed
+
+		annotation SummarizationSetBy = Automatic
+
+	column is_unknown_status
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		lineageTag: cfaa38e3-d4cf-4009-a46b-31ab1a975156
+		summarizeBy: none
+		sourceColumn: is_unknown_status
+
+		annotation SummarizationSetBy = Automatic
+
+	column has_disclosed_salary
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		lineageTag: ab10bc7a-89a4-4c49-adda-0883442db140
+		summarizeBy: none
+		sourceColumn: has_disclosed_salary
+
+		annotation SummarizationSetBy = Automatic
+
+	column is_multi_source
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		lineageTag: 24937b54-cec4-466c-92f5-c6a9cb6943da
+		summarizeBy: none
+		sourceColumn: is_multi_source
+
+		annotation SummarizationSetBy = Automatic
+
+	column source_count
+		dataType: int64
+		formatString: 0
+		lineageTag: a7fa2fed-4343-47c9-9f12-2e8a43db747d
+		summarizeBy: sum
+		sourceColumn: source_count
+
+		annotation SummarizationSetBy = Automatic
+
+	column source_names
+		dataType: string
+		lineageTag: c3b5230e-b96c-4996-96ae-79cbaac77294
+		summarizeBy: none
+		sourceColumn: source_names
+
+		annotation SummarizationSetBy = Automatic
+
+	column has_source_attribute_conflicts
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		lineageTag: deba0368-fcf3-47e6-b285-e019e45a751b
+		summarizeBy: none
+		sourceColumn: has_source_attribute_conflicts
+
+		annotation SummarizationSetBy = Automatic
+
+	column work_modes
+		dataType: string
+		lineageTag: 444cb638-f5bd-4a56-8be4-aa9bae953033
+		summarizeBy: none
+		sourceColumn: work_modes
+
+		annotation SummarizationSetBy = Automatic
+
+	column employment_types
+		dataType: string
+		lineageTag: 1b3efe83-ff68-45d5-a5a8-ec7512d8aa1c
+		summarizeBy: none
+		sourceColumn: employment_types
+
+		annotation SummarizationSetBy = Automatic
+
+	column categories
+		dataType: string
+		lineageTag: 0f4a8576-3641-467a-9d99-4ccd61cdf64a
+		summarizeBy: none
+		sourceColumn: categories
+
+		annotation SummarizationSetBy = Automatic
+
+	column required_skills
+		dataType: string
+		lineageTag: 134dbbe0-06e5-42f8-8002-6355a22f5fd1
+		summarizeBy: none
+		sourceColumn: required_skills
+
+		annotation SummarizationSetBy = Automatic
+
+	column first_seen_at
+		dataType: dateTime
+		formatString: General Date
+		lineageTag: 1e78f309-e26d-4c3f-b414-1bfa797705b3
+		summarizeBy: none
+		sourceColumn: first_seen_at
+
+		variation Variation
+			isDefault
+			relationship: 32bff8ad-0367-4a4a-85b9-d5c5b8c0589e
+			defaultHierarchy: LocalDateTable_0cec880c-8643-4022-a58a-0445d342835d.'Date Hierarchy'
+
+		annotation SummarizationSetBy = Automatic
+
+	column last_seen_at
+		dataType: dateTime
+		formatString: General Date
+		lineageTag: d7fc6d05-4e82-498a-be8c-ec5e65d164e7
+		summarizeBy: none
+		sourceColumn: last_seen_at
+
+		variation Variation
+			isDefault
+			relationship: aa39adf2-fc5a-4e27-8c30-df72275f2151
+			defaultHierarchy: LocalDateTable_828ae28d-3176-4f27-a6f8-8c4677fedb1c.'Date Hierarchy'
+
+		annotation SummarizationSetBy = Automatic
+
+	column latest_collected_at
+		dataType: dateTime
+		formatString: General Date
+		lineageTag: a19c58f7-c569-4db9-93d4-4ef501fb7ea1
+		summarizeBy: none
+		sourceColumn: latest_collected_at
+
+		variation Variation
+			isDefault
+			relationship: 6b33c46a-87ab-42f3-8130-b593c22a50c9
+			defaultHierarchy: LocalDateTable_5f1a307f-d8b7-47ef-82c7-a7bf258c8425.'Date Hierarchy'
+
+		annotation SummarizationSetBy = Automatic
+
+	column is_operationally_eligible
+		dataType: boolean
+		formatString: """TRUE""";"""TRUE""";"""FALSE"""
+		lineageTag: 5a6b7c8d-9e0f-1a2b-3c4d-5e6f7a8b9c0d
+		summarizeBy: none
+		sourceColumn: is_operationally_eligible
+
+		annotation SummarizationSetBy = Automatic
+
+	column is_analytics_eligible
+		dataType: boolean
+		formatString: """TRUE""";"""TRUE""";"""FALSE"""
+		lineageTag: 6b7c8d9e-0f1a-2b3c-4d5e-6f7a8b9c0d1e
+		summarizeBy: none
+		sourceColumn: is_analytics_eligible
+
+		annotation SummarizationSetBy = Automatic
+
+	column deadline_calendar_date
+		dataType: dateTime
+		formatString: Short Date
+		lineageTag: 7c8d9e0f-1a2b-3c4d-5e6f-7a8b9c0d1e2f
+		summarizeBy: none
+		sourceColumn: deadline_calendar_date
+
+		annotation SummarizationSetBy = Automatic
+
+	partition vw_fct_opportunities = m
+		mode: import
+		source =
+				let
+				    Source = Odbc.DataSource("dsn=" & Text.Trim(pOdbcDsn), [HierarchicalNavigation=true]),
+				    TargetDatabase = Source{[Name=Text.Trim(pClickHouseDatabase),Kind="Database"]}[Data],
+				    vw_fct_opportunities_Table = TargetDatabase{[Name="vw_fct_opportunities",Kind="Table"]}[Data]
+					in
+						vw_fct_opportunities_Table
+
+	annotation PBI_ResultType = Table
+
+	annotation PBI_NavigationStepName = Navigation
+

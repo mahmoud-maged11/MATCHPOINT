@@ -1,0 +1,39 @@
+table vw_bridge_opportunity_work_modes
+	lineageTag: c5420338-62f5-4917-968e-3d1c9d3406b2
+
+	column opportunity_work_mode_id
+		dataType: string
+		lineageTag: 8d341410-7ea7-4fa3-8c25-aae19eba71ec
+		summarizeBy: none
+		sourceColumn: opportunity_work_mode_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column opportunity_id
+		dataType: string
+		lineageTag: b34d7f60-747c-4d4c-ad98-faee2d94fac2
+		summarizeBy: none
+		sourceColumn: opportunity_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column work_mode
+		dataType: string
+		lineageTag: f835b223-1af6-4195-9c90-6a061fef9c32
+		summarizeBy: none
+		sourceColumn: work_mode
+
+		annotation SummarizationSetBy = Automatic
+
+	partition vw_bridge_opportunity_work_modes = m
+		mode: import
+		source =
+				let
+				    Source = Odbc.DataSource("dsn=" & Text.Trim(pOdbcDsn), [HierarchicalNavigation=true]),
+				    TargetDatabase = Source{[Name=Text.Trim(pClickHouseDatabase),Kind="Database"]}[Data],
+				    vw_bridge_opportunity_work_modes_Table = TargetDatabase{[Name="vw_bridge_opportunity_work_modes",Kind="Table"]}[Data]
+				in
+				    vw_bridge_opportunity_work_modes_Table
+
+	annotation PBI_ResultType = Table
+

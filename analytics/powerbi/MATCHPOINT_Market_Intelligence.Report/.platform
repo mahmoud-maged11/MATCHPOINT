@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Report",
+    "displayName": "MATCHPOINT_Market_Intelligence"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "12ca6020-00f1-4e1c-a42f-0462d72a127b"
+  }
+}

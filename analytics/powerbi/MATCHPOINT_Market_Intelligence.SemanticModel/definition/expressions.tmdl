@@ -1,0 +1,5 @@
+expression pOdbcDsn = "MATCHPOINT_ClickHouse_ReadOnly" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+
+expression pClickHouseDatabase = "mp_airflow_v3_4a0fb968caaf" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+
+expression pExpectedReleaseId = "manual__full_egress_acceptance_f2395e2d2_2e648cd256f56ded" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
