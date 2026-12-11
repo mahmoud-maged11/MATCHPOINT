@@ -502,7 +502,8 @@ def test_operational_contract_matches_registry_and_builds_exact_evidence_command
 
 
 @pytest.mark.parametrize("reject_second_gate", [False, True])
-def test_protected_lifecycle_keeps_loader_inside_protected_sequence(monkeypatch, reject_second_gate):
+@pytest.mark.parametrize("resume", [False, True])
+def test_protected_lifecycle_keeps_loader_inside_protected_sequence(monkeypatch, reject_second_gate, resume):
     identity = make_identity()
     config = module.EnvironmentConfig(
         repo_root=ROOT,
@@ -563,6 +564,8 @@ def test_protected_lifecycle_keeps_loader_inside_protected_sequence(monkeypatch,
 
     def release_checker(current):
         release_checks.append("checked")
+        if resume and len(release_checks) == 1:
+            return None
         return {
             "release_id": module.release_id_for(identity.workflow_run_id),
             "table_count": 20,
@@ -588,6 +591,10 @@ def test_protected_lifecycle_keeps_loader_inside_protected_sequence(monkeypatch,
         "verify_bronze_readiness",
         lambda connection, current_identity, expected: None,
     )
+    options = {
+        "verify_existing_gold": lambda connection: events.append("existing_gold_verified"),
+        "provision_recovery_serving": lambda connection, release: events.append("serving_provisioned"),
+    } if resume else {}
     if reject_second_gate:
         with pytest.raises(module.BronzeReadinessError, match="second gate rejected"):
             module.execute_protected_lifecycle(
@@ -598,10 +605,11 @@ def test_protected_lifecycle_keeps_loader_inside_protected_sequence(monkeypatch,
                 protected_command_runner=protected_command_runner,
                 release_checker=release_checker,
                 operational_handoff={"sources": {}},
+                **options,
             )
         assert events[0] == "lock_acquired"
         assert events[-1] == "lock_released"
-        assert events.count("run_dbt.py") == 3
+        assert events.count("run_dbt.py") == (0 if resume else 3)
         assert "gold_loader.py" not in events
         assert len(release_checks) == 1
         assert len(gate_connections) == 2
@@ -616,9 +624,13 @@ def test_protected_lifecycle_keeps_loader_inside_protected_sequence(monkeypatch,
         protected_command_runner=protected_command_runner,
         release_checker=release_checker,
         operational_handoff={"sources": {}},
+        **options,
     )
 
-    assert result.dbt_stages == ("seed", "run", "test")
+    assert result.dbt_stages == (() if resume else ("seed", "run", "test"))
+    if resume:
+        assert "run_dbt.py" not in events
+        assert events.index("existing_gold_verified") < events.index("gold_loader.py") < events.index("serving_provisioned")
     assert events[0] == "lock_acquired"
     assert events[-1] == "lock_released"
     assert events.index("gold_loader.py") < events.index("lock_released")

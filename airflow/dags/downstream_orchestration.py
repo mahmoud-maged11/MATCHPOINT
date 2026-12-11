@@ -637,7 +637,7 @@ def build_downstream_child_environment(
 
     if script == "run_dbt.py":
         allowed.update(dbt)
-    elif script == "gold_loader.py":
+    elif script in {"gold_loader.py", "provision_serving_views.py"}:
         allowed.update(loader)
 
     environment = {
@@ -650,7 +650,7 @@ def build_downstream_child_environment(
             "MATCHPOINT_ENVIRONMENT", ""
         ).strip().lower()
 
-    if script == "gold_loader.py":
+    if script in {"gold_loader.py", "provision_serving_views.py"}:
         runtime_environment = os.environ.get(
             "MATCHPOINT_ENVIRONMENT", ""
         ).strip().lower()
@@ -1316,7 +1316,11 @@ def execute_protected_lifecycle(
     protected_command_runner: ProtectedCommandRunner | None = None,
     release_checker: ReleaseChecker = verify_active_release,
     operational_handoff: Mapping[str, Any] | None = None,
+    verify_existing_gold: Callable[[Any], None] | None = None,
+    provision_recovery_serving: Callable[[Any, str], None] | None = None,
 ) -> PipelineResult:
+    if (verify_existing_gold is None) != (provision_recovery_serving is None):
+        raise ConfigurationError("Publication recovery requires Gold and serving verification")
     config = validate_environment(config)
     identity = validate_run_identity(identity)
     protected = _load_protected_executor(config.repo_root)
@@ -1326,6 +1330,10 @@ def execute_protected_lifecycle(
     )
     release_id = release_id_for(identity.workflow_run_id)
     expected_active = release_checker(config)
+    if verify_existing_gold is not None and (
+        identity.historical_recovery_policy is not None or expected_active is not None
+    ):
+        raise ConfigurationError("Publication-only recovery requires an empty active pointer and operational evidence")
     expected_active_id = (
         expected_active.get("release_id")
         if expected_active is not None
@@ -1449,6 +1457,8 @@ def execute_protected_lifecycle(
                     connection,
                 )
             protected.verify_session(connection)
+            if provision_recovery_serving is not None:
+                provision_recovery_serving(connection, release_id)
             active_release = release_checker(config)
         except (
             LockConnectionLostError,
@@ -1468,12 +1478,21 @@ def execute_protected_lifecycle(
             raise OrchestrationError("Loader release does not match active pointer")
 
     try:
-        protected.execute_protected(
-            manager,
-            run_stage,
-            publication_gate=publication_gate,
-            after_stages=publish_after_dbt,
-        )
+        if verify_existing_gold is None:
+            protected.execute_protected(
+                manager,
+                run_stage,
+                publication_gate=publication_gate,
+                after_stages=publish_after_dbt,
+            )
+        else:
+            with manager.warehouse() as connection:
+                protected.verify_session(connection)
+                publication_gate(connection)
+                verify_existing_gold(connection)
+                protected.verify_session(connection)
+                publish_after_dbt(connection)
+                protected.verify_session(connection)
     except LockConnectionLostError as error:
         if not loader_started:
             raise

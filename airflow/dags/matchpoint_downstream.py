@@ -7,7 +7,10 @@ therefore uses compatibility imports and keeps all substantive behavior in
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
+import re
 
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
@@ -27,6 +30,7 @@ from downstream_orchestration import (
     verify_active_release,
     verify_runtime_git_provenance,
     verify_operational_evidence,
+    _load_protected_executor,
 )
 
 
@@ -305,15 +309,74 @@ def validate_environment_and_run_identity(**context):
     }
 
 
+def publication_recovery_options(config, identity, context):
+    raw = os.environ.get("MATCHPOINT_PUBLICATION_RECOVERY")
+    if raw is None:
+        verify_runtime_git_provenance(config.repo_root, identity.git_sha)
+        return {}
+    try:
+        proof = json.loads(raw)
+        prior = context["ti"].xcom_pull(task_ids="validate_environment_and_run_identity")
+        if (
+            proof["workflow_run_id"] != identity.workflow_run_id
+            or proof["downstream_run_id"] != context["dag_run"].run_id
+            or proof["handoff_git_sha"] != identity.git_sha
+            or sorted(proof["bronze_run_ids"]) != sorted(identity.bronze_run_ids)
+            or prior["git_sha_verified"] is not True
+            or prior["runtime_git_sha"] != identity.git_sha
+            or prior["workflow_run_id"] != identity.workflow_run_id
+            or prior["expected_database"] != config.expected_database
+            or sorted(prior["bronze_run_ids"]) != sorted(identity.bronze_run_ids)
+            or identity.historical_recovery_policy is not None
+            or not re.fullmatch(r"[a-f0-9]{64}", proof["gold_sha256"])
+        ):
+            raise ValueError
+        verify_runtime_git_provenance(config.repo_root, proof["runtime_git_sha"])
+    except (KeyError, AttributeError, TypeError, ValueError, IndexError):
+        raise ConfigurationError("Publication recovery binding is invalid") from None
+
+    def verify_gold(connection):
+        from downstream_security import load_gold_contract
+
+        digest = hashlib.sha256()
+        for table in sorted(load_gold_contract(config.repo_root)):
+            if not re.fullmatch(r"[a-z_][a-z0-9_]*", table):
+                raise ConfigurationError("Invalid Gold relation")
+            digest.update((table + "\n").encode())
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    f'SELECT to_jsonb(t)::text FROM gold."{table}" t '
+                    'ORDER BY (to_jsonb(t)::text) COLLATE "C"'
+                )
+                for row, in cursor:
+                    digest.update(row.encode() + b"\n")
+        if digest.hexdigest() != proof["gold_sha256"]:
+            raise ConfigurationError("Existing Gold fingerprint does not match recovery evidence")
+
+    def provision_serving(connection, release):
+        from downstream_orchestration import run_monitored_command
+
+        script = config.loader_script.with_name("provision_serving_views.py")
+        command = [str(config.loader_python), str(script), "--release-id", release]
+        run_monitored_command(
+            command, config.repo_root, connection,
+            _load_protected_executor(config.repo_root).verify_session,
+            timeout_seconds=config.subprocess_timeout_seconds,
+        )
+
+    return {"verify_existing_gold": verify_gold, "provision_recovery_serving": provision_serving}
+
+
 def protected_transform_to_publication(**context):
     config = EnvironmentConfig.from_environment()
     identity = _identity_from_context(context)
-    verify_runtime_git_provenance(config.repo_root, identity.git_sha)
+    recovery = publication_recovery_options(config, identity, context)
     result = execute_protected_lifecycle(
         config,
         identity,
         lambda: _connect_postgres(config),
         operational_handoff=_run_conf(context),
+        **recovery,
     )
     return {
         "workflow_run_id": result.workflow_run_id,

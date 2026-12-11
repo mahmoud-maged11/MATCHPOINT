@@ -1,11 +1,59 @@
 """Provision immutable release-pinned analytical serving views."""
 
+import argparse
 import os
 import re
 from datetime import datetime, timezone
 
-import clickhouse_connect
 import serving_views as serving
+
+ISOLATED_SOURCE = "mp_airflow_v3_4a0fb968caaf"
+ISOLATED_POSTGRES = "mp_airflow_v3_1b984359495b"
+
+
+def provision_isolated_active_views(pg, ch, database, release):
+    """Install missing serving aliases for the isolated first publication."""
+    from gold_loader import (
+        _assert_release_tables_available,
+        _publication_lock,
+        _verify_postgres_session,
+        assert_expected_active_release,
+    )
+
+    if database != ISOLATED_SOURCE:
+        raise ValueError("Unexpected isolated ClickHouse database")
+    with pg.cursor() as cursor:
+        cursor.execute("SELECT current_database(), current_setting('transaction_read_only')")
+        if cursor.fetchone() != (ISOLATED_POSTGRES, "on"):
+            raise ValueError("Unexpected isolated PostgreSQL session")
+
+    quote = serving.identifier
+    with _publication_lock(pg):
+        _verify_postgres_session(pg)
+        assert_expected_active_release(ch, database, release)
+        _assert_release_tables_available(ch, database, release)
+        definitions = serving.build_serving_definitions(ch, database, release, datetime.now(timezone.utc))
+        contract = serving.load_contract()
+        if set(definitions) != set(contract):
+            raise ValueError("Incomplete serving definitions")
+        names = ch.query(
+            "SELECT name FROM system.tables WHERE database={db:String}",
+            parameters={"db": database},
+        ).result_rows
+        if set(definitions) & {name for name, in names}:
+            raise ValueError("Serving aliases already exist and require reconciliation")
+        for name, sql in definitions.items():
+            _verify_postgres_session(pg)
+            assert_expected_active_release(ch, database, release)
+            relation = f"{quote(database)}.{quote(name)}"
+            ch.command(f"CREATE VIEW {relation} AS {sql}")
+            if list(ch.query(f"SELECT * FROM {relation} LIMIT 0").column_names) != list(contract[name]):
+                raise ValueError("Serving schema mismatch")
+            if ch.query(f"SELECT count() FROM {relation}").first_row != ch.query(
+                f"SELECT count() FROM ({sql})"
+            ).first_row:
+                raise ValueError("Serving row count mismatch")
+        assert_expected_active_release(ch, database, release)
 
 
 def validate_serving_destination(database):
@@ -198,10 +246,32 @@ def provision(pg, ch, source_db, serving_db, release):
 def main():
     from gold_loader import _connect
 
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--release-id")
+    args = parser.parse_args()
     source_db = os.environ["CH_DATABASE"]
-    serving_db = os.environ["SERVING_DATABASE"]
-    release = os.environ["ACCEPTANCE_RELEASE"]
+    release = args.release_id or os.environ["ACCEPTANCE_RELEASE"]
 
+    if source_db == ISOLATED_SOURCE:
+        if (
+            os.environ.get("MATCHPOINT_ENVIRONMENT") != "production"
+            or os.environ.get("PG_DATABASE") != ISOLATED_POSTGRES
+            or os.environ.get("PG_HOST") != "mp-downstream-pg-1b984359495b4a0fb968caaff605b79f"
+            or os.environ.get("CH_HOST") != "mp-downstream-ch-1b984359495b4a0fb968caaff605b79f"
+            or not args.release_id
+        ):
+            raise ValueError("Unexpected isolated serving configuration")
+        pg, ch = _connect()
+        try:
+            provision_isolated_active_views(pg, ch, source_db, release)
+        finally:
+            try:
+                ch.close()
+            finally:
+                pg.close()
+        return
+
+    serving_db = os.environ["SERVING_DATABASE"]
     if os.environ.get("MATCHPOINT_ENVIRONMENT") != "acceptance":
         raise ValueError("Acceptance environment required")
 
