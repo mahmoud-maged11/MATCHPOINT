@@ -658,6 +658,9 @@ def build_downstream_child_environment(
         environment["MATCHPOINT_ENVIRONMENT"] = runtime_environment
 
         if runtime_environment == "production":
+            if environment.get("PG_GOLD_SCHEMA", "gold") != "gold":
+                raise ConfigurationError("Production loader requires the Gold schema")
+            environment["PG_GOLD_SCHEMA"] = "gold"
             required = (
                 "PG_HOST", "PG_PORT", "PG_DATABASE",
                 "PG_USER", "PG_PASSWORD",

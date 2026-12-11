@@ -1526,6 +1526,23 @@ def test_security_gate_blocks_protected_execution(monkeypatch, blocked):
     assert events[-1] == "lock_released"
 
 
+@pytest.mark.parametrize("schema", [None, "gold", "public", ""])
+def test_production_loader_receives_only_approved_gold_schema(monkeypatch, schema):
+    monkeypatch.setenv("MATCHPOINT_ENVIRONMENT", "production")
+    for prefix in ("PG", "CH"):
+        for field in ("HOST", "PORT", "DATABASE", "USER", "PASSWORD"):
+            monkeypatch.setenv(f"{prefix}_{field}", f"synthetic-{prefix}-{field}")
+    monkeypatch.delenv("PG_GOLD_SCHEMA", raising=False)
+    if schema is not None:
+        monkeypatch.setenv("PG_GOLD_SCHEMA", schema)
+    command = ["python", "clickhouse_loader/gold_loader.py"]
+    if schema not in (None, "gold"):
+        with pytest.raises(module.ConfigurationError, match="requires the Gold schema"):
+            module.build_downstream_child_environment(command)
+    else:
+        assert module.build_downstream_child_environment(command)["PG_GOLD_SCHEMA"] == "gold"
+
+
 def test_dbt_child_production_environment_propagation():
     import os
     from unittest.mock import patch
