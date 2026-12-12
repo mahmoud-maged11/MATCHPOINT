@@ -30,7 +30,7 @@ public class RecommendationsController : ControllerBase
     public async Task<IActionResult> GetRecommendations(
         [FromQuery(Name = "opportunity_type")] string[]? opportunityTypes,
         [FromQuery(Name = "work_mode")] string[]? workModes,
-        [FromQuery(Name = "include_unknown_status")] bool includeUnknownStatus = false,
+        [FromQuery(Name = "include_unknown_status")] bool includeUnknownStatus = true,
         [FromQuery(Name = "page")] int page = 1,
         [FromQuery(Name = "page_size")] int pageSize = 20,
         CancellationToken cancellationToken = default)

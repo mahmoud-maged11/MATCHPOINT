@@ -71,7 +71,7 @@ public class RecommendationService : IRecommendationService
         if (isPersonalized)
         {
             ordered = scored
-                .OrderByDescending(x => x.Match.OverallScore ?? -1.0)
+                .OrderByDescending(x => x.Opportunity.Lifecycle.EffectiveStatus == "active").ThenByDescending(x => x.Match.OverallScore ?? -1.0)
                 .ThenByDescending(x => x.Match.MatchingSkills.Count)
                 .ThenByDescending(x => x.Opportunity.Dates.PublishedAt ?? x.Opportunity.FirstSeenAt)
                 .ThenBy(x => x.Opportunity.OpportunityId)
@@ -80,7 +80,7 @@ public class RecommendationService : IRecommendationService
         else
         {
             ordered = scored
-                .OrderByDescending(x => x.Opportunity.Dates.PublishedAt ?? x.Opportunity.FirstSeenAt)
+                .OrderByDescending(x => x.Opportunity.Lifecycle.EffectiveStatus == "active").ThenByDescending(x => x.Opportunity.Dates.PublishedAt ?? x.Opportunity.FirstSeenAt)
                 .ThenBy(x => x.Opportunity.OpportunityId)
                 .ToList();
         }
@@ -96,7 +96,7 @@ public class RecommendationService : IRecommendationService
             IsPersonalized = isPersonalized,
             FallbackReason = isPersonalized
                 ? null
-                : "Your career profile has no skills, interests, or preferences yet. Showing recent active opportunities until you complete your profile.",
+                : "Your career profile has no skills, interests, or preferences yet. Showing recent opportunities until you complete your profile. Availability may be unconfirmed.",
             Results = new PagedResult<RecommendedOpportunityDto>
             {
                 Items = pageItems,

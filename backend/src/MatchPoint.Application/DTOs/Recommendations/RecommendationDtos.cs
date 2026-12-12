@@ -7,7 +7,7 @@ public class RecommendationQueryRequest
 {
     public string[]? OpportunityTypes { get; set; }
     public string[]? WorkModes { get; set; }
-    public bool IncludeUnknownStatus { get; set; } = false;
+    public bool IncludeUnknownStatus { get; set; } = true;
     public int Page { get; set; } = 1;
     public int PageSize { get; set; } = 20;
 }

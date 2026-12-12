@@ -45,7 +45,7 @@ public class WarehouseOpportunityRepository : IOpportunityRepository
             }
             else
             {
-                whereBuilder.Append(" AND fo.effective_status = 'active'");
+                whereBuilder.Append(" AND fo.effective_status IN ('active', 'unknown')");
             }
 
             // Full-Text Search (Arabic + English via 'simple' config) + ILIKE fallback
@@ -202,15 +202,15 @@ public class WarehouseOpportunityRepository : IOpportunityRepository
             var orderByClause = request.Sort.ToLowerInvariant() switch
             {
                 "relevance" when hasQuery => """
-                    ORDER BY ts_rank(
+                    ORDER BY CASE WHEN fo.effective_status = 'active' THEN 0 ELSE 1 END, ts_rank(
                         to_tsvector('simple', COALESCE(fo.title, '') || ' ' || COALESCE(fo.organization, '') || ' ' || COALESCE(fo.description, '')),
                         websearch_to_tsquery('simple', @Query)
                     ) DESC,
                     COALESCE(fo.published_at, fo.first_seen_at) DESC,
                     fo.opportunity_id ASC
                     """,
-                "recently_collected" => "ORDER BY fo.latest_collected_at DESC, fo.opportunity_id ASC",
-                _ => "ORDER BY COALESCE(fo.published_at, fo.first_seen_at) DESC, fo.opportunity_id ASC"
+                "recently_collected" => "ORDER BY CASE WHEN fo.effective_status = 'active' THEN 0 ELSE 1 END, fo.latest_collected_at DESC, fo.opportunity_id ASC",
+                _ => "ORDER BY CASE WHEN fo.effective_status = 'active' THEN 0 ELSE 1 END, COALESCE(fo.published_at, fo.first_seen_at) DESC, fo.opportunity_id ASC"
             };
 
             var offset = (request.Page - 1) * request.PageSize;
@@ -647,7 +647,7 @@ public class WarehouseOpportunityRepository : IOpportunityRepository
                 FROM gold.fct_opportunities fo
                 {whereBuilder}
                 ORDER BY
-                    ({skillPriorityExpr} * 2 + {categoryPriorityExpr}) DESC,
+                    CASE WHEN fo.effective_status = 'active' THEN 0 ELSE 1 END, ({skillPriorityExpr} * 2 + {categoryPriorityExpr}) DESC,
                     COALESCE(fo.published_at, fo.first_seen_at) DESC,
                     fo.opportunity_id ASC
                 LIMIT @MaxCandidates;
