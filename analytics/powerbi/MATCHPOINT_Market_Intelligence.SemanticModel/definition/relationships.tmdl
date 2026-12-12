@@ -1,0 +1,133 @@
+relationship 80ce5514-be70-46cd-ae68-30418a27e50e
+	joinOnDateBehavior: datePartOnly
+	fromColumn: vw_fct_opportunities.published_at
+	toColumn: LocalDateTable_d5f15712-c7fd-443c-891f-06986dc3d3ee.Date
+
+relationship 086fa7e5-9a54-44f4-a4b5-5c65c9e9dd86
+	joinOnDateBehavior: datePartOnly
+	fromColumn: vw_fct_opportunities.deadline
+	toColumn: LocalDateTable_7f874088-c57c-4724-9ce1-282779bfb855.Date
+
+relationship 0a7914d8-d38c-4ae3-af25-e7b169905fde
+	joinOnDateBehavior: datePartOnly
+	fromColumn: vw_fct_opportunities.lifecycle_evaluated_at
+	toColumn: LocalDateTable_a207b03e-186c-4d67-9474-f1181e7488d4.Date
+
+relationship 32bff8ad-0367-4a4a-85b9-d5c5b8c0589e
+	joinOnDateBehavior: datePartOnly
+	fromColumn: vw_fct_opportunities.first_seen_at
+	toColumn: LocalDateTable_0cec880c-8643-4022-a58a-0445d342835d.Date
+
+relationship aa39adf2-fc5a-4e27-8c30-df72275f2151
+	joinOnDateBehavior: datePartOnly
+	fromColumn: vw_fct_opportunities.last_seen_at
+	toColumn: LocalDateTable_828ae28d-3176-4f27-a6f8-8c4677fedb1c.Date
+
+relationship 6b33c46a-87ab-42f3-8130-b593c22a50c9
+	joinOnDateBehavior: datePartOnly
+	fromColumn: vw_fct_opportunities.latest_collected_at
+	toColumn: LocalDateTable_5f1a307f-d8b7-47ef-82c7-a7bf258c8425.Date
+
+relationship 7af2a6d5-4843-4950-a342-c2babc92c7a9
+	joinOnDateBehavior: datePartOnly
+	fromColumn: vw_fct_opportunity_sources.first_seen_at
+	toColumn: LocalDateTable_6509e819-585e-4192-b13f-83e4431123e4.Date
+
+relationship 286dfc02-65dd-41fb-826d-dbdebfca2d04
+	joinOnDateBehavior: datePartOnly
+	fromColumn: vw_fct_opportunity_sources.last_seen_at
+	toColumn: LocalDateTable_6f4915a1-34ea-4c2a-b091-fb828fa9024c.Date
+
+relationship b01fc68b-de0a-4c4c-bdce-c2c4475c58b0
+	joinOnDateBehavior: datePartOnly
+	fromColumn: vw_fct_collection_runs.started_at
+	toColumn: LocalDateTable_43bb6b83-67e9-4e78-95dd-0bcbe365bb7f.Date
+
+relationship d7024ff9-6dae-4b88-88f9-105e2ea5e7f9
+	joinOnDateBehavior: datePartOnly
+	fromColumn: vw_fct_collection_runs.finished_at
+	toColumn: LocalDateTable_24ddec8e-8928-4458-9ba5-c86a9e725dde.Date
+
+relationship 5158bd33-eae4-426b-b103-af4364eb09c0
+	joinOnDateBehavior: datePartOnly
+	fromColumn: vw_dim_sources.earliest_seen_at
+	toColumn: LocalDateTable_d2eaa46c-53b6-4511-8704-61c9da51a40f.Date
+
+relationship 141ffe4d-25d1-4b43-b9a0-46b62d0f5fc7
+	joinOnDateBehavior: datePartOnly
+	fromColumn: vw_dim_sources.latest_seen_at
+	toColumn: LocalDateTable_67d332ec-fd9e-47b8-a838-ff561d73cf2b.Date
+
+relationship 17ef8bbe-0537-4432-8222-2cb314a4cb91
+	joinOnDateBehavior: datePartOnly
+	fromColumn: vw_dim_sources.latest_run_started_at
+	toColumn: LocalDateTable_a2d33972-086d-45d9-bd4f-0f6a30bbad52.Date
+
+relationship aac88235-5a8d-4ee0-8b9f-38b37302bfc1
+	joinOnDateBehavior: datePartOnly
+	fromColumn: vw_dim_dates_standard.calendar_date
+	toColumn: LocalDateTable_d83d26e2-f6b8-4b08-aeec-8de4d0dde2f1.Date
+
+relationship a5603ee0-26b4-4d87-aac8-3446485109ed
+	joinOnDateBehavior: datePartOnly
+	fromColumn: vw_kpi_executive_summary.latest_collection_timestamp_utc
+	toColumn: LocalDateTable_4862c0cd-94b9-4196-9874-684a933b8f22.Date
+
+relationship fb486ac9-d877-453e-93b0-9181017e73ea
+	joinOnDateBehavior: datePartOnly
+	fromColumn: vw_active_release_info.published_at
+	toColumn: LocalDateTable_a3e08ef6-8ac2-4562-89c3-22045d03b65f.Date
+
+relationship ecff8526-936c-4441-9e82-dff14fe025b5
+	joinOnDateBehavior: datePartOnly
+	fromColumn: vw_active_release_info.view_synced_at_utc
+	toColumn: LocalDateTable_dd4e08c2-6788-42a9-b2bb-5afe2f73be8d.Date
+
+relationship AutoDetected_56ae69a0-445d-4aa2-9043-23baed1785b6
+	fromColumn: vw_fct_opportunity_sources.opportunity_id
+	toColumn: vw_fct_opportunities.opportunity_id
+
+relationship AutoDetected_51cd7a70-88c1-4c1b-adf0-f4d73114d04c
+	crossFilteringBehavior: bothDirections
+	fromColumn: vw_bridge_opportunity_skills.opportunity_id
+	toColumn: vw_fct_opportunities.opportunity_id
+
+relationship AutoDetected_2d0e6ff3-9083-4ee1-be41-44481c7317d0
+	crossFilteringBehavior: bothDirections
+	fromColumn: vw_bridge_opportunity_categories.opportunity_id
+	toColumn: vw_fct_opportunities.opportunity_id
+
+relationship AutoDetected_fb588c77-abc9-4200-93dc-1aaa3a2f84cb
+	crossFilteringBehavior: bothDirections
+	fromColumn: vw_bridge_opportunity_employment_types.opportunity_id
+	toColumn: vw_fct_opportunities.opportunity_id
+
+relationship AutoDetected_a8a5e75d-13de-47d7-8810-3a4f0bee7b5a
+	crossFilteringBehavior: bothDirections
+	fromColumn: vw_bridge_opportunity_work_modes.opportunity_id
+	toColumn: vw_fct_opportunities.opportunity_id
+
+relationship AutoDetected_1e505cb4-044b-4b22-9839-bb03c5f77fce
+	fromColumn: vw_fct_opportunities.organization_key
+	toColumn: vw_dim_organizations_active.organization_key
+
+relationship AutoDetected_974d6288-8d64-4a16-9289-d4bef2c159ae
+	fromColumn: vw_fct_opportunities.location_key
+	toColumn: vw_dim_locations_active.location_key
+
+relationship AutoDetected_46663a1c-62b0-4c50-b75b-f4bdb76df67d
+	fromColumn: vw_bridge_opportunity_skills.skill_key
+	toColumn: vw_dim_skills.skill_key
+
+relationship AutoDetected_f0a53d1d-e234-4872-9da6-8e540b7a83e7
+	fromColumn: vw_bridge_opportunity_categories.category_key
+	toColumn: vw_dim_categories.category_key
+
+relationship 2414af40-e972-13e2-1c16-a17e8d0307e5
+	fromColumn: vw_fct_opportunities.primary_source_name
+	toColumn: vw_dim_sources.source_name
+
+relationship 5d5deb66-d58d-5a7d-fc4e-dedb85c040a0
+	fromColumn: vw_fct_opportunities.published_date_key
+	toColumn: vw_dim_dates_standard.date_key
+

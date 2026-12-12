@@ -1,0 +1,71 @@
+table vw_active_release_info
+	lineageTag: b68a4350-313a-4285-9d78-94df9283947f
+
+	column release_id
+		dataType: string
+		lineageTag: f0d3c01e-d83f-4b62-8779-f95ee733c1b8
+		summarizeBy: none
+		sourceColumn: release_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column published_at
+		dataType: dateTime
+		formatString: General Date
+		lineageTag: 463eb13d-785b-4bed-96da-44392db1e6cc
+		summarizeBy: none
+		sourceColumn: published_at
+
+		variation Variation
+			isDefault
+			relationship: fb486ac9-d877-453e-93b0-9181017e73ea
+			defaultHierarchy: LocalDateTable_a3e08ef6-8ac2-4562-89c3-22045d03b65f.'Date Hierarchy'
+
+		annotation SummarizationSetBy = Automatic
+
+	column table_count
+		dataType: double
+		lineageTag: c8d63c8a-a809-4159-b904-7126da367d51
+		summarizeBy: sum
+		sourceColumn: table_count
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column status
+		dataType: string
+		lineageTag: 276fa9a4-7e7f-431d-866e-21ba25f00938
+		summarizeBy: none
+		sourceColumn: status
+
+		annotation SummarizationSetBy = Automatic
+
+	column view_synced_at_utc
+		dataType: dateTime
+		formatString: General Date
+		lineageTag: 37a0c0e0-c827-4ced-86f4-3bf79955113b
+		summarizeBy: none
+		sourceColumn: view_synced_at_utc
+
+		variation Variation
+			isDefault
+			relationship: ecff8526-936c-4441-9e82-dff14fe025b5
+			defaultHierarchy: LocalDateTable_dd4e08c2-6788-42a9-b2bb-5afe2f73be8d.'Date Hierarchy'
+
+		annotation SummarizationSetBy = Automatic
+
+	partition vw_active_release_info = m
+		mode: import
+		source =
+				let
+				    Source = Odbc.DataSource("dsn=" & Text.Trim(pOdbcDsn), [HierarchicalNavigation=true]),
+				    TargetDatabase = Source{[Name=Text.Trim(pClickHouseDatabase),Kind="Database"]}[Data],
+				    vw_active_release_info_Table = TargetDatabase{[Name="vw_active_release_info",Kind="Table"]}[Data],
+				    ValidReleaseRows = Table.SelectRows(vw_active_release_info_Table, each [release_id] <> null and Text.Trim(Text.From([release_id])) <> "" and [status] = "published" and Number.From([table_count]) = 20),
+				    ValidatedRelease = if Table.RowCount(ValidReleaseRows) <> 1 then error "Power BI refresh blocked: active release is unavailable or invalid." else Table.Buffer(ValidReleaseRows)
+				in
+				    ValidatedRelease
+
+	annotation PBI_ResultType = Table
+

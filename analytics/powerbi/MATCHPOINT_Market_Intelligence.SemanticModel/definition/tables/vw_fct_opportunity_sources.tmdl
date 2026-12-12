@@ -1,0 +1,169 @@
+table vw_fct_opportunity_sources
+	lineageTag: 49f5d0bd-1ff0-4c99-adf6-c6d49768e504
+
+	column source_listing_id
+		dataType: string
+		lineageTag: 7d2b4b03-a4f9-4f5b-909e-49faed921705
+		summarizeBy: none
+		sourceColumn: source_listing_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column opportunity_id
+		dataType: string
+		lineageTag: 00f1c89b-5eac-4370-afda-c0e72315f300
+		summarizeBy: none
+		sourceColumn: opportunity_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column source_name
+		dataType: string
+		lineageTag: 4a6c2337-c7d6-4a6e-a2f1-0de906df34e4
+		summarizeBy: none
+		sourceColumn: source_name
+
+		annotation SummarizationSetBy = Automatic
+
+	column source_opportunity_id
+		dataType: string
+		lineageTag: ec4aef58-5550-4d38-bb53-f1b42b991b74
+		summarizeBy: none
+		sourceColumn: source_opportunity_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column source_identity_key
+		dataType: string
+		lineageTag: cb241790-b756-4989-bc0f-df841eaf4661
+		summarizeBy: none
+		sourceColumn: source_identity_key
+
+		annotation SummarizationSetBy = Automatic
+
+	column canonical_anchor_key
+		dataType: string
+		lineageTag: 5d3b3793-b91b-43c9-b5a6-f7e45d953d77
+		summarizeBy: none
+		sourceColumn: canonical_anchor_key
+
+		annotation SummarizationSetBy = Automatic
+
+	column match_method
+		dataType: string
+		lineageTag: db0101ec-2658-4b48-87bc-d171e5f68ba5
+		summarizeBy: none
+		sourceColumn: match_method
+
+		annotation SummarizationSetBy = Automatic
+
+	column is_primary_source
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		lineageTag: 234afb7f-2f84-4f4b-95c2-8b39f13e3bce
+		summarizeBy: none
+		sourceColumn: is_primary_source
+
+		annotation SummarizationSetBy = Automatic
+
+	column source_authority_rank
+		dataType: int64
+		formatString: 0
+		lineageTag: b70b7ff1-9e62-4b57-afa1-e7f3c4fa701a
+		summarizeBy: sum
+		sourceColumn: source_authority_rank
+
+		annotation SummarizationSetBy = Automatic
+
+	column completeness_score
+		dataType: int64
+		formatString: 0
+		lineageTag: c32bbe3e-438a-408f-a6b1-520265a4700e
+		summarizeBy: sum
+		sourceColumn: completeness_score
+
+		annotation SummarizationSetBy = Automatic
+
+	column source_opportunity_type
+		dataType: string
+		lineageTag: ef046879-50fb-4d90-b56d-16a169a35588
+		summarizeBy: none
+		sourceColumn: source_opportunity_type
+
+		annotation SummarizationSetBy = Automatic
+
+	column observed_status
+		dataType: string
+		lineageTag: 0ee66ca8-265e-4f9b-b00b-a3dcb281dc94
+		summarizeBy: none
+		sourceColumn: observed_status
+
+		annotation SummarizationSetBy = Automatic
+
+	column effective_status
+		dataType: string
+		lineageTag: ba27eb30-6b24-40ff-95d8-b5889bda27df
+		summarizeBy: none
+		sourceColumn: effective_status
+
+		annotation SummarizationSetBy = Automatic
+
+	column first_seen_at
+		dataType: dateTime
+		formatString: General Date
+		lineageTag: 5209794f-23db-4ac5-b657-e49186191cad
+		summarizeBy: none
+		sourceColumn: first_seen_at
+
+		variation Variation
+			isDefault
+			relationship: 7af2a6d5-4843-4950-a342-c2babc92c7a9
+			defaultHierarchy: LocalDateTable_6509e819-585e-4192-b13f-83e4431123e4.'Date Hierarchy'
+
+		annotation SummarizationSetBy = Automatic
+
+	column last_seen_at
+		dataType: dateTime
+		formatString: General Date
+		lineageTag: a58ae68f-21e6-4630-89c6-74f12bd9aa00
+		summarizeBy: none
+		sourceColumn: last_seen_at
+
+		variation Variation
+			isDefault
+			relationship: 286dfc02-65dd-41fb-826d-dbdebfca2d04
+			defaultHierarchy: LocalDateTable_6f4915a1-34ea-4c2a-b091-fb828fa9024c.'Date Hierarchy'
+
+		annotation SummarizationSetBy = Automatic
+
+	column content_version
+		dataType: int64
+		formatString: 0
+		lineageTag: 843b1814-e9df-4b5d-b227-5c550afde641
+		summarizeBy: sum
+		sourceColumn: content_version
+
+		annotation SummarizationSetBy = Automatic
+
+	column last_collection_run_id
+		dataType: string
+		lineageTag: eea765b1-0786-4edc-9afb-d86707790c10
+		summarizeBy: none
+		sourceColumn: last_collection_run_id
+
+		annotation SummarizationSetBy = Automatic
+
+	partition vw_fct_opportunity_sources = m
+		mode: import
+		source =
+				let
+				    Source = Odbc.DataSource("dsn=" & Text.Trim(pOdbcDsn), [HierarchicalNavigation=true]),
+				    TargetDatabase = Source{[Name=Text.Trim(pClickHouseDatabase),Kind="Database"]}[Data],
+				    vw_fct_opportunity_sources_Table = TargetDatabase{[Name="vw_fct_opportunity_sources",Kind="Table"]}[Data]
+					in
+						vw_fct_opportunity_sources_Table
+
+	annotation PBI_ResultType = Table
+
+	annotation PBI_NavigationStepName = Navigation
+

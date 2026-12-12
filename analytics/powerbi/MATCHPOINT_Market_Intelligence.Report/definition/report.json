@@ -1,0 +1,104 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/report/3.3.0/schema.json",
+  "themeCollection": {
+    "baseTheme": {
+      "name": "CY26SU07",
+      "reportVersionAtImport": {
+        "visual": "2.11.0",
+        "report": "3.4.0",
+        "page": "2.3.1"
+      },
+      "type": "SharedResources"
+    }
+  },
+  "objects": {
+    "section": [
+      {
+        "properties": {
+          "verticalAlignment": {
+            "expr": {
+              "Literal": {
+                "Value": "'Top'"
+              }
+            }
+          }
+        }
+      }
+    ],
+    "outspacePane": [
+      {
+        "properties": {
+          "expanded": {
+            "expr": {
+              "Literal": {
+                "Value": "false"
+              }
+            }
+          }
+        }
+      }
+    ]
+  },
+  "resourcePackages": [
+    {
+      "name": "SharedResources",
+      "type": "SharedResources",
+      "items": [
+        {
+          "name": "CY26SU07",
+          "path": "BaseThemes/CY26SU07.json",
+          "type": "BaseTheme"
+        }
+      ]
+    },
+    {
+      "name": "RegisteredResources",
+      "type": "RegisteredResources",
+      "items": [
+        {
+          "name": "Picture109652608235737599.png",
+          "path": "Picture109652608235737599.png",
+          "type": "Image"
+        },
+        {
+          "name": "Picture118746199029829399.png",
+          "path": "Picture118746199029829399.png",
+          "type": "Image"
+        },
+        {
+          "name": "Picture126204379979807287.png",
+          "path": "Picture126204379979807287.png",
+          "type": "Image"
+        },
+        {
+          "name": "Picture189326658473979674.png",
+          "path": "Picture189326658473979674.png",
+          "type": "Image"
+        },
+        {
+          "name": "Picture2868180891871775.png",
+          "path": "Picture2868180891871775.png",
+          "type": "Image"
+        },
+        {
+          "name": "Picture819639131874643068.png",
+          "path": "Picture819639131874643068.png",
+          "type": "Image"
+        },
+        {
+          "name": "Picture921646469514841504.png",
+          "path": "Picture921646469514841504.png",
+          "type": "Image"
+        }
+      ]
+    }
+  ],
+  "settings": {
+    "useStylableVisualContainerHeader": true,
+    "exportDataMode": "AllowSummarized",
+    "defaultDrillFilterOtherVisuals": true,
+    "allowChangeFilterTypes": true,
+    "useEnhancedTooltips": true,
+    "useDefaultAggregateDisplayName": true
+  }
+}
