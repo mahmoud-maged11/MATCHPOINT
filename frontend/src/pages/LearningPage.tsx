@@ -134,7 +134,7 @@ export function LearningPage() {
               Learn and <span className="text-primary">level up.</span>
             </h1>
             <p className="mt-2 max-w-xl text-sm leading-6 text-slate-500">
-              Browse verified courses, bootcamps, and train-to-hire programs published in the warehouse.
+              Discover courses, bootcamps, and training programs. Check the original source for current availability.
             </p>
           </div>
           <div className="flex items-center gap-2 rounded-2xl border border-white bg-white px-4 py-3 shadow-sm">
@@ -393,7 +393,7 @@ function LearningCard({ item, onSelect }: { item: Opportunity; onSelect: () => v
               className="line-clamp-2 text-left text-[13px] font-bold leading-5 text-slate-800 hover:text-primary"
             >
               {item.title}
-            </button>
+            </button>{item.lifecycle?.effective_status === "unknown" && <span className="mt-1 inline-block rounded-full bg-amber-50 px-2 py-1 text-[9px] font-medium text-amber-700">Availability not confirmed</span>}
             <p className="mt-0.5 truncate text-[11px] text-slate-500">
               {item.organization || item.primary_source_name}
             </p>
@@ -455,7 +455,7 @@ function LearningCard({ item, onSelect }: { item: Opportunity; onSelect: () => v
             rel="noreferrer"
             className="inline-flex items-center gap-1 rounded-lg bg-primary/10 px-2.5 py-1.5 text-[10px] font-semibold text-primary hover:bg-primary hover:text-white"
           >
-            Enroll at source <ExternalLink size={11} />
+            View at source <ExternalLink size={11} />
           </a>
         </div>
       </div>
@@ -532,7 +532,7 @@ function LearningDetailDialog({
             </p>
             <h2 className="mt-1 font-display text-2xl font-extrabold leading-tight tracking-[-.8px] text-slate-900">
               {detail.title}
-            </h2>
+            </h2>{detail.lifecycle?.effective_status === "unknown" && <p className="mt-2 text-xs font-medium text-amber-700">Availability not confirmed. Check the original source before applying.</p>}
             <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-500">
               <span className="inline-flex items-center gap-1">
                 <MapPin size={13} />

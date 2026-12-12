@@ -118,7 +118,7 @@ test('learning page renders stubbed training cards and empty state', async ({ pa
   await page.goto('/app/learning')
   await expect(page.getByText('Full-Stack Web Development Bootcamp')).toBeVisible()
   await expect(page.getByText('Egyptian university students and graduates')).toBeVisible()
-  await expect(page.getByRole('link', { name: /Enroll at source/i })).toHaveAttribute(
+  await expect(page.getByRole('link', { name: /View at source/i })).toHaveAttribute(
     'href',
     'https://egyincs.com/courses/fullstack'
   )

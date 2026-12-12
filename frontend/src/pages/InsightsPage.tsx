@@ -56,6 +56,52 @@ export function InsightsPage() {
         <p className="mt-5 rounded-xl border border-slate-200/70 bg-white/70 px-4 py-3 text-[10px] leading-5 text-slate-500">{overviewData.dataset_scope_note}</p>
       </>}
       {overview.isLoading && <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{[0, 1, 2, 3].map(item => <div key={item} className="h-28 animate-pulse rounded-2xl bg-white" />)}</div>}
+      <section className="mt-8 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="powerbi-heading">
+        <div className="mb-5">
+          <h2 id="powerbi-heading" className="font-display text-xl font-bold text-slate-900">
+            Power BI Analytical Snapshots
+          </h2>
+          <p className="mt-2 text-sm text-slate-500">
+            Market intelligence dashboards built in Power BI using MatchPoint warehouse data.
+          </p>
+          <p className="mt-1 text-xs text-slate-400">
+            Captured on December 12, 2026. Static snapshots; filters are not interactive and data does not refresh automatically.
+          </p>
+        </div>
+        <div className="grid gap-5 xl:grid-cols-2">
+          {[
+            { title: 'Market Overview', file: 'market-overview.png' },
+            { title: 'Students & Fresh Graduates', file: 'students-fresh-graduates.png' }
+          ].map(report => (
+            <article key={report.file} className="overflow-hidden rounded-xl border border-slate-200">
+              <div className="flex flex-wrap items-center justify-between gap-2 p-4">
+                <h3 className="text-sm font-bold text-slate-800">{report.title}</h3>
+                <a
+                  href={`${import.meta.env.BASE_URL}powerbi/${report.file}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-xs font-semibold text-primary hover:underline"
+                >
+                  View full size
+                </a>
+              </div>
+              <a
+                href={`${import.meta.env.BASE_URL}powerbi/${report.file}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`View ${report.title} at full size`}
+              >
+                <img
+                  src={`${import.meta.env.BASE_URL}powerbi/${report.file}`}
+                  alt={`${report.title} Power BI dashboard snapshot`}
+                  className="block h-auto w-full"
+                  loading="lazy"
+                />
+              </a>
+            </article>
+          ))}
+        </div>
+      </section>
     </main>
   </div>
 }
